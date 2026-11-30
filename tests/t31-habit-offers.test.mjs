@@ -43,6 +43,8 @@ check('3: asked 2 days ago -> not asked again this week', O.pickOffer([{ ...amma
 check('3: "Ask me first" -> never offered by voice', O.pickOffer([amma], 'ask_first', ist('2026-11-23T18:00:00')) === null);
 check('3: declined -> never offered again', O.pickOffer([{ ...amma, status: 'declined' }], 'hybrid', ist('2026-11-23T18:00:00')) === null);
 check('3: weekly habit only offered on its day', O.pickOffer([fuel], 'hybrid', ist('2026-11-28T07:00:00'))?.id === fuel.id && O.pickOffer([fuel], 'hybrid', ist('2026-11-27T07:00:00')) === null);
+check('3: a habit just after midnight is offered the evening before', O.pickOffer([{ ...amma, hour: 0 }], 'hybrid', ist('2026-11-23T22:00:00'))?.id === amma.id && O.pickOffer([{ ...amma, hour: 1 }], 'hybrid', ist('2026-11-23T23:30:00'))?.id === amma.id);
+check('3: weekly habit after midnight counts the next day', O.pickOffer([{ ...fuel, hour: 1, dow: 0 }], 'hybrid', ist('2026-11-28T23:00:00'))?.id === fuel.id && O.pickOffer([{ ...fuel, hour: 1, dow: 6 }], 'hybrid', ist('2026-11-28T23:00:00')) === null);
 
 // 4. The question, in the language spoken.
 check('4: Telugu question', /మీరు సాధారణంగా రాత్రి 8 గంటలకు Ammaకి కాల్ చేస్తారు. ప్రతి రోజు గుర్తు చేయనా\?/.test(O.offerQuestion(amma, 'te-IN')), O.offerQuestion(amma, 'te-IN'));

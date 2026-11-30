@@ -117,8 +117,12 @@ export function pickOffer(habits, mode, now = new Date()) {
     if (h.asked_at && Date.parse(h.asked_at) > cutoff) return false;
     const plan = planForHabit(h);
     if (!plan) return false;
-    if (plan.dow !== null && plan.dow !== localDow) return false;
-    return localHour >= plan.hour - 3 && localHour < plan.hour;
+    // Hours until the habit's usual time, across midnight too (an 00:30 habit is
+    // offered from 21:00 the evening before).
+    const ahead = (plan.hour - localHour + 24) % 24;
+    if (ahead < 1 || ahead > 3) return false;
+    const dayOfHabit = (localDow + (localHour + ahead >= 24 ? 1 : 0)) % 7;
+    return plan.dow === null || plan.dow === dayOfHabit;
   });
   candidates.sort((a, b) => (b.confidence || 0) - (a.confidence || 0));
   return candidates[0] || null;

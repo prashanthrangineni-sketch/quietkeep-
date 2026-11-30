@@ -563,6 +563,16 @@ export function AariaProvider({ children }) {
     }, 150);
   }, [checkPhoneLocked]);
 
+  // Nearby step 3 (30 Nov 2026): voice asks for nearby shops only while the
+  // "Shops near me" switch is on (NEARBY_SEARCH_ENABLED on the server).
+  const nearbyOnRef = useRef(false);
+  useEffect(() => {
+    if (!user?.id) return;
+    fetch('/api/nearby/status', { cache: 'no-store' })
+      .then((r) => r.json()).then((d) => { nearbyOnRef.current = d?.enabled === true; })
+      .catch(() => { nearbyOnRef.current = false; });
+  }, [user?.id]);
+
   // T17 (25 Nov 2026): the on-phone wake listener checks the name in the
   // person's language. It forgets the language when the app closes, so tell it
   // on every open and whenever the language changes.

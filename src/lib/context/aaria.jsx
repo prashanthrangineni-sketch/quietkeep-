@@ -475,6 +475,12 @@ export function AariaProvider({ children }) {
   // one path the end is still an estimate.
   const sayThinkingRef = useRef(false);   // the "Thinking" on screen was set by say()
   const answerClockRef = useRef(null);   // T36: { t0, timing } of the turn whose answer is due
+  // T37: when her voice was last OBSERVED to end (not estimated), so the
+  // microphone can reopen right then instead of after a fixed guess.
+  const realSpeechEndRef = useRef(0);
+  useEffect(() => onSpeechSignal((e) => {
+    if (e && e.type === 'end' && !e.estimated && e.reason === 'ended') realSpeechEndRef.current = Date.now();
+  }), []);
   const speakingTracker = useMemo(() => createSpeakingTracker({
     onSpeaking: (e) => {
       sayThinkingRef.current = false;

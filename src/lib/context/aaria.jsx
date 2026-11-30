@@ -566,11 +566,12 @@ export function AariaProvider({ children }) {
   const scheduleConversationReopen = useCallback((spoken) => {
     if (!conversationActiveRef.current) return;
     const startedAt = Date.now();
-    const atLeast = Math.min(20000, 1200 + String(spoken || '').length * 75);
+    const atLeast = estimatedFloorMs(spoken);
     if (followUpTimer.current) clearInterval(followUpTimer.current);
     followUpTimer.current = setInterval(async () => {
       const waited = Date.now() - startedAt;
-      if (waited < atLeast) return;
+      // T37: open as soon as her voice is heard to end; the estimate only when it can't be.
+      if (!readyToReopen({ waited, floorMs: atLeast, realEndAt: realSpeechEndRef.current, startedAt })) return;
       if (isSpeaking() && waited < 25000) return;
       clearInterval(followUpTimer.current); followUpTimer.current = null;
       if (!conversationActiveRef.current) return;

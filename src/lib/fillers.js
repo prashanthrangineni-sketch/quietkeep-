@@ -143,5 +143,7 @@ export function cleanTurnTiming(raw) {
     filler_ms: ms(raw.filler_ms),
     filler_phrase: str(raw.filler_phrase, 40),
     filler_lang: str(raw.filler_lang, 5),
+    // T36: when the real answer was first HEARD (not just when it arrived).
+    answer_ms: ms(raw.answer_ms),
   };
 }

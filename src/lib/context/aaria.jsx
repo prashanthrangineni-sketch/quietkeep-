@@ -1021,11 +1021,12 @@ export function AariaProvider({ children }) {
         // The native voice cannot tell us when it stops, so there is a floor
         // estimated from the length of the sentence; where the end IS
         // observable (isSpeaking), we wait for that as well.
-        const atLeast = Math.min(20000, 1200 + String(spoken).length * 75);
+        const atLeast = estimatedFloorMs(spoken);
         if (followUpTimer.current) clearInterval(followUpTimer.current);
         followUpTimer.current = setInterval(async () => {
           const waited = Date.now() - startedAt;
-          if (waited < atLeast) return;
+          // T37: open as soon as her voice is heard to end; the estimate only when it can't be.
+          if (!readyToReopen({ waited, floorMs: atLeast, realEndAt: realSpeechEndRef.current, startedAt })) return;
           if (isSpeaking() && waited < 25000) return;
           clearInterval(followUpTimer.current); followUpTimer.current = null;
           if (isConv && !conversationActiveRef.current) return;

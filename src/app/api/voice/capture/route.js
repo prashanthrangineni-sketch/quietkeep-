@@ -1692,7 +1692,8 @@ export async function POST(request) {
       ...(geoData ? {
         latitude:          geoData.latitude,
         longitude:         geoData.longitude,
-        radius_meters:     geoData.radius_meters,
+        // T35: "on the way" wakes about 1.5 km before the place, not at the door.
+        radius_meters:     placeRadius(text, geoData.radius_meters),
         location_name:     geoData.location_name,
         geo_trigger_enabled: geoData.geo_trigger_enabled,
       } : {}),

@@ -1106,7 +1106,7 @@ export function AariaProvider({ children }) {
     } finally {
       submittingRef.current = false;
     }
-  }, [here, pathname, router, say, stopAll, askBrain, scheduleConversationReopen]);
+  }, [here, pathname, router, say, stopAll, askBrain, scheduleConversationReopen, voiceLang]);
 
   // ── listening, path B: the phone's own recogniser (browser SpeechRecognition)
   // The fallback since step 11 part 3. Unchanged otherwise.

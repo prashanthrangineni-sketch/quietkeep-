@@ -665,6 +665,26 @@ export function AariaProvider({ children }) {
       } catch { }
       // Could not move it: the sentence goes to the brain as before.
     }
+    // T32 part 3: "add eggs too / గుడ్లు కూడా / अंडे भी" right after a list or note.
+    const lastKeep = lastKeepRef.current;
+    if (lastKeep && Date.now() - lastKeep.at < ADD_TTL_MS && detectAddition(text)) {
+      try {
+        const r = await fetch('/api/aaria/add-to-last', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${accessToken}` },
+          body: JSON.stringify({ keep_id: lastKeep.id, text, lang: voiceLang }),
+        });
+        const j = await r.json().catch(() => ({}));
+        if (r.ok && j.ok) {
+          setTranscript('');
+          say(j.line, { lang: voiceLang });
+          lastKeepRef.current = { ...lastKeep, at: Date.now() };
+          if (typeof window !== 'undefined') window.dispatchEvent(new Event('qk_reminders_changed'));
+          return;
+        }
+      } catch { }
+      // Could not add it: the sentence goes to the brain as before.
+    }
     // T31: the answer to the habit Aaria just offered.
     const offer = pendingOfferRef.current;
     if (offer && Date.now() - offer.at < 120000) {

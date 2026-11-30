@@ -60,6 +60,11 @@ public class LocationService extends Service {
     private static final String CHANNEL_ID      = "qk_location_channel";
     private static final int    NOTIF_ID        = 3;
     private static final long   GEO_INTERVAL_MS = 5 * 60 * 1000L; // 5 minutes
+    // T35 (30 Nov 2026): while the phone is moving, check every minute, so a place
+    // reminder "on the way home" is not passed between two 5-minute checks.
+    private static final long   GEO_MOVING_INTERVAL_MS = 60 * 1000L;   // 1 minute
+    private static final float  MOVING_SPEED_MPS       = 2.0f;         // faster than walking slowly
+    private volatile long nextDelayMs = GEO_INTERVAL_MS;
     private static final String PREFS_NAME      = "QuietKeepPrefs";
 
     private String authToken;
@@ -75,7 +80,7 @@ public class LocationService extends Service {
         public void run() {
             if (!running) return;
             fetchAndPost();
-            handler.postDelayed(this, GEO_INTERVAL_MS);
+            handler.postDelayed(this, nextDelayMs);
         }
     };
 
@@ -189,6 +194,8 @@ public class LocationService extends Service {
                     float  accuracy = location.getAccuracy();          // meters
                     float  bearing  = location.hasBearing()  ? location.getBearing()  : -1f;
                     float  speed    = location.hasSpeed()    ? location.getSpeed()    : -1f;
+                    // T35: moving -> next check in a minute; still -> back to 5 minutes.
+                    nextDelayMs = speed >= MOVING_SPEED_MPS ? GEO_MOVING_INTERVAL_MS : GEO_INTERVAL_MS;
                     Log.d(TAG, "fetchAndPost: lat=" + lat + " lng=" + lng
                             + " acc=" + accuracy + " bearing=" + bearing + " speed=" + speed);
                     new Thread(() -> postGeoCheck(lat, lng, accuracy, bearing, speed)).start();

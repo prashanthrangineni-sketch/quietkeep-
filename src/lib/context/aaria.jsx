@@ -1049,6 +1049,20 @@ export function AariaProvider({ children }) {
         return;
       }
 
+      // Nearby step 3: "where can I get Dolo 650 near me" opens the Shops near me
+      // map with the item typed in. Location is still asked only on that screen.
+      // Never while driving (Drive Mode keeps its own screen).
+      if (nearbyOnRef.current && !String(pathname || '').startsWith('/drive')) {
+        const near = detectNearby(text, voiceLang);
+        if (near) {
+          setTranscript('');
+          say(phrase('nearby_open', near.lang, { what: near.query }) || `Showing shops near you for ${near.query}.`, { lang: speechLang(near.lang) });
+          router.push(`/nearby?q=${encodeURIComponent(near.query)}`);
+          setOpen(false);
+          return;
+        }
+      }
+
       // LAYER 1 — reflex.
       const action = routeUtterance(text, { wakeWord: getWakeWord() });
 

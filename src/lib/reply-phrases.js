@@ -17,6 +17,7 @@ export const REPLY_LANGS = ['te', 'hi', 'en', 'ta', 'kn', 'ml', 'bn', 'gu', 'pa'
 
 const P = {
   te: {
+    nearby_open: 'మీ దగ్గర {what} దొరికే షాపులు చూపిస్తున్నాను.',
     already_saved: 'ఇది ఇప్పటికే సేవ్ అయింది.',
     meeting_saved: 'మీటింగ్ సేవ్ అయింది. క్యాలెండర్‌లో చేర్చడానికి నొక్కండి.',
     purchase_saved: 'కొనాల్సింది సేవ్ అయింది. వెతకడానికి నొక్కండి.',

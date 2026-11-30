@@ -194,6 +194,8 @@ public class LocationService extends Service {
                     float  accuracy = location.getAccuracy();          // meters
                     float  bearing  = location.hasBearing()  ? location.getBearing()  : -1f;
                     float  speed    = location.hasSpeed()    ? location.getSpeed()    : -1f;
+                    // T35: moving -> next check in a minute; still -> back to 5 minutes.
+                    nextDelayMs = speed >= MOVING_SPEED_MPS ? GEO_MOVING_INTERVAL_MS : GEO_INTERVAL_MS;
                     Log.d(TAG, "fetchAndPost: lat=" + lat + " lng=" + lng
                             + " acc=" + accuracy + " bearing=" + bearing + " speed=" + speed);
                     new Thread(() -> postGeoCheck(lat, lng, accuracy, bearing, speed)).start();

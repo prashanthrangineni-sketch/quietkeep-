@@ -64,6 +64,7 @@ import { tellEdgeLanguage } from '@/lib/edge-language'; // T17: wake check in th
 import { detectNearby } from '@/lib/nearby-intent'; // Nearby step 3: "Dolo 650 near me" by voice
 import { say as phrase } from '@/lib/reply-phrases';
 import { rememberPerson, resolvePronouns } from '@/lib/turn-memory'; // T32: "call him" = the last person
+import { detectChange, CHANGE_TTL_MS } from '@/lib/change-last'; // T32 part 2: "change it to 6"
 
 // AG-I3: Shared brain v0 flag gate (default off: existing path unchanged byte-for-byte in behaviour)
 const USE_SHARED_BRAIN = process.env.NEXT_PUBLIC_SHARED_BRAIN === '1';
@@ -567,6 +568,8 @@ export function AariaProvider({ children }) {
   // T32 (30 Nov 2026): the last person a reply was about, for five minutes,
   // on this phone only - so "call him" right after "call Ravi Kumar" works.
   const lastPersonRef = useRef(null);
+  // T32 part 2: the reminder just set, so "change it to 6" moves THAT one.
+  const lastReminderRef = useRef(null);
 
   // Nearby step 3 (30 Nov 2026): voice asks for nearby shops only while the
   // "Shops near me" switch is on (NEARBY_SEARCH_ENABLED on the server).
@@ -638,6 +641,26 @@ export function AariaProvider({ children }) {
       setError('Sign in first and I can act on that.');
       setStatus('idle');
       return;
+    }
+    // T32 part 2: "change it to 6 / రేపటికి మార్చు / 6 बजे कर दो" right after a reminder.
+    const lastRem = lastReminderRef.current;
+    if (lastRem && Date.now() - lastRem.at < CHANGE_TTL_MS && detectChange(text)) {
+      try {
+        const r = await fetch('/api/aaria/change-last', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${accessToken}` },
+          body: JSON.stringify({ reminder_id: lastRem.id, text, lang: voiceLang }),
+        });
+        const j = await r.json().catch(() => ({}));
+        if (r.ok && j.ok) {
+          setTranscript('');
+          say(j.line, { lang: voiceLang });
+          lastReminderRef.current = { ...lastRem, at: Date.now() };
+          if (typeof window !== 'undefined') window.dispatchEvent(new Event('qk_reminders_changed'));
+          return;
+        }
+      } catch { }
+      // Could not move it: the sentence goes to the brain as before.
     }
     // T31: the answer to the habit Aaria just offered.
     const offer = pendingOfferRef.current;
@@ -781,6 +804,7 @@ export function AariaProvider({ children }) {
       }
       silentTurnsRef.current = 0;
       lastPersonRef.current = rememberPerson(lastPersonRef.current, json.contact_matched?.name);
+      if (json.reminder?.id) lastReminderRef.current = { id: json.reminder.id, at: Date.now() };
       let spoken = json.tts_response || json.assistant?.reply || 'Saved.';
 
       // DRIVE MODE ACTIONS (hand-off DRV-03, 17 Oct 2026). Present only when

@@ -780,6 +780,7 @@ export function AariaProvider({ children }) {
         return;
       }
       silentTurnsRef.current = 0;
+      lastPersonRef.current = rememberPerson(lastPersonRef.current, json.contact_matched?.name);
       let spoken = json.tts_response || json.assistant?.reply || 'Saved.';
 
       // DRIVE MODE ACTIONS (hand-off DRV-03, 17 Oct 2026). Present only when

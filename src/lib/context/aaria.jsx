@@ -55,7 +55,8 @@ import { isSosUtterance, triggerSOS } from '@/lib/sos';
 import { getActiveRun, recordStep } from '@/lib/step-log';
 import { getDriveSpeedKmh } from '@/lib/drive-speed'; // DRV-02 speed gate
 import { understand as sharedBrainUnderstand, decide as sharedBrainDecide } from '@/lib/brain'; // AG-I3 shared brain v0
-import { createSpeakingTracker } from '@/lib/avatar/speech-signal'; // 4.1 real speaking state
+import { createSpeakingTracker, onSpeechSignal } from '@/lib/avatar/speech-signal'; // 4.1 real speaking state
+import { readyToReopen, estimatedFloorMs } from '@/lib/reopen-timing'; // T37: reopen when she really stops
 import { reportOutcome, outcomeFromCapture, outcomeFromClientAction } from '@/lib/avatar/outcome'; // 4.3 confirmed outcomes for the face
 import { handleFaceCommand } from '@/lib/avatar/face-command'; // "change your face" by voice (Thread 4)
 

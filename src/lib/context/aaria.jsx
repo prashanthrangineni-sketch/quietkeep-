@@ -642,6 +642,26 @@ export function AariaProvider({ children }) {
       setStatus('idle');
       return;
     }
+    // T32 part 2: "change it to 6 / రేపటికి మార్చు / 6 बजे कर दो" right after a reminder.
+    const lastRem = lastReminderRef.current;
+    if (lastRem && Date.now() - lastRem.at < CHANGE_TTL_MS && detectChange(text)) {
+      try {
+        const r = await fetch('/api/aaria/change-last', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${accessToken}` },
+          body: JSON.stringify({ reminder_id: lastRem.id, text, lang: voiceLang }),
+        });
+        const j = await r.json().catch(() => ({}));
+        if (r.ok && j.ok) {
+          setTranscript('');
+          say(j.line, { lang: voiceLang });
+          lastReminderRef.current = { ...lastRem, at: Date.now() };
+          if (typeof window !== 'undefined') window.dispatchEvent(new Event('qk_reminders_changed'));
+          return;
+        }
+      } catch { }
+      // Could not move it: the sentence goes to the brain as before.
+    }
     // T31: the answer to the habit Aaria just offered.
     const offer = pendingOfferRef.current;
     if (offer && Date.now() - offer.at < 120000) {

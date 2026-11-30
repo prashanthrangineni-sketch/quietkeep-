@@ -63,6 +63,7 @@ import { offerAnswer } from '@/lib/habit-offers'; // T31: spoken yes / no to an 
 import { tellEdgeLanguage } from '@/lib/edge-language'; // T17: wake check in the person's language
 import { detectNearby } from '@/lib/nearby-intent'; // Nearby step 3: "Dolo 650 near me" by voice
 import { say as phrase } from '@/lib/reply-phrases';
+import { rememberPerson, resolvePronouns } from '@/lib/turn-memory'; // T32: "call him" = the last person
 
 // AG-I3: Shared brain v0 flag gate (default off: existing path unchanged byte-for-byte in behaviour)
 const USE_SHARED_BRAIN = process.env.NEXT_PUBLIC_SHARED_BRAIN === '1';

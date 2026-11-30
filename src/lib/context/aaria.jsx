@@ -55,7 +55,8 @@ import { isSosUtterance, triggerSOS } from '@/lib/sos';
 import { getActiveRun, recordStep } from '@/lib/step-log';
 import { getDriveSpeedKmh } from '@/lib/drive-speed'; // DRV-02 speed gate
 import { understand as sharedBrainUnderstand, decide as sharedBrainDecide } from '@/lib/brain'; // AG-I3 shared brain v0
-import { createSpeakingTracker } from '@/lib/avatar/speech-signal'; // 4.1 real speaking state
+import { createSpeakingTracker, onSpeechSignal } from '@/lib/avatar/speech-signal'; // 4.1 real speaking state
+import { readyToReopen, estimatedFloorMs } from '@/lib/reopen-timing'; // T37: reopen when she really stops
 import { reportOutcome, outcomeFromCapture, outcomeFromClientAction } from '@/lib/avatar/outcome'; // 4.3 confirmed outcomes for the face
 import { handleFaceCommand } from '@/lib/avatar/face-command'; // "change your face" by voice (Thread 4)
 
@@ -474,6 +475,12 @@ export function AariaProvider({ children }) {
   // one path the end is still an estimate.
   const sayThinkingRef = useRef(false);   // the "Thinking" on screen was set by say()
   const answerClockRef = useRef(null);   // T36: { t0, timing } of the turn whose answer is due
+  // T37: when her voice was last OBSERVED to end (not estimated), so the
+  // microphone can reopen right then instead of after a fixed guess.
+  const realSpeechEndRef = useRef(0);
+  useEffect(() => onSpeechSignal((e) => {
+    if (e && e.type === 'end' && !e.estimated && e.reason === 'ended') realSpeechEndRef.current = Date.now();
+  }), []);
   const speakingTracker = useMemo(() => createSpeakingTracker({
     onSpeaking: (e) => {
       sayThinkingRef.current = false;
@@ -559,11 +566,12 @@ export function AariaProvider({ children }) {
   const scheduleConversationReopen = useCallback((spoken) => {
     if (!conversationActiveRef.current) return;
     const startedAt = Date.now();
-    const atLeast = Math.min(20000, 1200 + String(spoken || '').length * 75);
+    const atLeast = estimatedFloorMs(spoken);
     if (followUpTimer.current) clearInterval(followUpTimer.current);
     followUpTimer.current = setInterval(async () => {
       const waited = Date.now() - startedAt;
-      if (waited < atLeast) return;
+      // T37: open as soon as her voice is heard to end; the estimate only when it can't be.
+      if (!readyToReopen({ waited, floorMs: atLeast, realEndAt: realSpeechEndRef.current, startedAt })) return;
       if (isSpeaking() && waited < 25000) return;
       clearInterval(followUpTimer.current); followUpTimer.current = null;
       if (!conversationActiveRef.current) return;
@@ -1013,11 +1021,12 @@ export function AariaProvider({ children }) {
         // The native voice cannot tell us when it stops, so there is a floor
         // estimated from the length of the sentence; where the end IS
         // observable (isSpeaking), we wait for that as well.
-        const atLeast = Math.min(20000, 1200 + String(spoken).length * 75);
+        const atLeast = estimatedFloorMs(spoken);
         if (followUpTimer.current) clearInterval(followUpTimer.current);
         followUpTimer.current = setInterval(async () => {
           const waited = Date.now() - startedAt;
-          if (waited < atLeast) return;
+          // T37: open as soon as her voice is heard to end; the estimate only when it can't be.
+          if (!readyToReopen({ waited, floorMs: atLeast, realEndAt: realSpeechEndRef.current, startedAt })) return;
           if (isSpeaking() && waited < 25000) return;
           clearInterval(followUpTimer.current); followUpTimer.current = null;
           if (isConv && !conversationActiveRef.current) return;

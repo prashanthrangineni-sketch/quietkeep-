@@ -568,6 +568,8 @@ export function AariaProvider({ children }) {
   // T32 (30 Nov 2026): the last person a reply was about, for five minutes,
   // on this phone only - so "call him" right after "call Ravi Kumar" works.
   const lastPersonRef = useRef(null);
+  // T32 part 2: the reminder just set, so "change it to 6" moves THAT one.
+  const lastReminderRef = useRef(null);
 
   // Nearby step 3 (30 Nov 2026): voice asks for nearby shops only while the
   // "Shops near me" switch is on (NEARBY_SEARCH_ENABLED on the server).

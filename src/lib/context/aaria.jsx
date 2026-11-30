@@ -564,6 +564,10 @@ export function AariaProvider({ children }) {
     }, 150);
   }, [checkPhoneLocked]);
 
+  // T32 (30 Nov 2026): the last person a reply was about, for five minutes,
+  // on this phone only - so "call him" right after "call Ravi Kumar" works.
+  const lastPersonRef = useRef(null);
+
   // Nearby step 3 (30 Nov 2026): voice asks for nearby shops only while the
   // "Shops near me" switch is on (NEARBY_SEARCH_ENABLED on the server).
   const nearbyOnRef = useRef(false);

@@ -718,6 +718,9 @@ export function AariaProvider({ children }) {
           console.warn('[Aaria] shared brain v0 error:', sbErr);
         }
       }
+      // T32: "him / her / ఆయనకి / उसे" becomes the last person, and the person sees it.
+      const turnText = resolvePronouns(text, lastPersonRef.current);
+      if (turnText.person) setTranscript(turnText.text);
       const res = await fetch('/api/voice/capture', {
         method: 'POST',
         headers: {
@@ -725,7 +728,7 @@ export function AariaProvider({ children }) {
           Authorization: `Bearer ${accessToken}`,
         },
         body: JSON.stringify({
-          transcript: text,
+          transcript: turnText.text,
           phone_locked: extra?.phone_locked !== undefined ? extra.phone_locked : phoneLocked,
           ...(extra?.confirmed_by ? { confirmed_by: extra.confirmed_by } : {}),
           ...(extra?.proof ? { proof: extra.proof } : {}),

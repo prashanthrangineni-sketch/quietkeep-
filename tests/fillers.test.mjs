@@ -57,7 +57,8 @@ check('Hindi phrases are not masculine', !Object.values(GENERIC_PHRASES.hi).some
   const end = h.p.begin('en'); check('end() is safe to call twice', end() && end() === null);
 }
 
-check('timing: trimmed to known fields', JSON.stringify(cleanTurnTiming({ reply_ms: 2100.4, filler_ms: 700, filler_phrase: 'okay', filler_lang: 'en', evil: 1 })) === JSON.stringify({ reply_ms: 2100, filler_ms: 700, filler_phrase: 'okay', filler_lang: 'en' }));
+check('timing: trimmed to known fields', JSON.stringify(cleanTurnTiming({ reply_ms: 2100.4, filler_ms: 700, filler_phrase: 'okay', filler_lang: 'en', evil: 1 })) === JSON.stringify({ reply_ms: 2100, filler_ms: 700, filler_phrase: 'okay', filler_lang: 'en', answer_ms: null }));
+check('timing: T36 answer heard time kept', cleanTurnTiming({ reply_ms: 900, answer_ms: 1650.6 }).answer_ms === 1651 && cleanTurnTiming({ reply_ms: 900, answer_ms: -5 }).answer_ms === null);
 check('timing: no reply time, nothing stored', cleanTurnTiming({ filler_ms: 700 }) === null && cleanTurnTiming(null) === null && cleanTurnTiming('x') === null);
 check('timing: absurd numbers are null, not stored', cleanTurnTiming({ reply_ms: -5 }) === null && cleanTurnTiming({ reply_ms: 900, filler_ms: 1e9 }).filler_ms === null);
 

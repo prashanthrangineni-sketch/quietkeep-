@@ -473,9 +473,17 @@ export function AariaProvider({ children }) {
   // state can never stick. The system voice cannot report its end, so for that
   // one path the end is still an estimate.
   const sayThinkingRef = useRef(false);   // the "Thinking" on screen was set by say()
+  const answerClockRef = useRef(null);   // T36: { t0, timing } of the turn whose answer is due
   const speakingTracker = useMemo(() => createSpeakingTracker({
     onSpeaking: (e) => {
       sayThinkingRef.current = false;
+      // T36: the moment the real answer is first heard, from when the person
+      // finished speaking. Sent with the next turn, next to reply_ms.
+      const turn = answerClockRef.current;
+      if (turn && turn.timing && turn.timing.answer_ms == null) {
+        turn.timing.answer_ms = Math.round((typeof performance !== 'undefined' ? performance.now() : Date.now()) - turn.t0);
+        answerClockRef.current = null;
+      }
       setStatus((s) => (s === 'listening' ? s : 'speaking'));
       try { console.log('[Aaria] speaking: sound started', { source: e.source, estimated: e.estimated }); } catch { }
     },
@@ -723,9 +731,13 @@ export function AariaProvider({ children }) {
     const fillerEnd = (!silent && isVoiceTalkbackOn())
       ? fillerRef.current?.begin(speechLang(voiceLang))
       : null;
+    const turnT0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
     const endFiller = () => {
       const timing = fillerEnd ? fillerEnd() : null;
-      if (timing) prevTurnRef.current = timing;
+      if (timing) {
+        prevTurnRef.current = timing;
+        answerClockRef.current = { t0: turnT0, timing }; // T36: filled in when she is heard
+      }
       return timing;
     };
     const prevTurn = prevTurnRef.current;

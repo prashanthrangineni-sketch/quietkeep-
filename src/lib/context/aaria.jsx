@@ -61,6 +61,8 @@ import { handleFaceCommand } from '@/lib/avatar/face-command'; // "change your f
 
 import { offerAnswer } from '@/lib/habit-offers'; // T31: spoken yes / no to an offered habit
 import { tellEdgeLanguage } from '@/lib/edge-language'; // T17: wake check in the person's language
+import { detectNearby } from '@/lib/nearby-intent'; // Nearby step 3: "Dolo 650 near me" by voice
+import { say as phrase } from '@/lib/reply-phrases';
 
 // AG-I3: Shared brain v0 flag gate (default off: existing path unchanged byte-for-byte in behaviour)
 const USE_SHARED_BRAIN = process.env.NEXT_PUBLIC_SHARED_BRAIN === '1';
@@ -561,6 +563,16 @@ export function AariaProvider({ children }) {
     }, 150);
   }, [checkPhoneLocked]);
 
+  // Nearby step 3 (30 Nov 2026): voice asks for nearby shops only while the
+  // "Shops near me" switch is on (NEARBY_SEARCH_ENABLED on the server).
+  const nearbyOnRef = useRef(false);
+  useEffect(() => {
+    if (!user?.id) return;
+    fetch('/api/nearby/status', { cache: 'no-store' })
+      .then((r) => r.json()).then((d) => { nearbyOnRef.current = d?.enabled === true; })
+      .catch(() => { nearbyOnRef.current = false; });
+  }, [user?.id]);
+
   // T17 (25 Nov 2026): the on-phone wake listener checks the name in the
   // person's language. It forgets the language when the app closes, so tell it
   // on every open and whenever the language changes.
@@ -1037,6 +1049,20 @@ export function AariaProvider({ children }) {
         return;
       }
 
+      // Nearby step 3: "where can I get Dolo 650 near me" opens the Shops near me
+      // map with the item typed in. Location is still asked only on that screen.
+      // Never while driving (Drive Mode keeps its own screen).
+      if (nearbyOnRef.current && !String(pathname || '').startsWith('/drive')) {
+        const near = detectNearby(text, voiceLang);
+        if (near) {
+          setTranscript('');
+          say(phrase('nearby_open', near.lang, { what: near.query }) || `Showing shops near you for ${near.query}.`, { lang: speechLang(near.lang) });
+          router.push(`/nearby?q=${encodeURIComponent(near.query)}`);
+          setOpen(false);
+          return;
+        }
+      }
+
       // LAYER 1 — reflex.
       const action = routeUtterance(text, { wakeWord: getWakeWord() });
 
@@ -1080,7 +1106,7 @@ export function AariaProvider({ children }) {
     } finally {
       submittingRef.current = false;
     }
-  }, [here, pathname, router, say, stopAll, askBrain, scheduleConversationReopen]);
+  }, [here, pathname, router, say, stopAll, askBrain, scheduleConversationReopen, voiceLang]);
 
   // ── listening, path B: the phone's own recogniser (browser SpeechRecognition)
   // The fallback since step 11 part 3. Unchanged otherwise.

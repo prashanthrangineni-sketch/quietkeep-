@@ -60,6 +60,11 @@ public class LocationService extends Service {
     private static final String CHANNEL_ID      = "qk_location_channel";
     private static final int    NOTIF_ID        = 3;
     private static final long   GEO_INTERVAL_MS = 5 * 60 * 1000L; // 5 minutes
+    // T35 (30 Nov 2026): while the phone is moving, check every minute, so a place
+    // reminder "on the way home" is not passed between two 5-minute checks.
+    private static final long   GEO_MOVING_INTERVAL_MS = 60 * 1000L;   // 1 minute
+    private static final float  MOVING_SPEED_MPS       = 2.0f;         // faster than walking slowly
+    private volatile long nextDelayMs = GEO_INTERVAL_MS;
     private static final String PREFS_NAME      = "QuietKeepPrefs";
 
     private String authToken;

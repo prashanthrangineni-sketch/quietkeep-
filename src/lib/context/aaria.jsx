@@ -571,6 +571,8 @@ export function AariaProvider({ children }) {
   const lastPersonRef = useRef(null);
   // T32 part 2: the reminder just set, so "change it to 6" moves THAT one.
   const lastReminderRef = useRef(null);
+  // T32 part 3: the keep just saved, so "add eggs too" goes into THAT one.
+  const lastKeepRef = useRef(null);
 
   // Nearby step 3 (30 Nov 2026): voice asks for nearby shops only while the
   // "Shops near me" switch is on (NEARBY_SEARCH_ENABLED on the server).

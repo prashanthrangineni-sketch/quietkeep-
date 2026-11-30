@@ -1402,6 +1402,18 @@ export async function POST(request) {
 
   const followUp = computeFollowUp(parsed, matchedContact, reminderAt)
 
+  // T33 (30 Nov 2026): when several contacts match, the one the person usually
+  // calls at this hour goes first - in the saved question, the buttons and what
+  // she says, so "the first one" means the same person everywhere. Still a question.
+  let usualPerson = null
+  if (followUp?.action_hint === 'disambiguate_contact' && Array.isArray(followUp.contacts) && followUp.contacts.length > 1) {
+    try {
+      const { data: prof } = await supabase.from('tau_behaviour_profile').select('habits').eq('user_id', user.id).maybeSingle()
+      usualPerson = usualContact(prof?.habits, followUp.contacts)
+    } catch { usualPerson = null }
+    if (usualPerson) followUp.contacts = usualFirst(followUp.contacts, usualPerson)
+  }
+
   // ── Voice Brain: confidence scoring + clarification ──────────────────────
   // scoredIntent() enriches parsed with { tier, needs_followup, clarification, human_type }
   // needs_followup is true when confidence < 0.68 AND no contact/time follow-up already fired.

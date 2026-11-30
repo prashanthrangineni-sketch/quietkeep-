@@ -65,6 +65,7 @@ import { detectNearby } from '@/lib/nearby-intent'; // Nearby step 3: "Dolo 650 
 import { say as phrase } from '@/lib/reply-phrases';
 import { rememberPerson, resolvePronouns } from '@/lib/turn-memory'; // T32: "call him" = the last person
 import { detectChange, CHANGE_TTL_MS } from '@/lib/change-last'; // T32 part 2: "change it to 6"
+import { detectAddition, ADD_TTL_MS, ADDABLE_TYPES } from '@/lib/add-to-last'; // T32 part 3: "add eggs too"
 
 // AG-I3: Shared brain v0 flag gate (default off: existing path unchanged byte-for-byte in behaviour)
 const USE_SHARED_BRAIN = process.env.NEXT_PUBLIC_SHARED_BRAIN === '1';

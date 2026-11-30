@@ -67,6 +67,7 @@ import { waitUntilStoppedLine, speakWhileMoving } from '@/lib/moving-lines'
 import { say } from '@/lib/reply-phrases' // T27: every reply in the spoken language
 import { refreshTauProfile } from '@/lib/tau-profile' // T28: personal profile
 import { usualContact, usualFirst, usualLine } from '@/lib/habit-context' // T33: the usual person first
+import { placeRadius } from '@/lib/on-the-way' // T35: "on the way home" wakes ~1.5 km before
 import { detectRepeat, repeatLine } from '@/lib/repeat-rule' // T30: instructions that repeat
 import { reconcileSpokenClock } from '@/lib/spoken-clock' // 23 Nov: the spoken clock time wins
 

@@ -731,9 +731,13 @@ export function AariaProvider({ children }) {
     const fillerEnd = (!silent && isVoiceTalkbackOn())
       ? fillerRef.current?.begin(speechLang(voiceLang))
       : null;
+    const turnT0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
     const endFiller = () => {
       const timing = fillerEnd ? fillerEnd() : null;
-      if (timing) prevTurnRef.current = timing;
+      if (timing) {
+        prevTurnRef.current = timing;
+        answerClockRef.current = { t0: turnT0, timing }; // T36: filled in when she is heard
+      }
       return timing;
     };
     const prevTurn = prevTurnRef.current;

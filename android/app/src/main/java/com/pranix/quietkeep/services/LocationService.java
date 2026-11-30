@@ -80,7 +80,7 @@ public class LocationService extends Service {
         public void run() {
             if (!running) return;
             fetchAndPost();
-            handler.postDelayed(this, GEO_INTERVAL_MS);
+            handler.postDelayed(this, nextDelayMs);
         }
     };
 

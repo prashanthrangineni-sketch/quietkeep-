@@ -7,6 +7,9 @@ Allow: /privacy
 Allow: /terms
 Allow: /biz-login
 Allow: /waitlist
+Allow: /guides
+Allow: /contact
+Allow: /llms.txt
 Disallow: /dashboard
 Disallow: /admin
 Disallow: /api/

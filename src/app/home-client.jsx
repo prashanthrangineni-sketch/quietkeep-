@@ -7,6 +7,7 @@ import { useEffect, useState, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { useAuth } from '@/lib/context/auth';
+import { GUIDES } from '@/lib/seo/guides';
 
 // ── Counter ──────────────────────────────────────────────────────
 // Starts at the real number, so the server HTML, a slow phone and a reader
@@ -295,11 +296,17 @@ export default function HomePage() {
         {!isNative && <PlayButton />}
         <nav className="foot-links" aria-label="Company and legal">
           <Link href="/pricing">Pricing</Link>
+          <Link href="/guides">Guides</Link>
           <Link href="/privacy">Privacy</Link>
           <Link href="/terms">Terms</Link>
           <Link href="/trust">Trust</Link>
           <Link href="/contact">Contact</Link>
           <a href="https://pranixailabs.com" target="_blank" rel="noopener noreferrer">Pranix AI Labs</a>
+        </nav>
+        <nav className="foot-links" aria-label="Guides">
+          {GUIDES.map((g) => (
+            <Link key={g.slug} href={`/guides/${g.slug}`}>{g.metaTitle.split(' | ')[0]}</Link>
+          ))}
         </nav>
         {/* Company details exactly as on /contact (registered office) and /terms (support email). */}
         <div className="foot-company">

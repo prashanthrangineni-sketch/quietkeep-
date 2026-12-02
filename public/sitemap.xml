@@ -8,4 +8,10 @@
   <url><loc>https://quietkeep.com/privacy</loc><changefreq>yearly</changefreq><priority>0.4</priority></url>
   <url><loc>https://quietkeep.com/terms</loc><changefreq>yearly</changefreq><priority>0.4</priority></url>
   <url><loc>https://quietkeep.com/biz-login</loc><changefreq>monthly</changefreq><priority>0.7</priority></url>
+  <url><loc>https://quietkeep.com/guides</loc><changefreq>monthly</changefreq><priority>0.7</priority></url>
+  <url><loc>https://quietkeep.com/guides/voice-reminder-app</loc><changefreq>monthly</changefreq><priority>0.8</priority></url>
+  <url><loc>https://quietkeep.com/guides/panchangam-calendar-app</loc><changefreq>monthly</changefreq><priority>0.8</priority></url>
+  <url><loc>https://quietkeep.com/guides/family-organiser-app</loc><changefreq>monthly</changefreq><priority>0.8</priority></url>
+  <url><loc>https://quietkeep.com/guides/voice-gst-billing-app-small-business</loc><changefreq>monthly</changefreq><priority>0.8</priority></url>
+  <url><loc>https://quietkeep.com/contact</loc><changefreq>yearly</changefreq><priority>0.4</priority></url>
 </urlset>

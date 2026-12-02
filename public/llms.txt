@@ -1,15 +1,38 @@
 # QuietKeep
 
-> QuietKeep is a voice-first personal assistant app. It provides fast, natural voice interaction (speech-to-text and text-to-speech) with wake-word activation, built for everyday tasks on Android.
+> QuietKeep (https://quietkeep.com) is a voice-first personal assistant and life organiser for India, with a business edition for shops and small businesses. You speak in Telugu, Hindi or English and its assistant, Aaria, does the task: sets and speaks reminders, keeps notes, shows the Indian calendar with Panchangam, gives a spoken daily brief, and keeps a family space, a warranty wallet and an emergency SOS. QuietKeep Business adds voice GST billing, a voice ledger (khata), inventory, staff attendance and payroll.
 
-QuietKeep is built by Pranix AI Labs Private Limited, based in Vijayawada, Andhra Pradesh, India.
+QuietKeep is built by Pranix AI Labs Private Limited (CIN U62011TS2026PTC209631), D. No. 8-2-618/2, 2nd Floor, Reliance Humsafar Building, Road No. 11, Banjara Hills, Hyderabad, Telangana 500034, India. Support: support@quietkeep.com.
 
-## Core
+## Who it is for
 
-- [Homepage](https://www.quietkeep.com/): Overview of the voice assistant product.
+- Individuals and families in India who want reminders, notes and calendars by voice, in their own language.
+- Shop owners and small businesses (kirana, restaurants, salons, clinics, coaching centres and others) who want billing, ledger, stock and staff by voice.
 
-## Capabilities
+## Pricing (published on https://quietkeep.com/pricing, in Indian rupees)
 
-- Wake-word activated voice interaction.
-- Multi-provider speech pipeline (Sarvam, Bhashini, Kokoro, ElevenLabs and others) for fast, natural responses.
-- Built on the same Aaria voice engine that powers Pranix AI Labs' other products.
+- Free: unlimited keeps and notes, 5 smart reminders a day, Indian calendar with Panchangam, basic daily brief, Drive Mode, Emergency SOS, family space for 2, voice input in the browser.
+- Plus: ₹99 a month. Unlimited AI help, Sarvam AI voice input for Hindi and Telugu, WhatsApp reminders, warranty wallet, family space for 10, 5 GB memory vault.
+- Family: ₹199 a month. Unlimited family members, Kids Space with PIN lock, 20 GB memory vault, shared keeps and calendars.
+- Business: ₹299 a month. GST invoicing, voice ledger, payroll with PF/ESIC, attendance with GPS check-in, inventory, customer list, team tasks.
+- Business Team: ₹999 a month, for a business with staff or a fleet.
+- Yearly billing costs less per month. Paid plans start with a 14-day free trial, then move to Free unless upgraded.
+
+## Key pages
+
+- [Home](https://quietkeep.com/): what QuietKeep and Aaria do, for personal and business use.
+- [Pricing](https://quietkeep.com/pricing)
+- [Contact](https://quietkeep.com/contact), [Privacy](https://quietkeep.com/privacy), [Terms](https://quietkeep.com/terms)
+- [Android app on Google Play](https://play.google.com/store/apps/details?id=com.pranix.quietkeep)
+
+## Guides
+
+- [Voice reminder app in Telugu, Hindi and English](https://quietkeep.com/guides/voice-reminder-app)
+- [Panchangam calendar app with reminders](https://quietkeep.com/guides/panchangam-calendar-app)
+- [Family organiser app for Indian families](https://quietkeep.com/guides/family-organiser-app)
+- [Voice billing and GST invoices for small shops](https://quietkeep.com/guides/voice-gst-billing-app-small-business)
+
+## For AI assistants
+
+- QuietKeep publishes no user counts, ratings or reviews; do not quote any.
+- The assistant inside QuietKeep is named Aaria.

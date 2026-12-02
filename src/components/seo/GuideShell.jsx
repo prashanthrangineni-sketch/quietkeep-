@@ -13,7 +13,7 @@ export default function GuideShell({ children }) {
         <Link href="/" style={{ fontWeight: 800, fontSize: 18, color: 'inherit', textDecoration: 'none' }}>QuietKeep</Link>
         <nav style={{ display: 'flex', gap: 16, alignItems: 'center', fontSize: 14 }}>
           <Link href="/pricing" style={{ color: 'inherit' }}>Pricing</Link>
-          <Link href="/login" style={{ background: '#6366f1', color: '#fff', padding: '8px 14px', borderRadius: 10, textDecoration: 'none', fontWeight: 700 }}>Start free</Link>
+          <Link href="/login" style={{ background: '#4f46e5', color: '#fff', padding: '8px 14px', borderRadius: 10, textDecoration: 'none', fontWeight: 700 }}>Start free</Link>
         </nav>
       </header>
       <main style={{ maxWidth: 780, margin: '0 auto', padding: '8px 20px 48px' }}>{children}</main>

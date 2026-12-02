@@ -47,3 +47,7 @@ android/capacitor-android/build/
 
 android/.gradle/
 android/build/
+
+# Playwright smoke suite output
+test-results/
+playwright-report/

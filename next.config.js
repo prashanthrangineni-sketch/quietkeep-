@@ -36,6 +36,23 @@ const nextConfig = {
 
   reactStrictMode: true,
 
+  // Basic browser safety headers (QA 2 Dec 2026: the live site sent none of these).
+  // Camera, microphone and location stay allowed for QuietKeep itself (voice, documents, Drive Mode).
+  // headers() is ignored by the static APK export, so the Android build is unaffected.
+  ...(isCapacitorBuild ? {} : {
+    async headers() {
+      return [{
+        source: '/:path*',
+        headers: [
+          { key: 'X-Content-Type-Options', value: 'nosniff' },
+          { key: 'X-Frame-Options', value: 'SAMEORIGIN' },
+          { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
+          { key: 'Permissions-Policy', value: 'camera=(self), microphone=(self), geolocation=(self)' },
+        ],
+      }];
+    },
+  }),
+
   env: {
     NEXT_PUBLIC_APP_TYPE: process.env.NEXT_PUBLIC_APP_TYPE || 'personal',
     // Propagate CAPACITOR_BUILD into build workers so layout.jsx guards work during prerendering.

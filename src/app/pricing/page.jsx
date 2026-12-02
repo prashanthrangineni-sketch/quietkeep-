@@ -35,7 +35,7 @@ const PLANS = [
     yearlyPrice: 83,  // 990/yr = ₹83/mo
     monthlyPlanKey: 'plus',
     yearlyPlanKey: 'plus_yearly',
-    color: '#6366f1',
+    color: '#4f46e5',
     highlight: true,
     badge: 'MOST POPULAR',
     cta: 'Start Free Trial',
@@ -60,7 +60,7 @@ const PLANS = [
     yearlyPrice: 166, // 1990/yr = ₹166/mo
     monthlyPlanKey: 'family',
     yearlyPlanKey: 'family_yearly',
-    color: '#22c55e',
+    color: '#15803d',
     highlight: false,
     badge: null,
     cta: 'Get Family Plan',
@@ -82,7 +82,7 @@ const PLANS = [
     yearlyPrice: 249, // 2990/yr = ₹249/mo
     monthlyPlanKey: 'business',
     yearlyPlanKey: 'business_yearly',
-    color: '#10b981',
+    color: '#047857',
     highlight: false,
     badge: 'FOR SMBs',
     cta: 'Start Business Trial',
@@ -107,7 +107,7 @@ const PLANS = [
     yearlyPrice: 833, // 9990/yr = ₹833/mo
     monthlyPlanKey: 'business_team',
     yearlyPlanKey: 'business_team_yearly',
-    color: '#0ea5e9',
+    color: '#0369a1',
     highlight: false,
     badge: 'STAFF OR FLEET',
     cta: 'Start Business Team',
@@ -200,7 +200,7 @@ export default function PricingPage() {
               style={{ padding: '8px 20px', borderRadius: 9, border: 'none', background: annual ? 'var(--primary)' : 'transparent', color: annual ? '#fff' : 'var(--text-muted)', fontSize: 14, fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit', transition: 'all 0.15s', display: 'flex', alignItems: 'center', gap: 6 }}
             >
               Yearly
-              <span style={{ background: '#22c55e', color: '#fff', fontSize: 10, fontWeight: 800, padding: '1px 6px', borderRadius: 999 }}>2 MONTHS FREE</span>
+              <span style={{ background: '#15803d', color: '#fff', fontSize: 10, fontWeight: 800, padding: '1px 6px', borderRadius: 999 }}>2 MONTHS FREE</span>
             </button>
           </div>
         </section>
@@ -302,7 +302,7 @@ export default function PricingPage() {
         {/* CTA footer */}
         <section style={{ textAlign: 'center', background: 'var(--primary)', padding: '60px 24px', color: '#fff' }}>
           <h2 style={{ fontSize: 28, fontWeight: 900, margin: '0 0 12px' }}>Ready to get organised?</h2>
-          <p style={{ fontSize: 15, opacity: 0.85, margin: '0 0 28px' }}>Free forever · No credit card · Install as PWA in 10 seconds</p>
+          <p style={{ fontSize: 15, margin: '0 0 28px' }}>Free forever · No credit card · Install as PWA in 10 seconds</p>
           <Link href="/login" style={{ display: 'inline-block', padding: '14px 36px', borderRadius: 12, background: '#fff', color: 'var(--primary)', fontSize: 15, fontWeight: 800, textDecoration: 'none' }}>
             Get started free →
           </Link>

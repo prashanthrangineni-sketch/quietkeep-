@@ -71,7 +71,7 @@ export default function ContactPage() {
           <p style={body}>
             <a href="mailto:support@quietkeep.com">support@quietkeep.com</a>
             <br />
-            <a href="tel:+919515479595">+91 95154 79595</a>
+            <a href="tel:+918143619595">+91 81436 19595</a>
             <br />
             Monday–Saturday, 10:00–19:00 IST
           </p>

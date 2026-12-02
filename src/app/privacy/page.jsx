@@ -54,7 +54,7 @@ const sections = [
   },
   {
     title: '10. Cookies and Local Storage',
-    body: 'We use:\n• localStorage — to store your theme preference (qk_theme) and display language (qk_display_lang)\n• sessionStorage — to manage voice talkback state within a session\n• Supabase auth cookies — required for session persistence\n\nWe do not use advertising cookies or third-party tracking cookies.',
+    body: 'We use:\n• localStorage — to store your theme preference (qk_theme) and display language (qk_display_lang)\n• sessionStorage — to manage voice talkback state within a session\n• Supabase auth cookies — required for session persistence\n\nWe do not use advertising cookies or third-party tracking cookies.\n\nWe count page visits without cookies; no personal details are stored.',
   },
   {
     title: '11. Changes to This Policy',

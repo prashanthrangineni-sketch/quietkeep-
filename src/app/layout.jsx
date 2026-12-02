@@ -1,5 +1,5 @@
 import localFont from 'next/font/local';
-import { Analytics } from '@vercel/analytics/next';
+import Script from 'next/script';
 import BiometricGate from '@/components/BiometricGate'; // Step 9: biometric lock gate
 import { NextIntlClientProvider } from 'next-intl';
 import { getMessages } from 'next-intl/server';
@@ -165,8 +165,14 @@ export default async function RootLayout({ children }) {
             </AuthProvider>
           </LanguageProvider>
         </NextIntlClientProvider>
-        {/* Vercel Web Analytics: counts page views (cookieless). */}
-        <Analytics />
+        {/* Visitor counter: Pranix's own, free and cookieless (served from pranixailabs.com).
+            Counts visits to the public pages only; the signed-in app is excluded. */}
+        <Script
+          src="https://www.pranixailabs.com/v.js"
+          data-site="quietkeep"
+          data-exclude="/admin,/dashboard,/b/,/bills,/calendar,/camera,/contacts,/daily-brief,/documents,/drive,/driving,/emergency,/family,/finance,/health,/kids,/memories,/messages,/mood,/more,/nearby,/news,/profile,/reminders,/ride,/settings,/smart-home,/sos,/subscription,/trips,/voice,/warranty,/business,/connectors,/compass,/geo,/lifecycle,/audit,/caller-context,/aaria-stage,/aaria-consent,/ask-aaria,/onboarding"
+          strategy="afterInteractive"
+        />
         <script dangerouslySetInnerHTML={{
           __html: `if('serviceWorker'in navigator){window.addEventListener('load',function(){navigator.serviceWorker.register('/sw.js').catch(function(){});});}`
         }} />

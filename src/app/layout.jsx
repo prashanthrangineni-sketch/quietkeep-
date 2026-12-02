@@ -1,4 +1,5 @@
 import localFont from 'next/font/local';
+import { Analytics } from '@vercel/analytics/next';
 import BiometricGate from '@/components/BiometricGate'; // Step 9: biometric lock gate
 import { NextIntlClientProvider } from 'next-intl';
 import { getMessages } from 'next-intl/server';
@@ -164,6 +165,8 @@ export default async function RootLayout({ children }) {
             </AuthProvider>
           </LanguageProvider>
         </NextIntlClientProvider>
+        {/* Vercel Web Analytics: counts page views (cookieless). */}
+        <Analytics />
         <script dangerouslySetInnerHTML={{
           __html: `if('serviceWorker'in navigator){window.addEventListener('load',function(){navigator.serviceWorker.register('/sw.js').catch(function(){});});}`
         }} />

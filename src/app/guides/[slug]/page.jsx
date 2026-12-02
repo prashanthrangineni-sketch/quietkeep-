@@ -59,7 +59,7 @@ export default async function GuidePage({ params }) {
           ))}
         </section>
         <p style={{ margin: '26px 0' }}>
-          <Link href="/login" style={{ background: '#6366f1', color: '#fff', padding: '13px 24px', borderRadius: 12, fontWeight: 700, textDecoration: 'none', display: 'inline-block', marginRight: 12 }}>Start free →</Link>
+          <Link href="/login" style={{ background: '#4f46e5', color: '#fff', padding: '13px 24px', borderRadius: 12, fontWeight: 700, textDecoration: 'none', display: 'inline-block', marginRight: 12 }}>Start free →</Link>
           <Link href="/pricing" style={{ color: '#6366f1', fontWeight: 700 }}>See all plans</Link>
         </p>
         <section>

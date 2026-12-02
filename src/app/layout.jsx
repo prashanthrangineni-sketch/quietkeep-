@@ -177,7 +177,7 @@ export default async function RootLayout({ children }) {
         <Script
           src="https://www.pranixailabs.com/v.js"
           data-site="quietkeep"
-          data-exclude="/admin,/dashboard,/b/,/bills,/calendar,/camera,/contacts,/daily-brief,/documents,/drive,/driving,/emergency,/family,/finance,/health,/kids,/memories,/messages,/mood,/more,/nearby,/news,/profile,/reminders,/ride,/settings,/smart-home,/sos,/subscription,/trips,/voice,/warranty,/business,/connectors,/compass,/geo,/lifecycle,/audit,/caller-context,/aaria-stage,/aaria-consent,/ask-aaria,/onboarding"
+          data-exclude="/admin,/dashboard,/b/,/bills,/calendar,/camera,/contacts,/daily-brief,/documents,/drive,/driving,/emergency,/family,/finance,/health,/kids,/memories,/messages,/mood,/more,/nearby,/news,/profile,/reminders,/ride,/settings,/smart-home,/sos,/subscription,/trips,/voice,/warranty,/business,/connectors,/compass,/geo,/lifecycle,/audit,/caller-context,/aaria-stage,/aaria-consent,/ask-aaria,/onboarding,/auth/,/offline,/design/"
           strategy="afterInteractive"
         />
         <script dangerouslySetInnerHTML={{

@@ -300,8 +300,8 @@ export default function HomePage() {
           <Link href="/privacy">Privacy</Link>
           <Link href="/terms">Terms</Link>
           <Link href="/trust">Trust</Link>
+          <Link href="/about">About</Link>
           <Link href="/contact">Contact</Link>
-          <a href="https://pranixailabs.com" target="_blank" rel="noopener noreferrer">Pranix AI Labs</a>
         </nav>
         <nav className="foot-links" aria-label="Guides">
           {GUIDES.map((g) => (

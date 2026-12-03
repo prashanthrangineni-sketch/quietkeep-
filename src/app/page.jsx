@@ -17,7 +17,7 @@ const IMAGE = { url: `${BASE_URL}/icon-512.png`, width: 512, height: 512, alt: '
 export const metadata = {
   title: { absolute: TITLE },
   description: DESCRIPTION,
-  authors: [{ name: 'Pranix AI Labs Private Limited', url: 'https://pranixailabs.com' }],
+  authors: [{ name: 'Pranix AI Labs Private Limited', url: 'https://quietkeep.com/about' }],
   alternates: { canonical: BASE_URL },
   openGraph: {
     type: 'website', locale: 'en_IN', url: BASE_URL, siteName: 'QuietKeep',

@@ -315,7 +315,7 @@ export default function HomePage() {
             D. No. 8-2-618/2, 2nd Floor, Reliance Humsafar Building, Road No. 11, Banjara Hills,
             Hyderabad, Telangana, 500034, India
           </address>
-          <p>Support: <a href="mailto:support@quietkeep.com">support@quietkeep.com</a></p>
+          <p>Support: <a href="mailto:hello@quietkeep.com">hello@quietkeep.com</a></p>
         </div>
         <div className="foot-fine">Made in India <span aria-hidden="true">🇮🇳</span></div>
       </footer>

@@ -113,6 +113,7 @@ export default async function RootLayout({ children }) {
               legalName: 'Pranix AI Labs Private Limited',
               logo: 'https://www.pranixailabs.com/logo-transparent.png',
               address: { '@type': 'PostalAddress', streetAddress: 'D. No. 8-2-618/2, 2nd Floor, Reliance Humsafar Building, Road No. 11, Banjara Hills', addressLocality: 'Hyderabad', addressRegion: 'Telangana', postalCode: '500034', addressCountry: 'IN' },
+              contactPoint: { '@type': 'ContactPoint', contactType: 'customer support', email: 'hello@quietkeep.com', areaServed: 'IN', availableLanguage: ['en', 'hi', 'te'] },
             },
             {
               '@context': 'https://schema.org',

@@ -114,8 +114,8 @@ export default function DeleteAccountPage() {
             }}
           >
             If you cannot sign in, email{' '}
-            <a href="mailto:privacy@quietkeep.com" style={{ color: 'var(--primary)' }}>
-              privacy@quietkeep.com
+            <a href="mailto:hello@quietkeep.com" style={{ color: 'var(--primary)' }}>
+              hello@quietkeep.com
             </a>{' '}
             from the address on your account and ask for deletion. We reply within
             30 days, and usually far sooner.

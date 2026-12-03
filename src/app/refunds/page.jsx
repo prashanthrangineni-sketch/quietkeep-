@@ -27,7 +27,7 @@ const sections = [
   },
   {
     title: '3. Cancellation',
-    body: 'You can cancel from Settings → Subscription inside the app, or by emailing support@quietkeep.com. There is no cancellation fee and no notice period.\n\nCancelling stops the next renewal. Your plan stays active until the end of the term you have already paid for, and your data stays available to you for that whole period.\n\nCancelling is not the same as deleting your account. If you also want your data erased, delete the account and we erase your personal data within 30 days.',
+    body: 'You can cancel from Settings → Subscription inside the app, or by emailing hello@quietkeep.com. There is no cancellation fee and no notice period.\n\nCancelling stops the next renewal. Your plan stays active until the end of the term you have already paid for, and your data stays available to you for that whole period.\n\nCancelling is not the same as deleting your account. If you also want your data erased, delete the account and we erase your personal data within 30 days.',
   },
   {
     title: '4. When we refund',
@@ -47,7 +47,7 @@ const sections = [
   },
   {
     title: '8. How to raise a request, and how to escalate',
-    body: 'Email support@quietkeep.com from the address registered on the account. Include the plan, the payment date and the order or payment reference.\n\nWe acknowledge within 48 hours and give a decision within 30 days, usually much sooner. If you are not satisfied, escalate to our Grievance Officer, Prashanth Rangineni, at support@pranixailabs.com.\n\nUnresolved consumer complaints may be taken to the National Consumer Helpline or the Online Dispute Resolution facility at consumerhelpline.gov.in, or filed on the e-Daakhil portal.',
+    body: 'Email hello@quietkeep.com from the address registered on the account. Include the plan, the payment date and the order or payment reference.\n\nWe acknowledge within 48 hours and give a decision within 30 days, usually much sooner. If you are not satisfied, escalate to our Grievance Officer, Prashanth Rangineni, at support@pranixailabs.com.\n\nUnresolved consumer complaints may be taken to the National Consumer Helpline or the Online Dispute Resolution facility at consumerhelpline.gov.in, or filed on the e-Daakhil portal.',
   },
 ];
 

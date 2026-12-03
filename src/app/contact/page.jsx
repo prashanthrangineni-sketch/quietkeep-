@@ -69,7 +69,7 @@ export default function ContactPage() {
         <section style={{ marginBottom: 34 }}>
           <div style={label}>Support</div>
           <p style={body}>
-            <a href="mailto:support@quietkeep.com">support@quietkeep.com</a>
+            <a href="mailto:hello@quietkeep.com">hello@quietkeep.com</a>
             <br />
             <a href="tel:+918143619595">+91 81436 19595</a>
             <br />
@@ -118,7 +118,7 @@ export default function ContactPage() {
           <div style={label}>Data protection</div>
           <p style={body}>
             For access, correction, erasure or consent-withdrawal requests, write to{' '}
-            <a href="mailto:privacy@quietkeep.com">privacy@quietkeep.com</a>. Full detail is in
+            <a href="mailto:hello@quietkeep.com">hello@quietkeep.com</a>. Full detail is in
             our <Link href="/privacy">Privacy Policy</Link>.
           </p>
         </section>

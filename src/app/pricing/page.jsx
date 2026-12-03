@@ -129,7 +129,7 @@ const FAQS = [
   { q: 'Can I cancel anytime?', a: 'Yes. Cancel from Settings → Subscription. You keep the paid plan until end of billing period, then revert to Free. Data is never deleted.' },
   { q: 'What payment methods are accepted?', a: 'UPI, credit/debit cards, net banking, Razorpay wallets. All payments in ₹ INR.' },
   { q: 'Is my data private?', a: 'All data is stored with row-level security. Even the QuietKeep team cannot read your keeps or personal data.' },
-  { q: 'Do you offer refunds?', a: 'Yes — if unsatisfied within 7 days of any charge, email support@quietkeep.com for a full refund.' },
+  { q: 'Do you offer refunds?', a: 'Yes — if unsatisfied within 7 days of any charge, email hello@quietkeep.com for a full refund.' },
   { q: 'What is the Business plan for?', a: 'For Indian SMBs — kirana shops, restaurants, retail, service businesses with a team. Includes GST invoicing, payroll, attendance, compliance.' },
 ];
 

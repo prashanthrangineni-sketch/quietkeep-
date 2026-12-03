@@ -47,6 +47,12 @@ export function withPass(url, pass) {
 }
 
 export const ENGINE_HEALTH_URL = 'https://pranix-aaria.onrender.com/api/health';
+// T36 part 2 (3 Dec 2026): wake with the engine's cheapest endpoint. /api/health
+// probes ffmpeg and memory on every call; /api/ping does nothing, and ?warm=1
+// also opens the engine's pooled connection to the speech provider, so the
+// turn that follows skips DNS + TCP + TLS. An older engine without /api/ping
+// answers 404 - and is woken up all the same.
+export const ENGINE_WARM_URL = 'https://pranix-aaria.onrender.com/api/ping?warm=1';
 
 export const TARGET_RATE   = 16000;
 export const FRAME_SAMPLES = 1600;   // 100 ms at 16 kHz
@@ -178,9 +184,32 @@ export function streamingSupported(win) {
 export function warmEngine(fetchImpl) {
   try {
     const f = fetchImpl || (typeof fetch !== 'undefined' ? fetch : null);
-    f?.(ENGINE_HEALTH_URL, { mode: 'no-cors', cache: 'no-store' }).catch(() => {});
+    f?.(ENGINE_WARM_URL, { mode: 'no-cors', cache: 'no-store' }).catch(() => {});
   } catch {}
 }
+
+// T36 part 2: warm the WHOLE reply path the moment a turn is coming - the wake
+// word, the mic button, a hotword - not only the engine:
+//   1. the engine itself (and its provider connection), straight from the phone;
+//   2. QuietKeep's own voice function on Vercel (GET /api/voice/tts), which
+//      starts a cold function instance and has it ping the engine, so the
+//      reply's voice fetch lands on a warm function with a warm connection.
+// At most once every 20 s, so a conversation does not ping on every turn.
+export const PREWARM_MIN_GAP_MS = 20 * 1000;
+export const VOICE_FN_WARM_URL = '/api/voice/tts';
+let lastPrewarmAt = -Infinity;
+export function prewarmVoicePath({ fetchImpl, now } = {}) {
+  try {
+    const t = (now || Date.now)();
+    if (t - lastPrewarmAt < PREWARM_MIN_GAP_MS) return false;
+    lastPrewarmAt = t;
+    warmEngine(fetchImpl);
+    const f = fetchImpl || (typeof fetch !== 'undefined' ? fetch : null);
+    f?.(VOICE_FN_WARM_URL, { method: 'GET', cache: 'no-store' })?.catch?.(() => {});
+    return true;
+  } catch { return false; }
+}
+export function _resetPrewarmForTests() { lastPrewarmAt = -Infinity; }
 
 // KEEP THE ENGINE AWAKE WHILE QUIETKEEP IS ON SCREEN. (7 October 2026)
 // At the NVIDIA meetup one of the founder's three turns never reached the

@@ -177,3 +177,22 @@ export async function POST(req) {
     });
   }
 }
+
+// T36 part 2 (3 Dec 2026): GET warms the reply's voice path before the reply.
+// The app calls this when the wake word is heard or the mic is pressed
+// (src/lib/listen-stream.js prewarmVoicePath). It starts this function if it
+// was cold, and pings the engine's cheapest endpoint so the engine is awake and
+// has its provider connection open. No sign-in needed: nothing is read, written
+// or spent, and the answer carries no data. Waits at most 2.5 s for the engine.
+export async function GET() {
+  const t0 = Date.now();
+  let engine = 'waking';
+  try {
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), 2500);
+    const r = await fetch(`${AARIA_BASE_URL}/api/ping?warm=1`, { cache: 'no-store', signal: ctl.signal });
+    clearTimeout(timer);
+    engine = r.ok ? 'up' : `http_${r.status}`;
+  } catch { /* asleep and waking, or offline: the ping itself wakes it */ }
+  return NextResponse.json({ ok: true, engine, ms: Date.now() - t0 }, { headers: { 'Cache-Control': 'no-store' } });
+}

@@ -53,7 +53,7 @@
     <!-- Push notifications: Android 13+ -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
-    <!-- Boot receiver: restart VoiceService after reboot -->
+    <!-- Boot receiver: restore reminder alarms after reboot (no longer restarts VoiceService) -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <uses-permission android:name="android.permission.VIBRATE" />
@@ -130,6 +130,11 @@
         <intent>
             <action android:name="android.intent.action.VIEW" />
             <data android:scheme="geo" />
+        </intent>
+        <!-- QuietKeepRecognitionService looks up the phone's other speech
+             recognizers to hand voice-typing requests on to (cleanup 1.4). -->
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
         </intent>
     </queries>
 
@@ -215,7 +220,8 @@
         </service>
 
         <!-- KeepAliveService: started before WebView load to block Hans UID freeze.
-             IMPORTANCE_LOW prevents ColorOS from killing the notification channel. -->
+             IMPORTANCE_LOW prevents ColorOS from killing the notification channel.
+             Stopped by MainActivity once the page has loaded (cleanup 1.5). -->
         <service
             android:name=".services.KeepAliveService"
             android:enabled="true"
@@ -255,7 +261,9 @@
             </intent-filter>
         </service>
 
-        <!-- BootReceiver: restarts VoiceService + LocationService after reboot -->
+        <!-- BootReceiver: restores alarms/reminders after reboot. It no longer
+             restarts VoiceService (Android cleanup 1.3, 3 Dec 2026): the
+             microphone is never opened from boot by this receiver. -->
         <receiver
             android:name=".receivers.BootReceiver"
             android:enabled="true"
@@ -295,7 +303,11 @@
                 android:resource="@xml/quick_mic_widget_info" />
         </receiver>
 
-        <!-- QuietKeepVoiceAssistantService: Hardware power button / default assistant mapping -->
+        <!-- QuietKeepVoiceAssistantService: lets QuietKeep be chosen as the
+             phone's digital assistant (Settings -> Default apps). Android cleanup
+             1.4 (3 Dec 2026): the meta-data name must be "android.voice_interaction"
+             (it was "android.speech", which Android ignores for assistants), and the
+             XML must name a session service and a recognition service (below). -->
         <service
             android:name=".services.QuietKeepVoiceAssistantService"
             android:label="QuietKeep Voice Assistant"
@@ -305,8 +317,27 @@
                 <action android:name="android.service.voice.VoiceInteractionService" />
             </intent-filter>
             <meta-data
-                android:name="android.speech"
+                android:name="android.voice_interaction"
                 android:resource="@xml/voice_interaction_service" />
+        </service>
+
+        <!-- Session service: runs when the assistant is invoked; opens QuietKeep
+             with the same "talk to Aaria" action as the home-screen widget. -->
+        <service
+            android:name=".services.QuietKeepVoiceInteractionSessionService"
+            android:permission="android.permission.BIND_VOICE_INTERACTION"
+            android:exported="true" />
+
+        <!-- Recognition service Android requires beside an assistant. It hands
+             requests on to another recognizer on the phone (Google's when there),
+             so other apps' voice typing keeps working when QuietKeep is assistant. -->
+        <service
+            android:name=".services.QuietKeepRecognitionService"
+            android:label="QuietKeep voice input"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.speech.RecognitionService" />
+            </intent-filter>
         </service>
 
     </application>

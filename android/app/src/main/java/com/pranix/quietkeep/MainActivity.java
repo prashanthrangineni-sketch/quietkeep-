@@ -325,6 +325,9 @@ public class MainActivity extends BridgeActivity {
                     injectRuntimeJS(view);
                     // A widget tap that arrived before this page existed.
                     deliverMicWake();
+                    // Cold start is over: the keep-alive notification is no
+                    // longer needed (Android cleanup 1.5).
+                    scheduleKeepAliveStop();
                 }
 
                 @Override
@@ -914,6 +917,22 @@ public class MainActivity extends BridgeActivity {
         }
     }
 
+    /** Set once the keep-alive stop has been scheduled for this activity. */
+    private boolean mKeepAliveStopScheduled = false;
+
+    /**
+     * KeepAliveService only matters while the WebView cold-starts (ColorOS
+     * Hans freeze). Once the page has loaded, wait a few seconds for the app's
+     * own scripts to boot, then stop it so "QuietKeep · Active" leaves the
+     * notification shade.
+     */
+    private void scheduleKeepAliveStop() {
+        if (mKeepAliveStopScheduled) return;
+        mKeepAliveStopScheduled = true;
+        new android.os.Handler(android.os.Looper.getMainLooper())
+            .postDelayed(() -> KeepAliveService.stop(getApplicationContext()), 5000L);
+    }
+
     /**
      * LotusWakeBridgeHolder
      */
@@ -936,6 +955,8 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onDestroy() {
         LotusWakeBridgeHolder.sActivity = null;
+        // Never leave the keep-alive notification behind when the app closes.
+        KeepAliveService.stop(getApplicationContext());
         super.onDestroy();
         TTSManager.getInstance(this).shutdown();
     }

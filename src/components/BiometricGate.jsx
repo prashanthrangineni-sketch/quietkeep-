@@ -13,7 +13,16 @@
 import { useEffect, useState, useCallback, useRef } from 'react';
 import { usePathname } from 'next/navigation';
 
-const PUBLIC_PATH = '/';
+// Public marketing pages hold no personal data, so they render straight away while
+// the gate is still checking. Without this, the server-rendered HTML of these pages
+// is only the "Verifying…" screen, so anyone reading the page without running
+// JavaScript (search engines, program reviewers) sees an empty page. A locked app
+// (status 'locked') still shows the lock screen on every page.
+const PUBLIC_PATHS = ['/', '/about', '/pricing', '/contact', '/privacy', '/terms', '/refunds', '/trust', '/guides'];
+function isPublicPath(pathname) {
+  if (!pathname) return false;
+  return PUBLIC_PATHS.some((p) => pathname === p || (p !== '/' && pathname.startsWith(`${p}/`)));
+}
 const BACKGROUND_LOCK_MS = 5 * 60 * 1000; // 5 minutes
 
 export default function BiometricGate({ children }) {
@@ -109,7 +118,7 @@ export default function BiometricGate({ children }) {
   }, [runGate]);
 
   // Checking: render minimal loading state
-  if (status === 'checking' && pathname !== PUBLIC_PATH) {
+  if (status === 'checking' && !isPublicPath(pathname)) {
     return (
       <div style={{
         position: 'fixed', inset: 0, zIndex: 9999,

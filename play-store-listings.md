@@ -228,7 +228,7 @@ Answer these when submitting to Play Store:
 - **Terms of Service URL:** https://quietkeep.com/terms
 - **Refund & Cancellation URL:** https://quietkeep.com/refunds
 - **Contact / registered office:** https://quietkeep.com/contact
-- **Support email:** support@quietkeep.com
+- **Support email:** hello@quietkeep.com
 - **Website:** https://quietkeep.com
 
 Every one of these must return HTTP 200 and render real content at submission

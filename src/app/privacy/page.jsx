@@ -18,7 +18,7 @@ export const metadata = {
 const sections = [
   {
     title: '1. Who We Are',
-    body: 'QuietKeep is a product of Pranix AI Labs Private Limited ("we", "our", "us"), incorporated in India. We build voice-first personal and business productivity software.\n\nUnder the Digital Personal Data Protection (DPDP) Act 2023:\n• QuietKeep Personal App:\n  - Data Controller: Pranix AI Labs Private Limited\n• QuietKeep Business App:\n  - Data Controller: Respective business or shop owners utilizing the app to manage their shop operations, staff, and customers.\n  - Data Processor: Pranix AI Labs Private Limited (acting on the instructions of the business data controller).\n\nContact: privacy@quietkeep.com',
+    body: 'QuietKeep is a product of Pranix AI Labs Private Limited ("we", "our", "us"), incorporated in India. We build voice-first personal and business productivity software.\n\nUnder the Digital Personal Data Protection (DPDP) Act 2023:\n• QuietKeep Personal App:\n  - Data Controller: Pranix AI Labs Private Limited\n• QuietKeep Business App:\n  - Data Controller: Respective business or shop owners utilizing the app to manage their shop operations, staff, and customers.\n  - Data Processor: Pranix AI Labs Private Limited (acting on the instructions of the business data controller).\n\nContact: hello@quietkeep.com',
   },
   {
     title: '2. What Data We Collect',
@@ -34,7 +34,7 @@ const sections = [
   },
   {
     title: '5. Data Retention',
-    body: 'Data is retained while your account is active. On account deletion, all your data is permanently deleted within 30 days. Audit logs are retained for 90 days for security. Backup data is purged within 30 days of deletion.\n\nTo delete your account: Settings → Profile → Delete Account, or email privacy@quietkeep.com',
+    body: 'Data is retained while your account is active. On account deletion, all your data is permanently deleted within 30 days. Audit logs are retained for 90 days for security. Backup data is purged within 30 days of deletion.\n\nTo delete your account: Settings → Profile → Delete Account, or email hello@quietkeep.com',
   },
   {
     title: '6. Third-Party Services',
@@ -42,11 +42,11 @@ const sections = [
   },
   {
     title: '7. Your Rights (DPDP Act 2023)',
-    body: 'Under India\'s Digital Personal Data Protection Act 2023, you have the right to:\n• Access — request a copy of all your personal data\n• Correction — update inaccurate data at any time via your profile settings\n• Deletion — permanently delete your account and all associated data\n• Portability — export your keeps and data in JSON format (Settings → Export)\n• Grievance redressal — contact our Data Protection Officer\n\nEmail: privacy@quietkeep.com — we respond within 30 days.\nData Protection Officer: Prashanth Rangineni, Pranix AI Labs Pvt Ltd',
+    body: 'Under India\'s Digital Personal Data Protection Act 2023, you have the right to:\n• Access — request a copy of all your personal data\n• Correction — update inaccurate data at any time via your profile settings\n• Deletion — permanently delete your account and all associated data\n• Portability — export your keeps and data in JSON format (Settings → Export)\n• Grievance redressal — contact our Data Protection Officer\n\nEmail: hello@quietkeep.com — we respond within 30 days.\nData Protection Officer: Prashanth Rangineni, Pranix AI Labs Pvt Ltd',
   },
   {
     title: '8. Children\'s Privacy',
-    body: 'QuietKeep is not directed to children under 13. The Kids feature within the app is designed for parents to manage their minor children\'s profiles — it does not require children to create accounts.\n\nIf you believe a child under 13 has provided us personal data, contact privacy@quietkeep.com immediately.',
+    body: 'QuietKeep is not directed to children under 13. The Kids feature within the app is designed for parents to manage their minor children\'s profiles — it does not require children to create accounts.\n\nIf you believe a child under 13 has provided us personal data, contact hello@quietkeep.com immediately.',
   },
   {
     title: '9. Device Permissions We Request',
@@ -62,7 +62,7 @@ const sections = [
   },
   {
     title: '12. Contact Us',
-    body: 'Pranix AI Labs Private Limited\nEmail: privacy@quietkeep.com\nWebsite: https://quietkeep.com\nHyderabad, Telangana, India',
+    body: 'Pranix AI Labs Private Limited\nEmail: hello@quietkeep.com\nWebsite: https://quietkeep.com\nHyderabad, Telangana, India',
   },
 ];
 

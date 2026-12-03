@@ -140,7 +140,7 @@ export default function AboutPage() {
         <section style={{ marginBottom: 34 }}>
           <div style={label}>Contact</div>
           <p style={body}>
-            <a href="mailto:support@quietkeep.com">support@quietkeep.com</a>
+            <a href="mailto:hello@quietkeep.com">hello@quietkeep.com</a>
             <br />
             More ways to reach us are on the <Link href="/contact">contact page</Link>.
           </p>

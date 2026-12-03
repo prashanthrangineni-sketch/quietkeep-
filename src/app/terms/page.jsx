@@ -34,7 +34,7 @@ const sections = [
   },
   {
     title: '5. Subscription and Payments',
-    body: 'Free tier: available indefinitely with usage limits.\nPaid plans: billed monthly via Razorpay. Prices in Indian Rupees (INR).\n\nRefund policy: we offer a 7-day refund for first-time paid subscriptions. Contact support@quietkeep.com within 7 days of payment.\n\nCancellation: you can cancel anytime. Access continues until the end of your billing period.\n\nPrices may change with 30 days notice to existing subscribers.',
+    body: 'Free tier: available indefinitely with usage limits.\nPaid plans: billed monthly via Razorpay. Prices in Indian Rupees (INR).\n\nRefund policy: we offer a 7-day refund for first-time paid subscriptions. Contact hello@quietkeep.com within 7 days of payment.\n\nCancellation: you can cancel anytime. Access continues until the end of your billing period.\n\nPrices may change with 30 days notice to existing subscribers.',
   },
   {
     title: '6. Your Data Ownership',
@@ -62,7 +62,7 @@ const sections = [
   },
   {
     title: '12. Contact',
-    body: 'Pranix AI Labs Private Limited\nEmail: support@quietkeep.com\nGrievances: privacy@quietkeep.com\nHyderabad, Telangana, India',
+    body: 'Pranix AI Labs Private Limited\nEmail: hello@quietkeep.com\nGrievances: hello@quietkeep.com\nHyderabad, Telangana, India',
   },
 ];
 

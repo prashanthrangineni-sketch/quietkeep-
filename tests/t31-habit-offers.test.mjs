@@ -72,6 +72,8 @@ async function call(mod, method, body, query = '') {
   mockDb.reset();
   mockDb.tables.tau_behaviour_profile = [{ id: 'p1', user_id: 'u1', learning_mode: 'hybrid', habits: [{ ...amma, hour: (new Date(Date.now() + 330 * 60000).getUTCHours() + 2) % 24 }] }];
   mockDb.tables.reminders = [];
+  // T34: quiet hours off, so this test does not depend on the time of day it runs.
+  mockDb.tables.user_settings = [{ id: 's1', user_id: 'u1', settings: { aaria_offers: { quiet: { on: false } } } }];
   const g = await call(offerRoute, 'GET', null, '?lang=te-IN');
   check('6: offer returned in Telugu', !!g.data?.offer?.question && /గుర్తు చేయనా/.test(g.data.offer.question), JSON.stringify(g.data));
   const row = mockDb.tables.tau_behaviour_profile.find((r) => r.user_id === 'u1');

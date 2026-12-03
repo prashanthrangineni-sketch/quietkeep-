@@ -608,31 +608,48 @@ export function AariaProvider({ children }) {
   // T31 (23 Nov 2026): once after the app opens, if Aaria is sure of a habit
   // and it is the right moment, she asks ONCE (hybrid). Then she listens for
   // the answer; a spoken yes / no within two minutes is handled in askBrain.
+  // T34 (3 Dec 2026): any help she is sure about (habits, bills due, documents
+  // expiring), checked when the app opens AND when it comes back on screen
+  // (at most every 20 minutes). The server decides: it learns from yes / no,
+  // backs off after repeated no's, keeps quiet hours and a 45-minute gap.
   const pendingOfferRef = useRef(null);
+  const lastOfferCheckRef = useRef(0);
   useEffect(() => {
     if (!user?.id || !accessToken) return;
     let cancelled = false;
     let poll = null;
-    const timer = setTimeout(async () => {
+    const OFFER_RECHECK_MS = 20 * 60 * 1000;
+    const check = async () => {
       try {
-        if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+        if (cancelled || typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+        if (listeningRef.current || conversationActiveRef.current || isSpeaking()) return;
+        if (pendingOfferRef.current && Date.now() - pendingOfferRef.current.at < 120000) return;
+        if (Date.now() - lastOfferCheckRef.current < OFFER_RECHECK_MS) return;
+        lastOfferCheckRef.current = Date.now();
         const lang = voiceLang || 'en-IN';
         const r = await fetch(`/api/aaria/offer?lang=${encodeURIComponent(lang)}`, { headers: { Authorization: `Bearer ${accessToken}` } });
         const j = await r.json().catch(() => ({}));
         if (cancelled || !j?.offer?.question || listeningRef.current) return;
-        pendingOfferRef.current = { id: j.offer.id, at: Date.now(), lang };
+        pendingOfferRef.current = { id: j.offer.id, type: j.offer.type || null, at: Date.now(), lang };
         say(j.offer.question, { lang });
         const startedAt = Date.now();
+        if (poll) clearInterval(poll);
         poll = setInterval(() => {
           const waited = Date.now() - startedAt;
-          if (cancelled || waited > 30000) { clearInterval(poll); return; }
+          if (cancelled || waited > 30000) { clearInterval(poll); poll = null; return; }
           if (waited < 1500 || isSpeaking()) return;
-          clearInterval(poll);
+          clearInterval(poll); poll = null;
           if (!listeningRef.current) { autoTurnRef.current = true; startListenRef.current?.(); }
         }, 200);
       } catch { }
-    }, 12000);
-    return () => { cancelled = true; clearTimeout(timer); if (poll) clearInterval(poll); };
+    };
+    const timer = setTimeout(check, 12000);
+    const onVisible = () => { if (document.visibilityState === 'visible') setTimeout(check, 4000); };
+    try { document.addEventListener('visibilitychange', onVisible); } catch { }
+    return () => {
+      cancelled = true; clearTimeout(timer); if (poll) clearInterval(poll);
+      try { document.removeEventListener('visibilitychange', onVisible); } catch { }
+    };
   }, [user?.id, accessToken]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleSilence = useCallback(async () => {
@@ -702,10 +719,19 @@ export function AariaProvider({ children }) {
       // Could not add it: the sentence goes to the brain as before.
     }
     // T31: the answer to the habit Aaria just offered.
+    // T34: anything else said instead is counted as "ignored" (she learns from
+    // that too), and the sentence then goes on to the brain as usual.
     const offer = pendingOfferRef.current;
     if (offer && Date.now() - offer.at < 120000) {
       const yn = offerAnswer(text);
       pendingOfferRef.current = null;
+      if (!yn) {
+        fetch('/api/aaria/offer', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${fillerTokenRef.current}` },
+          body: JSON.stringify({ id: offer.id, answer: 'ignored', lang: offer.lang }),
+        }).catch(() => { });
+      }
       if (yn) {
         setTranscript('');
         try {

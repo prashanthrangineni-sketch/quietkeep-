@@ -11,6 +11,7 @@
 
 import { resolveVoicePlayback, setCustomVoiceSpeaking } from './cloned-voice-safeguards.js';
 import { speechStarted, speechEnded } from './avatar/speech-signal.js';
+import { hasAudioRoute, replyAudioStarting, replyAudioDone } from './audio-route.js'; // V1
 
 const ELEVENLABS_BASE = 'https://api.elevenlabs.io/v1';
 const DEFAULT_VOICES = {
@@ -129,6 +130,7 @@ export function playAudioUrl(url, revoke = false, { clonedVoice = false, voiceNa
       }
       window.__qkActiveAudio = null;
       setCustomVoiceSpeaking(false);
+      replyAudioDone();
     };
     // 4.1: say when the sound REALLY starts and stops (src/lib/avatar/
     // speech-signal.js). 'playing' is the first audible frame, not the moment
@@ -153,28 +155,40 @@ export function playAudioUrl(url, revoke = false, { clonedVoice = false, voiceNa
     }
     audio.onended = () => { cleanup(); resolve(); };
     audio.onerror = () => { cleanup(); reject(new Error('Playback failed')); };
-    try {
-      const playPromise = audio.play();
-      if (playPromise && typeof playPromise.then === 'function') {
-        playPromise
-          .then(() => {
-            if (window.__qkActiveAudio === audio && clonedVoice) {
-              setCustomVoiceSpeaking(true, voiceName, lang);
-            }
-          })
-          .catch(err => {
-            cleanup();
-            reject(err);
-          });
-      } else {
-        if (clonedVoice) {
-          setCustomVoiceSpeaking(true, voiceName, lang);
-        }
+    const start = () => {
+      // Interrupted while the route was being set: never start late.
+      if (window.__qkActiveAudio !== audio) {
+        if (revoke && typeof URL !== 'undefined' && URL.revokeObjectURL) { try { URL.revokeObjectURL(url); } catch {} }
+        resolve();
+        return;
       }
-    } catch (err) {
-      cleanup();
-      reject(err);
-    }
+      try {
+        const playPromise = audio.play();
+        if (playPromise && typeof playPromise.then === 'function') {
+          playPromise
+            .then(() => {
+              if (window.__qkActiveAudio === audio && clonedVoice) {
+                setCustomVoiceSpeaking(true, voiceName, lang);
+              }
+            })
+            .catch(err => {
+              cleanup();
+              reject(err);
+            });
+        } else {
+          if (clonedVoice) {
+            setCustomVoiceSpeaking(true, voiceName, lang);
+          }
+        }
+      } catch (err) {
+        cleanup();
+        reject(err);
+      }
+    };
+    // V1: on Bluetooth earbuds, leave the call channel first (Android app only;
+    // at most 120 ms). Everywhere else this starts at once, exactly as before.
+    if (hasAudioRoute()) replyAudioStarting().then(start, start);
+    else start();
   });
 }
 

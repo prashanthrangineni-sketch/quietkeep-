@@ -73,6 +73,11 @@ public class TTSManager {
                     result == TextToSpeech.LANG_NOT_SUPPORTED) {
                     mTts.setLanguage(Locale.US);
                 }
+                // V1: spoken replies are media audio (A2DP on Bluetooth earbuds), not a call.
+                mTts.setAudioAttributes(new android.media.AudioAttributes.Builder()
+                        .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                        .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build());
                 mTts.setSpeechRate(0.92f);
                 mTts.setPitch(1.0f);
                 mReady = true;

@@ -79,6 +79,7 @@ public class MainActivity extends BridgeActivity {
         // freezing the UID during the Capacitor WebView cold-start window.
         startKeepAliveService();
 
+        registerPlugin(com.pranix.quietkeep.plugins.AudioRoutePlugin.class); // V1: replies as media on Bluetooth earbuds
         registerPlugin(PerceptionPlugin.class);
         registerPlugin(VoicePlugin.class);
         registerPlugin(ReminderAlarmPlugin.class);

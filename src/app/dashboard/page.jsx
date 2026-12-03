@@ -25,12 +25,11 @@ import { safeFetch, apiPost } from '@/lib/safeFetch';
 import { startRealtimeLoop } from '@/lib/capacitor/realtime';
 // GAP-7 FIX: native Android voice service bridge
 import {
-  startNativeVoice, stopNativeVoice, isNativeVoiceAvailable, registerNativePush,
-  requestMicPermission, requestNotificationPermission, isNativeVoiceRunning,
+  stopNativeVoice, isNativeVoiceAvailable, registerNativePush,
+  isNativeVoiceRunning,
   isBatteryOptimizationExempt, requestBatteryOptimizationExemption,
   captureWithFallback,
   requestPermissionsOnStart,
-  warmUpWebViewMic,
 } from '@/lib/capacitor/voice';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useRouter } from 'next/navigation';
@@ -397,9 +396,7 @@ export default function Dashboard() {
   const [showReviewPanel, setShowReviewPanel] = useState(false);
   const [autoHistory, setAutoHistory] = useState([]);
   const [whyPanel, setWhyPanel] = useState(null);
-  const [nativeVoiceActive, setNativeVoiceActive] = useState(false);
   const [showVoiceHelp, setShowVoiceHelp] = useState(false);
-  const [alwaysOnStatus, setAlwaysOnStatus] = useState('off');
   const [userModel, setUserModel] = useState(null);
   const recognitionRef = useRef(null);
   const textareaRef = useRef(null);
@@ -523,26 +520,20 @@ export default function Dashboard() {
     autoExecTimerRef.current = setTimeout(tick, 1000);
   }
 
-  async function toggleNativeVoice() {
-    if (!isNativeVoiceAvailable()) { showToast('Always-on not supported on this device'); return; }
-    if (nativeVoiceActive) {
-      setAlwaysOnStatus('off'); await stopNativeVoice(); setNativeVoiceActive(false); releaseVoiceLock();
-      showToast('Always-on voice stopped'); return;
-    }
-    showToast('Requesting microphone permission…');
-    let hasMic = await requestMicPermission();
-    if (!hasMic) { await new Promise(r => setTimeout(r, 600)); hasMic = await requestMicPermission(); console.log('[QK] mic permission re-check result:', hasMic); }
-    if (!hasMic) { showToast('⚠ Microphone permission denied — enable in Settings → Apps → QuietKeep → Permissions'); return; }
-    await warmUpWebViewMic();
-    await requestNotificationPermission();
-    const started = await startNativeVoice({ authToken: accessToken, serverUrl: 'https://quietkeep.com', mode: 'personal', workspaceId: null, languageCode: voiceLang || 'en-IN', alwaysOn: true });
-    if (!started) { showToast('⚠ Could not start voice service — check mic permission in Settings'); console.error('[QK Always-On] startNativeVoice returned false'); return; }
-    setAlwaysOnStatus('starting'); showToast('Starting always-on voice…');
-    setTimeout(async () => {
-      const confirmed = await isNativeVoiceRunning();
-      if (confirmed) { setNativeVoiceActive(true); setAlwaysOnStatus('active'); showToast('🎙 Always-on voice active'); }
-      else { setNativeVoiceActive(false); setAlwaysOnStatus('error'); showToast('⚠ Always-on not available — mic access failed. Enable in Settings → Apps → QuietKeep'); }
-    }, 900);
+  // The old "Always-On" button (VoiceService, alwaysOn: true) was removed on
+  // 3 Dec 2026 (Android cleanup 1.2). Hands-free "Aaria" now comes only from
+  // the Aaria Edge listener, switched on in Settings -> Voice. A phone that
+  // still has the old service running from an earlier build gets it stopped
+  // once, on load, so the old microphone path cannot linger.
+  async function retireOldAlwaysOnService() {
+    try {
+      if (!isNativeVoiceAvailable()) return;
+      if (await isNativeVoiceRunning()) {
+        await stopNativeVoice();
+        releaseVoiceLock();
+        console.log('[QK] old always-on voice service stopped (replaced by Aaria Edge)');
+      }
+    } catch {}
   }
 
   function handleContentChange(val) {
@@ -589,7 +580,7 @@ export default function Dashboard() {
 
     if (typeof window !== 'undefined' && window?.Capacitor?.isNativePlatform?.()) {
       setTimeout(async () => {
-        try { const running = await isNativeVoiceRunning(); if (running) { setNativeVoiceActive(true); setAlwaysOnStatus('active'); console.log('[QK Always-On] restored: service was already running'); } } catch {}
+        await retireOldAlwaysOnService();
       }, 1500);
     }
 
@@ -706,20 +697,6 @@ export default function Dashboard() {
     return () => window.removeEventListener('lotus_wake', onLotusWake);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    async function onResume() {
-      if (document.visibilityState !== 'visible') return;
-      if (!window?.Capacitor?.isNativePlatform?.()) return;
-      try {
-        const running = await isNativeVoiceRunning();
-        if (running && !nativeVoiceActive) { setNativeVoiceActive(true); setAlwaysOnStatus('active'); }
-        else if (!running && nativeVoiceActive) { setNativeVoiceActive(false); setAlwaysOnStatus('off'); releaseVoiceLock(); }
-      } catch {}
-    }
-    document.addEventListener('visibilitychange', onResume);
-    return () => document.removeEventListener('visibilitychange', onResume);
-  }, [nativeVoiceActive]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function handleSave() {
     if (savingRef.current || !content.trim() || !user) return;
@@ -1159,11 +1136,6 @@ export default function Dashboard() {
                   {listening ? (<><span style={{ width: 7, height: 7, background: '#ef4444', borderRadius: '50%', display: 'inline-block', animation: 'qk-pulse 1s ease infinite' }} /> Stop</>) : '🎙 Voice'}
                 </button>
               )}
-              {isNativeVoiceAvailable() && (
-                <button onClick={toggleNativeVoice} className="qk-btn qk-btn-sm" style={{ background: nativeVoiceActive ? 'rgba(239,68,68,0.15)' : 'rgba(16,185,129,0.12)', border: `1px solid ${nativeVoiceActive ? 'rgba(239,68,68,0.4)' : 'rgba(16,185,129,0.3)'}`, color: nativeVoiceActive ? '#ef4444' : '#10b981' }}>
-                  {nativeVoiceActive ? '🎙 Always-On: Stop' : alwaysOnStatus === 'starting' ? '⏳ Starting…' : alwaysOnStatus === 'error' ? '⚠ Always-On (Error)' : '🎙 Always-On'}
-                </button>
-              )}
             </div>
 
             <div style={{ display: 'flex', gap: 6, marginBottom: 6, flexWrap: 'wrap' }}>
@@ -1177,9 +1149,9 @@ export default function Dashboard() {
               })}
             </div>
 
-            {isWakeMode() && !nativeVoiceActive && isNativeVoiceAvailable() && (
+            {isWakeMode() && isNativeVoiceAvailable() && (
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8, background: 'rgba(245,158,11,0.08)', border: '1px solid rgba(245,158,11,0.25)', borderRadius: 8, padding: '7px 12px' }}>
-                <span style={{ fontSize: 11, color: '#f59e0b' }}>💡 Enable Always-On to use "Aaria" wake word hands-free</span>
+                <span style={{ fontSize: 11, color: '#f59e0b' }}>💡 For hands-free "Aaria", turn on the wake word in <a href="/settings/voice" style={{ color: '#f59e0b', textDecoration: 'underline' }}>Settings → Voice</a></span>
               </div>
             )}
 

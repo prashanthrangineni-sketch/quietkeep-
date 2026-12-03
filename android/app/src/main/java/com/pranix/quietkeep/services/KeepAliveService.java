@@ -35,13 +35,37 @@ import com.pranix.quietkeep.R;
  * LIFECYCLE:
  * - Started: MainActivity.onCreate() (BEFORE super.onCreate() and WebView load)
  * - Keeps the process alive during the WebView initialisation window
- * - START_STICKY ensures restart if OS kills it
+ * - Stopped (Android cleanup 1.5, 3 Dec 2026): MainActivity calls
+ *   KeepAliveService.stop() a few seconds after the page has loaded, and again
+ *   when the activity is destroyed (an ACTION_STOP intent does the same). The
+ *   service then removes its "QuietKeep · Active" notification
+ *   (stopForeground) and ends itself (stopSelf). Before this nothing ever
+ *   stopped it, so the notification stayed in the shade forever, and
+ *   START_STICKY brought it back each time Android killed the process.
+ * - START_NOT_STICKY: it is only useful during a cold start, so Android must
+ *   not recreate it on its own later.
  */
 public class KeepAliveService extends Service {
 
     private static final String TAG        = "QK_ALIVE";
     private static final String CHANNEL_ID = "qk_keepalive";
     private static final int    NOTIF_ID   = 8001;
+
+    /** Intent action that removes the notification and ends the service. */
+    public static final String ACTION_STOP = "com.pranix.quietkeep.KEEPALIVE_STOP";
+
+    /**
+     * Ask a running KeepAliveService to stop. Safe to call when it is not
+     * running: stopService() on a stopped service does nothing.
+     */
+    public static void stop(android.content.Context context) {
+        try {
+            context.stopService(new Intent(context, KeepAliveService.class));
+            Log.d(TAG, "KeepAliveService.stop requested");
+        } catch (Exception e) {
+            Log.w(TAG, "KeepAliveService.stop failed: " + e.getMessage());
+        }
+    }
 
     @Override
     public void onCreate() {
@@ -53,14 +77,34 @@ public class KeepAliveService extends Service {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
+        if (intent != null && ACTION_STOP.equals(intent.getAction())) {
+            Log.d(TAG, "KeepAliveService: ACTION_STOP — removing notification");
+            removeForeground();
+            stopSelf();
+            return START_NOT_STICKY;
+        }
         Log.d(TAG, "KeepAliveService.onStartCommand — process is alive ✓");
-        return START_STICKY;
+        return START_NOT_STICKY;
     }
 
     @Override
     public void onDestroy() {
         Log.d(TAG, "KeepAliveService.onDestroy");
+        removeForeground();
         super.onDestroy();
+    }
+
+    /** Leave the foreground state and take the notification down with it. */
+    private void removeForeground() {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                stopForeground(Service.STOP_FOREGROUND_REMOVE);
+            } else {
+                stopForeground(true);
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "stopForeground failed: " + e.getMessage());
+        }
     }
 
     @Nullable

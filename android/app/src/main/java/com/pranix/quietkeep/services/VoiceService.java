@@ -82,8 +82,6 @@ public class VoiceService extends Service {
 
     public static volatile boolean captureActive = false;
 
-    private WakeWordEngine wakeWordEngine;
-
     private volatile boolean alwaysOnMode = false;
 
     private volatile boolean batterySafe     = true;
@@ -121,7 +119,6 @@ public class VoiceService extends Service {
             batteryPct      = (int) pct;
             batteryCritical = !charging && pct < 10.0;
             batterySafe     = charging || pct > 15.0;
-            wakeWordEngine.setBatteryPct(batteryPct);
             Log.d(TAG, String.format(
                 "Battery: %d%% charging=%b safe=%b critical=%b",
                 batteryPct, charging, batterySafe, batteryCritical));
@@ -137,7 +134,6 @@ public class VoiceService extends Service {
     public void onCreate() {
         super.onCreate();
         Log.d(TAG, "VoiceService.onCreate");
-        wakeWordEngine = new WakeWordEngine();
         createNotificationChannel();
     }
 
@@ -324,14 +320,10 @@ public class VoiceService extends Service {
                             Log.d(TAG, "Skip wake detect — battery low");
                             continue;
                         }
-                        boolean wakeDetected = wakeWordEngine.detectWakeWord(chunk);
-                        if (wakeDetected) {
-                            Log.d(TAG, "WakeWordEngine: LOTUS DETECTED — dispatching event");
-                            dispatchLotusWakeEvent();
-                            sendChunk(chunk, false);
-                        }
-                        // In always-on mode: only send audio AFTER wake word detected.
-                        // Audio without wake word is discarded (saves Groq STT quota).
+                        // The old in-service wake-word engine (WakeWordEngine) was a
+                        // placeholder that never fired and was deleted on 3 Dec 2026.
+                        // Hands-free "Aaria" is the Aaria Edge listener's job now, so
+                        // in always-on mode audio is discarded here, never uploaded.
                     } else {
                         sendChunk(chunk, false);
                     }
@@ -692,28 +684,6 @@ public class VoiceService extends Service {
         System.arraycopy(h, 0, w, 0, 44);
         System.arraycopy(pcm, 0, w, 44, dl);
         return w;
-    }
-
-    private void dispatchLotusWakeEvent() {
-        try {
-            android.os.Handler mainHandler = new android.os.Handler(android.os.Looper.getMainLooper());
-            mainHandler.post(() -> {
-                try {
-                    android.app.Activity act = com.pranix.quietkeep.MainActivity.LotusWakeBridgeHolder.sActivity;
-                    if (act == null) { Log.w(TAG, "dispatchLotusWakeEvent: MainActivity not available"); return; }
-                    if (!(act instanceof com.getcapacitor.BridgeActivity)) { Log.w(TAG, "not a BridgeActivity"); return; }
-                    android.webkit.WebView webView = ((com.getcapacitor.BridgeActivity) act).getBridge().getWebView();
-                    if (webView == null) { Log.w(TAG, "WebView not available"); return; }
-                    String js = "window.dispatchEvent(new CustomEvent('qk_wake',{detail:{source:'background'}})); window.dispatchEvent(new CustomEvent('lotus_wake',{detail:{source:'background'}}));";
-                    webView.evaluateJavascript(js, null);
-                    Log.d(TAG, "lotus_wake event dispatched to WebView ✓");
-                } catch (Exception e) {
-                    Log.w(TAG, "dispatchLotusWakeEvent (inner): " + e.getMessage());
-                }
-            });
-        } catch (Exception e) {
-            Log.w(TAG, "dispatchLotusWakeEvent: " + e.getMessage());
-        }
     }
 
     private void stopCapture() {

@@ -1,5 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Assistant registration (Android cleanup 1.4, 3 Dec 2026).
+     Android rejects a voice-interaction service whose XML does not name both a
+     sessionService and a recognitionService, so before this QuietKeep could
+     not be chosen as the phone's digital assistant. -->
 <voice-interaction-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:sessionService="com.pranix.quietkeep.services.QuietKeepVoiceInteractionSessionService"
+    android:recognitionService="com.pranix.quietkeep.services.QuietKeepRecognitionService"
     android:supportsAssist="true"
     android:supportsLocalInteraction="true">
 </voice-interaction-service>

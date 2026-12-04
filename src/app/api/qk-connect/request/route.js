@@ -5,6 +5,7 @@ export const dynamic = 'force-dynamic';
 
 import { createClient } from '@supabase/supabase-js';
 import { NextResponse } from 'next/server';
+import { connectTarget, findConnectUser } from '@/lib/qk-connect-lookup';
 
 function bearerClient(req) {
   const token = (req.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '').trim();
@@ -28,30 +29,30 @@ export async function POST(request) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
-    const body = await request.json();
-    const { receiver_email, receiver_handle } = body;
+    const body = await request.json().catch(() => ({}));
+    const { receiver_email, receiver_handle } = body || {};
 
     if (!receiver_email && !receiver_handle) {
       return NextResponse.json({ error: 'receiver_email or receiver_handle is required' }, { status: 400 });
     }
 
-    // Look up receiver profile
-    let query = supabase.from('profiles').select('id, email, qk_handle').limit(1);
-    if (receiver_email) {
-      query = query.eq('email', receiver_email);
-    } else {
-      query = query.eq('qk_handle', receiver_handle);
+    // Look the other person up. The privacy rules only let you read your OWN profile, and
+    // profiles has no email column, so this goes through one narrow database function that
+    // returns only the matching account id (find_connect_user, migration 20261204130000).
+    const target = connectTarget({ receiver_email, receiver_handle });
+    if (!target) {
+      return NextResponse.json({ error: 'That does not look like an email or @handle' }, { status: 400 });
     }
-
-    const { data: receivers, error: lookupErr } = await query;
-    if (lookupErr) {
+    const found = await findConnectUser(supabase, target);
+    if (found.error) {
       return NextResponse.json({ error: 'Failed to look up receiver' }, { status: 500 });
     }
-    if (!receivers || receivers.length === 0) {
+    if (!found.id) {
       return NextResponse.json({ error: 'User not found' }, { status: 404 });
     }
 
-    const receiver = receivers[0];
+    // The account id (what qk_connections points at), not a profile row id.
+    const receiver = { id: found.id };
 
     if (receiver.id === user.id) {
       return NextResponse.json({ error: 'Cannot send connection request to yourself' }, { status: 400 });

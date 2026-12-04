@@ -189,11 +189,14 @@ export async function setBiometricEnabled(enabled: boolean): Promise<{ ok: boole
         biometric_enabled: enabled,
       };
 
-      await supabase.from('user_settings').upsert({
+      // onConflict: one settings row per person. Without it the save matched on the row id,
+      // so anyone who already had a settings row got "duplicate key" and the switch was not saved.
+      const { error: saveErr } = await supabase.from('user_settings').upsert({
         user_id: user.id,
         settings: updatedSettings,
         updated_at: new Date().toISOString(),
-      });
+      }, { onConflict: 'user_id' });
+      if (saveErr) console.warn('[biometricLock] Supabase settings save failed:', saveErr.message);
     }
   } catch (err: any) {
     console.warn('[biometricLock] Supabase settings save failed:', err);

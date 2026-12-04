@@ -2,15 +2,15 @@
 /**
  * src/app/messages/new/page.jsx
  *
- * Find & Connect — Search for QK users by email or handle,
- * then send a connection request.
+ * Find & Connect — type someone's exact email or @handle and send a
+ * connection request. Nobody's profile is shown before they accept.
  */
 import { useAuth } from '@/lib/context/auth';
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import NavbarClient from '@/components/NavbarClient';
 import { apiPost } from '@/lib/safeFetch';
-import { supabase } from '@/lib/supabase';
+import { connectPayloadFromQuery } from '@/lib/qk-connect-lookup';
 
 const G = '#6366f1';
 
@@ -18,9 +18,6 @@ export default function NewMessagePage() {
   const router = useRouter();
   const { user, accessToken, loading: authLoading } = useAuth();
   const [query, setQuery] = useState('');
-  const [searching, setSearching] = useState(false);
-  const [results, setResults] = useState([]);
-  const [searched, setSearched] = useState(false);
   const [sending, setSending] = useState(false);
   const [success, setSuccess] = useState('');
   const [error, setError] = useState('');
@@ -30,62 +27,34 @@ export default function NewMessagePage() {
     if (!user) { router.replace('/login'); return; }
   }, [authLoading, user]);
 
-  async function handleSearch() {
-    const q = query.trim().toLowerCase();
-    if (!q) return;
-    setSearching(true);
-    setResults([]);
-    setSearched(false);
-    setError('');
-    setSuccess('');
-
-    // Search by email or qk_handle
-    let profiles = [];
-    if (q.includes('@')) {
-      const { data } = await supabase
-        .from('profiles')
-        .select('id, full_name, qk_handle, email, avatar_url')
-        .eq('email', q)
-        .limit(5);
-      profiles = data || [];
-    } else {
-      const { data } = await supabase
-        .from('profiles')
-        .select('id, full_name, qk_handle, email, avatar_url')
-        .ilike('qk_handle', `%${q}%`)
-        .limit(10);
-      profiles = data || [];
-    }
-
-    // Filter out self
-    profiles = profiles.filter(p => p.id !== user?.id);
-    setResults(profiles);
-    setSearched(true);
-    setSearching(false);
-  }
-
-  async function sendConnect(profile) {
+  // Sends the request straight away. The other person's name and details are never shown
+  // to you before they accept: the privacy rules keep every profile private, and the server
+  // only checks that an account with exactly this email or @handle exists.
+  async function sendRequest() {
+    const payload = connectPayloadFromQuery(query);
+    if (!payload) return;
     setSending(true);
     setError('');
     setSuccess('');
 
-    const payload = profile.email
-      ? { receiver_email: profile.email }
-      : { receiver_handle: profile.qk_handle };
-
-    const { data, error: err } = await apiPost('/api/qk-connect/request', payload, accessToken);
+    const { error: err } = await apiPost('/api/qk-connect/request', payload, accessToken);
     setSending(false);
 
     if (err) {
       if (err.includes('already exists')) {
-        setError('Connection already exists with this user.');
+        setError('You are already connected, or a request is already waiting.');
+      } else if (err.includes('not found')) {
+        setError('No QuietKeep account has that email or @handle. Check the spelling.');
+      } else if (err.includes('yourself')) {
+        setError('That is your own account.');
       } else {
         setError(err);
       }
       return;
     }
 
-    setSuccess('Request sent!');
+    setSuccess('Request sent! They will see it in their Messages.');
+    setQuery('');
   }
 
   // ── Styles ──
@@ -112,7 +81,7 @@ export default function NewMessagePage() {
         </button>
         <h1 style={{ fontSize: 22, fontWeight: 800, marginBottom: 4 }}>Find & Connect</h1>
         <p style={{ fontSize: 13, color: 'var(--text-muted)', marginBottom: 20 }}>
-          Search by email or QK handle to send a connection request.
+          Type their email or @handle to send a connection request.
         </p>
 
         {/* Search */}
@@ -122,20 +91,20 @@ export default function NewMessagePage() {
             placeholder="Email or @handle"
             value={query}
             onChange={e => setQuery(e.target.value)}
-            onKeyDown={e => e.key === 'Enter' && handleSearch()}
+            onKeyDown={e => e.key === 'Enter' && sendRequest()}
           />
           <button
-            onClick={handleSearch}
-            disabled={searching || !query.trim()}
+            onClick={sendRequest}
+            disabled={sending || !query.trim()}
             style={{
               padding: '0 18px', borderRadius: 10, border: 'none',
               background: query.trim() ? G : 'var(--surface-hover)',
               color: query.trim() ? '#fff' : '#475569',
               fontSize: 13, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit',
-              opacity: searching ? 0.7 : 1,
+              opacity: sending ? 0.7 : 1,
             }}
           >
-            {searching ? '...' : 'Search'}
+            {sending ? '...' : 'Send request'}
           </button>
         </div>
 
@@ -159,61 +128,6 @@ export default function NewMessagePage() {
           </div>
         )}
 
-        {/* Results */}
-        {searched && results.length === 0 && (
-          <div style={{ textAlign: 'center', padding: 30, color: 'var(--text-subtle)' }}>
-            <div style={{ fontSize: 36, marginBottom: 8, opacity: 0.5 }}>🔍</div>
-            <div style={{ fontSize: 14 }}>No QK users found</div>
-            <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>
-              Make sure the email or handle is correct.
-            </div>
-          </div>
-        )}
-
-        {results.map(profile => {
-          const name = profile.full_name || profile.qk_handle || 'QK User';
-          const handle = profile.qk_handle ? `@${profile.qk_handle}` : profile.email || '';
-          const initial = name.charAt(0).toUpperCase();
-
-          return (
-            <div key={profile.id} style={{
-              display: 'flex', alignItems: 'center', gap: 12,
-              padding: '12px 14px', marginBottom: 6,
-              background: 'var(--surface)', border: '1px solid var(--border)',
-              borderRadius: 12,
-            }}>
-              <div style={{
-                width: 42, height: 42, borderRadius: '50%',
-                background: profile.avatar_url ? 'transparent' : 'rgba(99,102,241,0.2)',
-                display: 'flex', alignItems: 'center', justifyContent: 'center',
-                fontSize: 16, fontWeight: 700, color: '#a5b4fc', flexShrink: 0,
-                overflow: 'hidden',
-              }}>
-                {profile.avatar_url
-                  ? <img src={profile.avatar_url} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                  : initial
-                }
-              </div>
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ fontSize: 14, fontWeight: 600 }}>{name}</div>
-                <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>{handle}</div>
-              </div>
-              <button
-                onClick={() => sendConnect(profile)}
-                disabled={sending || !!success}
-                style={{
-                  padding: '8px 16px', borderRadius: 8, border: 'none',
-                  background: success ? 'rgba(16,185,129,0.15)' : G,
-                  color: success ? '#6ee7b7' : '#fff',
-                  fontSize: 12, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit',
-                  opacity: sending ? 0.6 : 1,
-                }}
-              >
-                {success ? 'Sent' : sending ? '...' : 'Connect'}
-              </button>
-            </div>
-          );
-        })}
       </div>
     </div>
   );

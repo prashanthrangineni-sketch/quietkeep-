@@ -381,15 +381,32 @@ public class AariaEdgePlugin extends Plugin {
                             }
 
                             if (durationMs > 3000) {
+                                // Offline Telugu recogniser (off by default): long Telugu speech is written down on
+                                // the phone when every guard allows it. Otherwise it goes to the cloud exactly as before.
+                                String offlineSkipped = null;
+                                OfflineRecognizer offline = offlineRecognizer();
+                                if (offline != null && offline.isOn()) {
+                                    offlineSkipped = offline.skipReason(currentLang, durationMs);
+                                    if (offlineSkipped == null) {
+                                        offlineSkipped = decodeOffline(offline, audioData, durationMs, offCountWhenHeard);
+                                        if (offlineSkipped == null) {
+                                            rearmIfStillOn(offCountWhenHeard);
+                                            return;
+                                        }
+                                        if (stale(offCountWhenHeard)) return;
+                                    }
+                                }
                                 JSObject cmd = new JSObject();
                                 cmd.put("reason", "too_long");
                                 cmd.put("durationMs", durationMs);
+                                if (offlineSkipped != null) cmd.put("offlineSkipped", offlineSkipped);
                                 if (!sendIfStillOn(offCountWhenHeard, "needsCloud", cmd)) return;
                                 rearmIfStillOn(offCountWhenHeard);
                                 return;
                             }
 
                             CommandRecognizer.RecognizeResult result;
+                            final long decodeStart = System.nanoTime();
                             try {
                                 if (commandRecognizer == null) throw new RuntimeException("no_engine");
                                 result = commandRecognizer.recognizeCommand(audioData, 16000);
@@ -416,7 +433,25 @@ public class AariaEdgePlugin extends Plugin {
                             }
 
                             if (result.matchResult == null) {
+                                // Offline Telugu recogniser on: the phone's Koyal transcript of this short speech is
+                                // handed over as the finished text, when every guard allows it.
+                                String offlineSkipped = null;
+                                OfflineRecognizer offline = offlineRecognizer();
+                                if (offline != null && offline.isOn()) {
+                                    long decodeMs = (System.nanoTime() - decodeStart) / 1_000_000L;
+                                    offlineSkipped = offline.skipReason(currentLang, durationMs);
+                                    if (offlineSkipped == null) {
+                                        offline.recordDecode(durationMs, decodeMs);
+                                        offlineSkipped = sendOfflineTranscript(result.transcript, durationMs, decodeMs, offCountWhenHeard);
+                                        if (offlineSkipped == null) {
+                                            rearmIfStillOn(offCountWhenHeard);
+                                            return;
+                                        }
+                                        if (stale(offCountWhenHeard)) return;
+                                    }
+                                }
                                 JSObject cmd = new JSObject();
+                                if (offlineSkipped != null) cmd.put("offlineSkipped", offlineSkipped);
                                 cmd.put("reason", "no_match");
                                 cmd.put("durationMs", durationMs);
                                 cmd.put("transcript", result.transcript);
@@ -1421,6 +1456,107 @@ public class AariaEdgePlugin extends Plugin {
         String problem = spotter != null && spotter.problem() != null ? spotter.problem() : secondListenerProblem;
         if (problem != null) ret.put("problem", problem);
         call.resolve(ret);
+    }
+
+    // ---- Offline Telugu recogniser (setting "offlineRecognizer", off by default) ----
+
+    private OfflineRecognizer offlineRecognizer;
+
+    /** Null when there is no Android context (the setting then reads as off). */
+    private synchronized OfflineRecognizer offlineRecognizer() {
+        if (offlineRecognizer == null) {
+            android.content.Context ctx = getContext();
+            if (ctx == null) return null;
+            offlineRecognizer = new OfflineRecognizer(ctx);
+        }
+        return offlineRecognizer;
+    }
+
+    /** Decodes long speech on the phone. Null when the text was sent; otherwise why it was not. */
+    private String decodeOffline(OfflineRecognizer offline, short[] audioData, long durationMs, int offCountWhenHeard) {
+        if (commandRecognizer == null) return "no_engine";
+        CommandRecognizer.RecognizeResult res;
+        long start = System.nanoTime();
+        try {
+            res = commandRecognizer.recognizeCommand(audioData, 16000);
+        } catch (Throwable t) {
+            return "decode_failed";
+        }
+        long decodeMs = (System.nanoTime() - start) / 1_000_000L;
+        if (res == null) return "model_missing";
+        offline.recordDecode(durationMs, decodeMs);
+        return sendOfflineTranscript(res.transcript, durationMs, decodeMs, offCountWhenHeard);
+    }
+
+    /** Sends the phone's own transcript. Null when sent; "heard_nothing" for an empty one; "stale" after a turn-off. */
+    private String sendOfflineTranscript(String text, long durationMs, long decodeMs, int offCountWhenHeard) {
+        if (text == null || text.trim().isEmpty()) return "heard_nothing";
+        JSObject ev = new JSObject();
+        ev.put("text", text.trim());
+        ev.put("lang", currentLang);
+        ev.put("durationMs", durationMs);
+        ev.put("decodeMs", decodeMs);
+        ev.put("engine", OfflineRecognizerGuard.ENGINE);
+        ev.put("onDevice", true);
+        return sendIfStillOn(offCountWhenHeard, "offlineTranscript", ev) ? null : "stale";
+    }
+
+    /**
+     * Switches the offline Telugu recogniser on or off (off by default; stored on the phone). On, and the Telugu
+     * model is not on the phone yet: it is downloaded now over Wi-Fi only (the signed model list, as for the wake
+     * check), unless the app passes allowMobileData. It is never packed into the app.
+     */
+    @PluginMethod
+    public void setOfflineRecognizer(PluginCall call) {
+        Boolean on = call.getBoolean("on");
+        if (on == null) { call.reject("Missing required field: on"); return; }
+        OfflineRecognizer offline = offlineRecognizer();
+        if (offline == null) { call.reject("aaria_unavailable"); return; }
+        offline.setOn(on);
+        JSObject ret = offlineStatus(offline);
+        if (on && OfflineRecognizerGuard.LANG.equals(currentLang)
+                && offline.modelState() == OfflineRecognizerGuard.ModelState.MISSING) {
+            boolean started = false;
+            if (manifestUrl != null && !manifestUrl.isEmpty()) {
+                boolean allowMobileData = Boolean.TRUE.equals(call.getBoolean("allowMobileData", false));
+                try {
+                    NightlySyncWorker.syncNow(getContext(), manifestUrl, currentLang, replyVoiceId, manifestPublicKey, allowMobileData);
+                    started = true;
+                } catch (Throwable ignored) {}
+            }
+            ret.put("downloading", started);
+        }
+        call.resolve(ret);
+    }
+
+    /** The stored setting, whether the phone can use it now (and if not, why), timing so far, and the licence notice. */
+    @PluginMethod
+    public void getOfflineRecognizer(PluginCall call) {
+        OfflineRecognizer offline = offlineRecognizer();
+        if (offline == null) { call.reject("aaria_unavailable"); return; }
+        call.resolve(offlineStatus(offline));
+    }
+
+    private JSObject offlineStatus(OfflineRecognizer offline) {
+        JSObject ret = new JSObject();
+        boolean on = offline.isOn();
+        ret.put("on", on);
+        ret.put("engine", OfflineRecognizerGuard.ENGINE);
+        ret.put("lang", OfflineRecognizerGuard.LANG);
+        // A typical few-second command is used to say whether it can run right now.
+        String reason = on ? offline.skipReason(currentLang, 3000) : "off";
+        ret.put("ready", reason == null);
+        if (reason != null) ret.put("reason", reason);
+        OfflineRecognizerGuard g = offline.guard();
+        if (g.lastDecodeMs() > 0) ret.put("lastDecodeMs", g.lastDecodeMs());
+        if (g.rtf() > 0) ret.put("realTimeFactor", Math.round(g.rtf() * 1000) / 1000.0);
+        if (g.pausedUntil() > OfflineRecognizer.clock.now()) ret.put("pausedUntil", g.pausedUntil());
+        JSObject licence = new JSObject();
+        licence.put("licence", OfflineRecognizerGuard.LICENCE);
+        licence.put("url", OfflineRecognizerGuard.LICENCE_URL);
+        licence.put("attribution", OfflineRecognizerGuard.ATTRIBUTION);
+        ret.put("licence", licence);
+        return ret;
     }
 
     @PluginMethod

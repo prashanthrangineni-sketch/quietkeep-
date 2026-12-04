@@ -28,6 +28,7 @@
 import { useState, useEffect } from 'react';
 import { useAuth } from '@/lib/context/auth';
 import { supabase } from '@/lib/supabase';
+import { gateStatus, effectiveTier, PLAN_CHANGED_EVENT } from '@/lib/plan-gate';
 
 // Module-level cache — persists across hook re-mounts within one session
 let _flagsCache = null;          // Map<featureName, string[]> enabled_for_tiers
@@ -61,6 +62,21 @@ export function useFeatureGate(featureName) {
   const { user, loading: authLoading } = useAuth();
   const [status, setStatus] = useState('loading');
   const [tier, setTier]     = useState('free');
+  // Bumped when the plan may have changed (payment, code, app back in view),
+  // so switches that stay on screen - like Aaria's face - check again.
+  const [recheck, setRecheck] = useState(0);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+    const bump = () => setRecheck((n) => n + 1);
+    const onVisible = () => { if (document.visibilityState === 'visible') bump(); };
+    window.addEventListener(PLAN_CHANGED_EVENT, bump);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      window.removeEventListener(PLAN_CHANGED_EVENT, bump);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, []);
 
   useEffect(() => {
     if (authLoading) return;
@@ -85,10 +101,10 @@ export function useFeatureGate(featureName) {
           return;
         }
 
-        // 2. Get user's subscription tier from profiles
+        // 2. Get user's plan and its end date from profiles
         const { data: profile, error: profileErr } = await supabase
           .from('profiles')
-          .select('subscription_tier')
+          .select('subscription_tier, subscription_expires_at')
           .eq('user_id', user.id)
           .single();
 
@@ -99,24 +115,9 @@ export function useFeatureGate(featureName) {
           return;
         }
 
-        const userTier = profile.subscription_tier || 'free';
-        setTier(userTier);
-
-        // 3. Check if feature exists in flags table
-        if (!flags.has(featureName)) {
-          // Feature not in DB — default OPEN (unknown features are accessible)
-          setStatus('OPEN');
-          return;
-        }
-
-        const allowedTiers = flags.get(featureName);
-
-        // 4. Tier check
-        if (allowedTiers.includes(userTier)) {
-          setStatus('OPEN');
-        } else {
-          setStatus('LOCKED');
-        }
+        // 3. A plan past its end date counts as Free at once (A4).
+        setTier(effectiveTier(profile));
+        setStatus(gateStatus(flags, featureName, profile));
       } catch {
         if (!cancelled) setStatus('ERROR');
       }
@@ -124,7 +125,7 @@ export function useFeatureGate(featureName) {
 
     check();
     return () => { cancelled = true; };
-  }, [authLoading, user, featureName]);
+  }, [authLoading, user, featureName, recheck]);
 
   return { status, tier };
 }

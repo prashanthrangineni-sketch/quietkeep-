@@ -6,6 +6,7 @@ import { apiPost } from '@/lib/safeFetch';
 import { useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import { getAppType } from '@/lib/app-type';
+import { announcePlanChange } from '@/lib/plan-gate';
 import NavbarClient from '@/components/NavbarClient';
 
 const PLANS = [
@@ -115,6 +116,8 @@ export default function SubscriptionPage() {
     setCurrentPlan(TIER_TO_CARD[tier] || tier);
     setPlanEnds(data?.subscription_expires_at || null);
     setLoading(false);
+    // Paid looks and other switches already on screen check the plan again.
+    announcePlanChange();
   }
 
   async function handleCode() {

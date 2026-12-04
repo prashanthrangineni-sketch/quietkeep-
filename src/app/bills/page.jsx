@@ -4,6 +4,7 @@ import { useAuth } from '@/lib/context/auth';
 import { useState, useEffect } from 'react';
 import { createBrowserClient } from '@supabase/ssr';
 import NavbarClient from '@/components/NavbarClient';
+import { useScreenVoiceAction, VoiceConfirmBar } from '@/lib/hooks/useScreenVoiceAction';
 
 const supabase = createBrowserClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY);
 
@@ -31,6 +32,11 @@ function daysUntilDue(bill) {
   }
   return null;
 }
+
+// Spoken bill names -> this screen's bill types (voice actions, H1).
+const SPOKEN_BILL = { electricity:'electricity', power:'electricity', water:'water', gas:'gas', internet:'internet', wifi:'internet', broadband:'internet', rent:'rent', insurance:'insurance', loan:'emi', emi:'emi', ott:'subscription', netflix:'subscription', dth:'subscription', mobile:'other', phone:'other', 'credit card':'other', maintenance:'other', 'school fees':'other', fees:'other' };
+function billTypeFor(spoken) { return SPOKEN_BILL[spoken] || 'other'; }
+function billLabel(b) { return b.title || (BILL_TYPES.find(t => t.value === b.bill_type)?.label) || 'Bill'; }
 
 const EMPTY = { bill_type:'electricity', title:'', amount:'', due_day:'15', due_date:'', recurrence:'monthly', remind_days_before:3 };
 
@@ -73,9 +79,37 @@ export default function BillsPage() {
 
   async function markPaid(id) {
     const today = new Date().toISOString().split('T')[0];
-    await supabase.from('bill_reminders').update({ last_paid_at:today }).eq('id',id);
-    setBills(p=>p.map(b=>b.id===id?{...b,last_paid_at:today}:b));
+    const { error } = await supabase.from('bill_reminders').update({ last_paid_at:today }).eq('id',id);
+    if (!error) setBills(p=>p.map(b=>b.id===id?{...b,last_paid_at:today}:b));
+    return !error;
   }
+
+  // Voice actions on this screen (master plan H1, src/lib/screen-actions.js).
+  // Adding a bill opens the form filled in (Save is the yes); marking one paid
+  // shows Yes / No on the screen first. Nothing is paid from here.
+  const voice = useScreenVoiceAction('/bills', {
+    bills_read: async () => {
+      const due = bills.map(b => ({ b, d: daysUntilDue(b) })).filter(x => x.d !== null && x.d >= 0 && x.d <= 30).sort((x, y) => x.d - y.d);
+      if (!due.length) return bills.length ? 'No bills due in the next 30 days.' : 'You have no bills saved yet.';
+      return 'Due soon: ' + due.slice(0, 3).map(({ b, d }) => `${billLabel(b)}${b.amount ? ` ${Math.round(b.amount)} rupees` : ''} ${d === 0 ? 'today' : `in ${d} day${d === 1 ? '' : 's'}`}`).join('; ') + '.';
+    },
+    bill_add: async ({ bill_type, amount, due_day }) => {
+      const type = billTypeFor(bill_type);
+      setForm({ ...EMPTY, bill_type: type, title: bill_type.replace(/\b\w/g, c => c.toUpperCase()) + ' bill',
+        amount: amount ? String(amount) : '', due_day: due_day ? String(due_day) : (EMPTY.due_day) });
+      setShowAdd(true);
+      return 'Check the bill and tap Save.';
+    },
+    bill_mark_paid: async ({ bill_type }, { confirm }) => {
+      const type = billTypeFor(bill_type);
+      const match = bills.filter(b => b.bill_type === type || String(b.title || '').toLowerCase().includes(bill_type));
+      if (!match.length) return `I could not find a ${bill_type} bill. Say "add ${bill_type} bill" to save one.`;
+      if (match.length > 1) return `You have ${match.length} ${bill_type} bills. Please tap the one you paid.`;
+      const b = match[0];
+      confirm(`Mark ${billLabel(b)}${b.amount ? ` (₹${b.amount})` : ''} as paid today?`, async () => ((await markPaid(b.id)) ? `${billLabel(b)} marked paid.` : 'Could not save that.'));
+      return null;
+    },
+  }, { ready: !loading });
 
   async function deleteBill(id) {
     await supabase.from('bill_reminders').update({ is_active:false }).eq('id',id);
@@ -88,6 +122,7 @@ export default function BillsPage() {
     <div style={{ minHeight:'100dvh', background:'var(--bg)', color:'var(--text)', fontFamily:'system-ui,sans-serif' }}>
       <NavbarClient />
       <div style={{ maxWidth:480, margin:'0 auto', padding:'6rem 16px 6rem' }}>
+        <VoiceConfirmBar confirm={voice.confirm} />
         <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center', marginBottom:20 }}>
           <div>
             <h1 style={{ fontSize:22, fontWeight:800, marginBottom:4 }}>💳 Bill Reminders</h1>

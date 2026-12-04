@@ -37,6 +37,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/context/auth';
 import { useLanguage } from '@/lib/context/language';
 import { routeUtterance, helpText, DESTINATIONS } from '@/lib/aaria-router';
+import { matchScreenAction, queueScreenAction, SCREEN_ACTION_DONE_EVENT } from '@/lib/screen-actions'; // H1/H2: each screen's main actions
 import { speak, cancelSpeech, setSpeechAuthToken, isVoiceTalkbackOn } from '@/components/VoiceTalkback';
 import { createFillerPlayer } from '@/lib/fillers';
 import { endpointSilenceMsFor, MAX_LISTEN_MS } from '@/lib/endpointing';
@@ -585,6 +586,18 @@ export function AariaProvider({ children }) {
       if (!listeningRef.current) { autoTurnRef.current = true; startListenRef.current?.(); }
     }, 150);
   }, [checkPhoneLocked]);
+
+  // H1/H2 (4 Dec 2026): a screen finished a voice action - say what it did.
+  useEffect(() => {
+    const onDone = (e) => {
+      const spoken = e?.detail?.spoken;
+      if (!spoken) return;
+      say(spoken);
+      scheduleConversationReopen(spoken);
+    };
+    window.addEventListener(SCREEN_ACTION_DONE_EVENT, onDone);
+    return () => window.removeEventListener(SCREEN_ACTION_DONE_EVENT, onDone);
+  }, [say, scheduleConversationReopen]);
 
   // T32 (30 Nov 2026): the last person a reply was about, for five minutes,
   // on this phone only - so "call him" right after "call Ravi Kumar" works.
@@ -1204,6 +1217,25 @@ export function AariaProvider({ children }) {
         say(action.spoken);
         router.push(action.path);
         setOpen(false);
+        return;
+      }
+
+      // LAYER 1b — a screen's main action (master plan H1/H2,
+      // src/lib/screen-actions.js): "log 3 glasses of water", "which bills are
+      // due", "read the news". The screen does it with its own button code and
+      // reports back (the listener above says it). Risky actions are not in
+      // that table and go on to the brain and its fingerprint gate. Never in
+      // Drive Mode: nothing there may invite a tap.
+      const onRoad = /^\/(drive|driving|ride)(\/|$)/.test(String(pathname || ''));
+      const screenAction = onRoad ? null : matchScreenAction(text);
+      if (screenAction) {
+        setTranscript('');
+        queueScreenAction(screenAction);
+        if (pathname !== screenAction.path) {
+          say(screenAction.spoken);
+          router.push(screenAction.path);
+          setOpen(false);
+        }
         return;
       }
 

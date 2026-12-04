@@ -7,6 +7,7 @@ import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import NavbarClient from '@/components/NavbarClient';
 import { safeFetch } from '@/lib/safeFetch';
+import { useScreenVoiceAction } from '@/lib/hooks/useScreenVoiceAction';
 
 const inp = { width:'100%', background:'var(--bg)', border:'1px solid var(--border)', borderRadius:8, color:'var(--text)', padding:'0.6rem 0.75rem', fontSize:'0.88rem', outline:'none', boxSizing:'border-box' };
 const btn1 = { padding:'0.6rem 1.2rem', borderRadius:8, border:'none', background:'#6366f1', color:'var(--text)', fontSize:'0.88rem', fontWeight:600, cursor:'pointer' };
@@ -56,10 +57,12 @@ export default function HealthPage() {
     setLoading(false);
   }
 
-  async function saveLog() {
-    if (!user) return;
+  // `over` lets a voice action save its value in the same step (H1).
+  async function saveLog(over = {}) {
+    if (!user) return null;
     setSaving(true);
-    const payload = { user_id: user.id, log_date: today(), water_glasses: water, sleep_hours: parseFloat(sleep)||0, exercise_minutes: exercise, notes: notes||null };
+    const w = over.water ?? water, sl = over.sleep ?? sleep, ex = over.exercise ?? exercise;
+    const payload = { user_id: user.id, log_date: today(), water_glasses: w, sleep_hours: parseFloat(sl)||0, exercise_minutes: ex, notes: notes||null };
     let data;
     if (todayLog) {
       const res = await supabase.from('health_logs').update(payload).eq('id', todayLog.id).select().single();
@@ -73,7 +76,30 @@ export default function HealthPage() {
       setLogs(p => todayLog ? p.map(l => l.id === todayLog.id ? data : l) : [data, ...p]);
     }
     setSaving(false);
+    return data || null;
   }
+
+  // Voice actions on this screen (master plan H1, src/lib/screen-actions.js).
+  useScreenVoiceAction('/health', {
+    health_log_water: async ({ water: add }) => {
+      const next = (Number(water) || 0) + add; setWater(next);
+      return (await saveLog({ water: next })) ? `Saved. ${next} glasses of water today.` : 'Could not save that. Please try on the screen.';
+    },
+    health_log_sleep: async ({ sleep: hrs }) => {
+      setSleep(String(hrs));
+      return (await saveLog({ sleep: hrs })) ? `Saved ${hrs} hours of sleep.` : 'Could not save that. Please try on the screen.';
+    },
+    health_log_exercise: async ({ exercise: mins }) => {
+      const next = (Number(exercise) || 0) + mins; setExercise(next);
+      return (await saveLog({ exercise: next })) ? `Saved. ${next} minutes of exercise today.` : 'Could not save that. Please try on the screen.';
+    },
+    health_read: async () => {
+      const s = calcStreak(logs);
+      const t = logs.find(l => l.log_date === today());
+      const todayLine = t ? `Today: ${t.water_glasses || 0} glasses of water, ${t.sleep_hours || 0} hours of sleep, ${t.exercise_minutes || 0} minutes of exercise.` : 'Nothing logged today yet.';
+      return `${todayLine} Your streak is ${s} day${s === 1 ? '' : 's'}.`;
+    },
+  }, { ready: !loading && gateStatus === 'OPEN' });
 
   async function getAIInsight() {
     if (logs.length < 3) { setInsight('Log at least 3 days to get AI insights.'); return; }

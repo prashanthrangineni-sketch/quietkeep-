@@ -156,7 +156,30 @@ const TABLE = Object.freeze({
   drive_read_faults:  LEVEL.READ_BACK,
   drive_hazard_ahead: LEVEL.READ_BACK,
   drive_stay_awake:   LEVEL.READ_BACK,
+  // Screen actions (master plan H1/H2, 4 Dec 2026; src/lib/screen-actions.js).
+  // Each runs through the screen's own button code. Read-back ones stay on the
+  // phone and write only the person's own log; the rest only open or read.
+  health_log:            LEVEL.READ_BACK,   // water / sleep / exercise in today's health log
+  health_read:           LEVEL.READ_BACK,
+  mood_log:              LEVEL.READ_BACK,   // one mood entry, the person's own
+  mood_read:             LEVEL.READ_BACK,
+  bills_read:            LEVEL.READ_BACK,
+  family_read:           LEVEL.READ_BACK,
+  kids_mode_on:          LEVEL.READ_BACK,   // locks the phone DOWN to kids content
+  kid_add:               LEVEL.READ_BACK,   // form opens filled in; saved only on a tap
+  messages_read:         LEVEL.READ_BACK,
+  message_requests_open: LEVEL.READ_BACK,
+  smart_home_guide:      LEVEL.READ_BACK,
+  news_read:             LEVEL.READ_BACK,
+  documents_read:        LEVEL.READ_BACK,
+  documents_filter:      LEVEL.READ_BACK,
+  document_add_open:     LEVEL.READ_BACK,   // form opens; saved only on a tap
+  camera_open:           LEVEL.READ_BACK,
+  gallery_open:          LEVEL.READ_BACK,
   // spoken yes + unlocked
+  bill_add:       LEVEL.SPOKEN_YES,   // a bill with an amount: form filled in, Save is the yes
+  bill_mark_paid: LEVEL.SPOKEN_YES,   // writes a money line: Yes tapped on screen
+  family_invite:  LEVEL.SPOKEN_YES,   // reaches another person: Send is the yes
   contact:        LEVEL.SPOKEN_YES,   // a call or message to a SAVED contact
   whatsapp:       LEVEL.SPOKEN_YES,
   purchase:       LEVEL.SPOKEN_YES,
@@ -177,6 +200,7 @@ const TABLE = Object.freeze({
   salary_payment: LEVEL.PIN,          // paying staff salary is money leaving an account: never by voice
   share_location: LEVEL.PIN,
   voice_clone:    LEVEL.PIN,
+  kids_mode_off:  LEVEL.PIN,          // only the Kids screen's own PIN prompt opens
   // never by voice
   delete_all:     LEVEL.NEVER,
   account_change: LEVEL.NEVER,

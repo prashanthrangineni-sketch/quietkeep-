@@ -5,6 +5,7 @@ import { useAuth } from '@/lib/context/auth';
 import { useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import NavbarClient from '@/components/NavbarClient';
+import { useScreenVoiceAction } from '@/lib/hooks/useScreenVoiceAction';
 
 const MOODS = [
   { value: 5, emoji: '😄', label: 'Great', color: '#4ade80' },
@@ -60,12 +61,14 @@ export default function MoodPage() {
     setLoading(false);
   }
 
-  async function logMood() {
-    if (!selectedMood || !user) return;
+  // `moodNow` lets a voice action save in the same step (H1).
+  async function logMood(moodNow) {
+    const mood = typeof moodNow === 'number' ? moodNow : selectedMood;
+    if (!mood || !user) return false;
     setSaving(true);
     const { error } = await supabase.from('mood_logs').insert({
       user_id: user.id,
-      mood: selectedMood,
+      mood,
       note: note.trim() || null,
       logged_at: new Date().toISOString(),
     });
@@ -77,7 +80,19 @@ export default function MoodPage() {
       loadLogs(user.id);
       setTimeout(() => setSaved(false), 2000);
     }
+    return !error;
   }
+
+  // Voice actions on this screen (master plan H1, src/lib/screen-actions.js).
+  useScreenVoiceAction('/mood', {
+    mood_log: async ({ mood }) => ((await logMood(mood)) ? `Saved. Mood: ${moodMeta(mood).label}.` : 'Could not save that. Please try on the screen.'),
+    mood_read: async () => {
+      const week = logs.filter((l) => Date.now() - new Date(l.logged_at).getTime() < 7 * 86400000);
+      if (!week.length) return 'No moods logged this week yet.';
+      const avg = week.reduce((a, l) => a + (Number(l.mood) || 0), 0) / week.length;
+      return `${week.length} mood${week.length === 1 ? '' : 's'} this week, mostly ${moodMeta(Math.round(avg)).label}. Latest: ${moodMeta(week[0].mood).label}.`;
+    },
+  }, { ready: !loading });
 
   async function deleteLog(id) {
     setDeleting(id);

@@ -22,6 +22,7 @@ import { useAuth } from '@/lib/context/auth';
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { supabase } from '@/lib/supabase';
 import NavbarClient from '@/components/NavbarClient';
+import { useScreenVoiceAction } from '@/lib/hooks/useScreenVoiceAction';
 import { safeFetch } from '@/lib/safeFetch';
 
 const EVENT_TYPES = [
@@ -261,6 +262,13 @@ export default function CameraPage() {
     }
     setSaving(false);
   }
+
+  // Voice actions on this screen (master plan H2, src/lib/screen-actions.js).
+  // The photo itself is still taken by the person; saving stays a tap.
+  useScreenVoiceAction('/camera', {
+    camera_open: async () => { setView('capture'); takePhotoNative(); return 'Camera is open.'; },
+    gallery_open: async () => { setView('gallery'); loadGallery(); return 'Here are your photos.'; },
+  }, { ready: !authLoading && !!user });
 
   async function loadGallery() {
     if (!user) return;

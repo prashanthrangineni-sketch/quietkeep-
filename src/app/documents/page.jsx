@@ -5,6 +5,7 @@ import { useState, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import NavbarClient from '@/components/NavbarClient';
+import { useScreenVoiceAction } from '@/lib/hooks/useScreenVoiceAction';
 
 const CATEGORIES = [
   { name: 'Passport', emoji: '🛂', color: '#6366f1' },
@@ -115,6 +116,22 @@ export default function Documents() {
     if (!expiryDate) return null;
     return Math.floor((new Date(expiryDate) - new Date()) / (1000*60*60*24));
   };
+
+  // Voice actions on this screen (master plan H2, src/lib/screen-actions.js).
+  // A new document opens the form; picking the file and Save stay taps.
+  useScreenVoiceAction('/documents', {
+    documents_read: async () => {
+      const soon = documents.map(d => ({ d, n: getDaysUntilExpiry(d.expiry_date) })).filter(x => x.n !== null && x.n <= 60).sort((a, b) => a.n - b.n);
+      if (!soon.length) return documents.length ? 'Nothing expires in the next 60 days.' : 'You have no documents saved yet.';
+      return soon.slice(0, 3).map(({ d, n }) => `${d.name} ${n < 0 ? 'has expired' : n === 0 ? 'expires today' : `expires in ${n} day${n === 1 ? '' : 's'}`}`).join('; ') + '.';
+    },
+    documents_filter: async ({ category }) => {
+      setFilterCat(category);
+      const n = documents.filter(d => d.category === category).length;
+      return n ? `${n} ${category} document${n === 1 ? '' : 's'}.` : `No ${category} documents saved yet.`;
+    },
+    document_add_open: async () => { setShowForm(true); return 'Pick the file and tap Save.'; },
+  }, { ready: !loading });
 
   async function handleAddDocument() {
     if (!formData.name.trim()) { setErr('Document name is required'); return; }

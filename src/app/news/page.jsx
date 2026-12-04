@@ -2,6 +2,7 @@
 import { safeFetch } from '@/lib/safeFetch';
 import { useEffect, useState } from 'react';
 import NavbarClient from '@/components/NavbarClient';
+import { useScreenVoiceAction } from '@/lib/hooks/useScreenVoiceAction';
 
 const CATEGORIES = ['India', 'Business', 'Tech', 'Health'];
 
@@ -29,6 +30,8 @@ export default function NewsPage() {
       const data = res;
       if (data.items && data.items.length > 0) {
         setItems(data.items);
+        setLoading(false);
+        return data.items;
       } else {
         setMsg(data.message || 'No stories found. Try another category.');
       }
@@ -36,7 +39,19 @@ export default function NewsPage() {
       setMsg('Could not load news. Check your connection.');
     }
     setLoading(false);
+    return [];
   }
+
+  // Voice actions on this screen (master plan H2, src/lib/screen-actions.js).
+  useScreenVoiceAction('/news', {
+    news_read: async ({ category }) => {
+      const c = category && CATEGORIES.includes(category) ? category : cat;
+      const list = c !== cat || !items.length ? await load(c) : items;
+      if (c !== cat) setCat(c);
+      if (!list.length) return 'I could not get the news right now.';
+      return `Top ${c} news. ` + list.slice(0, 3).map((it, i) => `${i + 1}. ${it.title}`).join('. ') + '.';
+    },
+  }, { ready: !loading });
 
   return (
     <div style={{ minHeight: '100dvh', background: 'var(--bg)', color: 'var(--text)', fontFamily: 'system-ui, sans-serif' }}>

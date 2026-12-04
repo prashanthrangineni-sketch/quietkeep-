@@ -3,3 +3,5 @@ Commit: 1c16eae32a8d0a218033e5545992b351d8ec8ecf (main line of aaria-edge, after
 Date: 2026-11-25
 Copied: android/src/main/** (the module's build.gradle keeps QuietKeep's own trimmed copy: no buildscript block, no unit-test options)
 Tests: live and run in PranixQuick/aaria-edge (not vendored); 300/300 x2 + assembleRelease on the laptop (C:\PranixEvidence\W12\RESULT.md)
+Local change (3 Dec 2026, V1): AudioPlayer.java uses USAGE_MEDIA instead of USAGE_ASSISTANT (2 places), identical to
+PranixQuick/aaria-edge PR #22 (branch fix/v1-media-audio). Once that PR is merged, this copy again equals aaria-edge main.

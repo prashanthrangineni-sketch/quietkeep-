@@ -61,6 +61,7 @@ import { reportOutcome, outcomeFromCapture, outcomeFromClientAction } from '@/li
 import { handleFaceCommand } from '@/lib/avatar/face-command'; // "change your face" by voice (Thread 4)
 
 import { offerAnswer } from '@/lib/habit-offers'; // T31: spoken yes / no to an offered habit
+import { prepareReplyAudio } from '@/lib/audio-route'; // V1: replies as media on Bluetooth earbuds
 import { tellEdgeLanguage } from '@/lib/edge-language'; // T17: wake check in the person's language
 import { detectNearby } from '@/lib/nearby-intent'; // Nearby step 3: "Dolo 650 near me" by voice
 import { say as phrase } from '@/lib/reply-phrases';
@@ -450,6 +451,9 @@ export function AariaProvider({ children }) {
         // Registered as the active audio, so anything that interrupts speech
         // (a tap, the real reply) stops the filler too.
         window.__qkActiveAudio = audio;
+        // V1: the call channel was already left when thinking began
+        // (prepareReplyAudio in askBrain); asking again costs nothing and never waits.
+        prepareReplyAudio();
         audio.play().catch(() => { });
         return {
           stop: () => {
@@ -759,6 +763,9 @@ export function AariaProvider({ children }) {
       return;
     }
     setStatus('thinking');
+    // V1: the microphone has closed and a reply is coming. On Bluetooth earbuds,
+    // leave the call channel now so they switch to media before the first word.
+    prepareReplyAudio();
     brainBusyRef.current += 1;   // the turn is not over while this is in flight
     // Thinking sound for this turn (fillers.js): silent unless the wait passes
     // 700 ms; stopped the moment the reply arrives, before it is spoken.

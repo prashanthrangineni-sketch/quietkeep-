@@ -5,7 +5,7 @@ import {
   listenStreamWanted, setListenStreamWanted, startListenStream, streamingSupported,
   cleanListenEvidence, nemotronWanted, setNemotronWanted, engineFor,
   READY_TIMEOUT_MS, FRAME_SAMPLES, ENGINE_HOLD_MS,
-  keepEngineWarm, ENGINE_KEEP_WARM_MS, ENGINE_HEALTH_URL,
+  keepEngineWarm, ENGINE_KEEP_WARM_MS, ENGINE_WARM_URL,
 } from '../src/lib/listen-stream.js';
 
 let pass = 0, fail = 0;
@@ -367,7 +367,7 @@ const outcome = (p) => p.then((v) => ({ ok: true, v }), (e) => ({ ok: false, e }
   const setInt = (fn, ms) => { tick = fn; everyMs = ms; return 7; };
   const clearInt = (id) => { cleared = id === 7; };
   const stop = keepEngineWarm({ doc, fetchImpl, setInt, clearInt });
-  check('the engine is woken as soon as the assistant loads', calls.length === 1 && calls[0] === ENGINE_HEALTH_URL, JSON.stringify(calls));
+  check('the engine is woken as soon as the assistant loads', calls.length === 1 && calls[0] === ENGINE_WARM_URL, JSON.stringify(calls));
   check('…and again every ten minutes, inside free hosting\'s fifteen-minute sleep', everyMs === ENGINE_KEEP_WARM_MS && everyMs < 15 * 60 * 1000, String(everyMs));
   tick();
   check('a ten-minute tick while QuietKeep is on screen wakes it', calls.length === 2);

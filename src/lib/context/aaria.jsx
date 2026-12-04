@@ -41,7 +41,7 @@ import { speak, cancelSpeech, setSpeechAuthToken, isVoiceTalkbackOn } from '@/co
 import { createFillerPlayer } from '@/lib/fillers';
 import { endpointSilenceMsFor, MAX_LISTEN_MS } from '@/lib/endpointing';
 import {
-  startListenStream, listenStreamWanted, streamingSupported, keepEngineWarm, recordLastListen,
+  startListenStream, listenStreamWanted, streamingSupported, keepEngineWarm, prewarmVoicePath, recordLastListen,
   nemotronWanted, engineFor, resolveFallbackListenLang,
 } from '@/lib/listen-stream';
 import { onWake, initWakeEngine, getWakeWord } from '@/lib/wake-word-engine';
@@ -1446,6 +1446,9 @@ export function AariaProvider({ children }) {
   const startListening = useCallback(({ conversation = false } = {}) => {
     if (typeof window === 'undefined') return;
     if (listeningRef.current) return;
+    // T36 part 2: a turn is coming (wake word, mic button, hotword): warm the
+    // engine and the voice function now, while the person is still speaking.
+    prewarmVoicePath();
     if (conversation || conversationSettingRef.current) {
       silentTurnsRef.current = 0;
       conversationActiveRef.current = true;
@@ -1579,6 +1582,7 @@ export function AariaProvider({ children }) {
     const off = onWake((wake) => {
       const text = typeof wake?.text === 'string' ? wake.text.trim() : '';
       if (text) {
+        prewarmVoicePath();   // T36 part 2: the reply is seconds away
         // No microphone is opened for this turn, but she is about to think
         // and speak: the phone-side listener steps aside from the start.
         if (!hotwordRef.current) micHold.hold();

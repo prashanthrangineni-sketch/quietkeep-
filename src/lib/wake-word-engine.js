@@ -25,6 +25,7 @@
 
 const LS_WAKE_MODE = 'qk_wake_mode_v2';   // 'manual' | 'invoke' | 'counter'
 import { DEFAULT_WAKE_WORD, WAKE_WORD_KEY, readWakeWord } from './assistant-name.js';
+import { attachOfflineTranscript } from './edge-offline-recognizer.js';
 
 const LS_WAKE_WORD = WAKE_WORD_KEY;       // customizable, default 'aaria'
 
@@ -260,6 +261,9 @@ export function registerNativeWake() {
   // The phone-side listener reads this before it sends any words: an older
   // page, without the door above, is sent a bare wake exactly as before.
   window.__qkOnWakeAcceptsText = true;
+  // Offline Telugu recogniser (off by default, Settings -> Voice): when the phone
+  // wrote the words down itself, they arrive through the same door as above.
+  attachOfflineTranscript(window);
   // Back-compat: honour the stub's documented event name too.
   window.addEventListener('lotus_wake', () => emitWake({ source: 'legacy_lotus', at: Date.now() }));
 }

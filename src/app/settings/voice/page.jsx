@@ -23,6 +23,7 @@ import {
   STANDARD_CONTACT_KEYS,
 } from '@/lib/tasks100-guided';
 import { CLONED_VOICE_CONSENT_TEXTS } from '@/lib/cloned-voice-safeguards';
+import { KOYAL_CREDIT, getOfflineRecognizer, setOfflineRecognizer, offlineReasonText } from '@/lib/edge-offline-recognizer';
 
 const P = '#6366f1';
 const LANGS = [
@@ -60,6 +61,9 @@ export default function VoiceSettings() {
   // After set-up: the user's on-phone listening choices, and the plugin's own wording for the battery switch.
   const [edgeChoices, setEdgeChoices] = useState(null);
   const [edgeText, setEdgeText] = useState({});
+  // Offline Telugu recogniser (Koyal te-120M): null = this phone's engine does not have it. Off by default.
+  const [offlineTe, setOfflineTe] = useState(null);
+  const [offlineBusy, setOfflineBusy] = useState(false);
   const [webWake, setWebWake] = useState(false);
   const [webWakePossible, setWebWakePossible] = useState(false);
   const [streamOn, setStreamOn] = useState(true);
@@ -263,6 +267,7 @@ export default function VoiceSettings() {
           if (n && n.strings) setEdgeText(n.strings);
           const c = await edge.getConsent();
           if (c && c.consent && c.consent.choices) setEdgeChoices(c.consent.choices);
+          setOfflineTe(await getOfflineRecognizer());
         }
       } catch {}
     })();
@@ -301,6 +306,24 @@ export default function VoiceSettings() {
     const next = { ...before, wakeOnBattery: !!on };
     setEdgeChoices(next);
     try { await edge.updateChoices({ choices: next }); } catch { setEdgeChoices(before); }
+  }
+
+  // Offline Telugu: the setting is kept on the phone by Aaria Edge. Turning it on also starts the
+  // Telugu model download (Wi-Fi only) if it is not on the phone yet.
+  async function toggleOfflineTe(on) {
+    if (offlineBusy) return;
+    const before = offlineTe;
+    setOfflineBusy(true);
+    setOfflineTe((s) => ({ ...(s || {}), on: !!on }));
+    const next = await setOfflineRecognizer(!!on);
+    if (next) {
+      setOfflineTe(next);
+      if (on && next.downloading) setMsg('Downloading the Telugu voice file on Wi-Fi…');
+    } else {
+      setOfflineTe(before);
+      setMsg('Could not change this on the phone. Please try again.');
+    }
+    setOfflineBusy(false);
   }
 
   // Ask Android to place the widget itself - no hunting through the launcher's
@@ -457,6 +480,22 @@ export default function VoiceSettings() {
                 <small style={{ display: 'block', color: '#64748b', fontSize: 12 }}>
                   English only. Finishes your sentence faster, but in our tests it made a few more mistakes than the standard listener. Other languages are not affected.
                 </small></span>
+            </label>
+          )}
+          {edgePresent && offlineTe && (
+            <label style={{ ...opt, borderColor: offlineTe.on ? P : 'rgba(0,0,0,.1)' }}>
+              <input type="checkbox" checked={!!offlineTe.on} disabled={offlineBusy}
+                onChange={e => toggleOfflineTe(e.target.checked)} />
+              <span><b style={{ fontSize: 14 }}>Understand Telugu on this phone (offline)</b>
+                <small style={{ display: 'block', color: '#64748b', fontSize: 12, lineHeight: 1.5 }}>
+                  Telugu commands are written down on the phone itself, without the internet. If the phone is busy,
+                  hot, low on battery or too slow, Aaria uses the cloud as usual. Off unless you turn it on.
+                </small>
+                {offlineTe.on && (
+                  <small style={{ display: 'block', color: '#4749d4', fontSize: 12, marginTop: 4 }}>{offlineReasonText(offlineTe)}</small>
+                )}
+                <small style={{ display: 'block', color: '#94a3b8', fontSize: 11, marginTop: 4 }}>{KOYAL_CREDIT}</small>
+              </span>
             </label>
           )}
           <p style={hint}>

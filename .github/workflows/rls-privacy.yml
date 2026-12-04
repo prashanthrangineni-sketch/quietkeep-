@@ -1,0 +1,41 @@
+# Privacy test (master plan 3.7): every private table must refuse other
+# accounts' rows. Builds a throw-away Postgres from the live structure
+# (supabase/schema/live-baseline.sql) plus the migrations waiting to be
+# applied, then signs in as one account and tries to read, change, delete and
+# add another account's rows in every table.
+#
+# Runs only when something that can change a privacy rule changes, to keep
+# GitHub Actions minutes low.
+name: Privacy test (RLS)
+
+on:
+  pull_request:
+    paths:
+      - 'supabase/**'
+      - 'tests/rls/**'
+      - 'scripts/rls/**'
+      - '.github/workflows/rls-privacy.yml'
+  workflow_dispatch:
+
+jobs:
+  rls:
+    name: Every table refuses other accounts' rows
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Run the privacy test
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
+        run: bash scripts/rls/run-rls-test.sh

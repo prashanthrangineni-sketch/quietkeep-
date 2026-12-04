@@ -22,12 +22,16 @@ export const mockDb = {
     business_closing_checks: [],
   },
   mockUser: { id: 'u1', email: 'owner@example.com' },
+  rpcHandlers: {},
+  rpcCalls: [],
   failInserts: new Set(),
   failQueries: new Set(),
   reset() {
     for (const k of Object.keys(this.tables)) this.tables[k] = [];
     this.mockUser = { id: 'u1', email: 'owner@example.com' };
     this.failInserts.clear();
+    this.rpcHandlers = {};
+    this.rpcCalls = [];
     this.failQueries.clear();
   }
 };
@@ -243,6 +247,11 @@ export function createClient(url, key) {
       return createQueryBuilder(table);
     },
     rpc(fnName, args) {
+      // A test can answer any function itself: mockDb.rpcHandlers[name] = (args) => ({ data, error }).
+      if (mockDb.rpcHandlers && typeof mockDb.rpcHandlers[fnName] === 'function') {
+        mockDb.rpcCalls.push({ fnName, args });
+        return Promise.resolve(mockDb.rpcHandlers[fnName](args));
+      }
       if (fnName === 'check_biz_permission') {
         return Promise.resolve({ data: true, error: null });
       }

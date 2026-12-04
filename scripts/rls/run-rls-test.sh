@@ -53,3 +53,6 @@ done
 RESULT="$(mktemp)"
 "${PSQL[@]}" -A -t -F '|' -f tests/rls/isolation-check.sql > "$RESULT"
 node tests/rls/compare.mjs "$RESULT"
+
+# Own-row writes and the Find & Connect look-up (4 Dec 2026). Fails the run on any broken rule.
+"${PSQL[@]}" -A -t -f tests/rls/own-rows-and-lookup.sql

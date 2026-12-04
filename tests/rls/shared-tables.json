@@ -1,0 +1,19 @@
+{
+  "_about": "Tables or checks where another account's row is visible or writable ON PURPOSE. Each entry says why. The test fails if an entry here stops being true (so this list cannot hide a later change), and fails on anything not listed.",
+  "feature_flags": {
+    "read": "Plan switches (which plan opens which feature). Same for everyone, no personal data; the app reads them before sign-in.",
+    "read_signed_out": "Same as above: needed before sign-in."
+  },
+  "connector_values": {
+    "read": "Shared live market prices and weather, fetched once for everyone. No account column, no personal data."
+  },
+  "documents": {
+    "attach:user_id": "A shares HIS OWN document with B (shared_with). Gives B nothing of A's beyond what A chose; exposes nothing of B's."
+  },
+  "profiles": {
+    "attach:user_id": "A names B as parent on A's OWN profile. That only lets B see A's profile; nothing of B's is exposed."
+  },
+  "kids_content": {
+    "attach:parent_user_id": "The row belongs to A (parent = A); the copied user_id field is not used by any rule, and B cannot see the row."
+  }
+}

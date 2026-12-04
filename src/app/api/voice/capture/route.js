@@ -70,6 +70,7 @@ import { usualContact, usualFirst, usualLine } from '@/lib/habit-context' // T33
 import { placeRadius } from '@/lib/on-the-way' // T35: "on the way home" wakes ~1.5 km before
 import { detectRepeat, repeatLine } from '@/lib/repeat-rule' // T30: instructions that repeat
 import { reconcileSpokenClock } from '@/lib/spoken-clock' // 23 Nov: the spoken clock time wins
+import { challengeSecret, issueChallenge, verifyBiometricProof, enrolledKeys } from '@/lib/biometric-proof' // 3.6: fingerprint proof checked here, never taken on the phone's word
 
 export async function POST(request) {
   try {
@@ -151,8 +152,52 @@ export async function POST(request) {
   // decide() does nothing (unknown speed is never assumed to be driving).
   const speedKmh = cleanSpeedKmh(body.speed_kmh)
   const phoneLocked = body.phone_locked === true || (source === 'android_service' && body.phone_locked !== false && body.phone_locked != null)
-  const proof = body.proof || {}
-  if (body.confirmed_by === 'biometric' || body.biometric === true) proof.biometric = true
+  // ── FINGERPRINT PROOF (item 3.6, 3 Dec 2026) ─────────────────────────────
+  // The phone's own "fingerprint passed" (proof.biometric / proof.pin /
+  // confirmed_by: 'biometric' / biometric: true) is NEVER believed: anyone
+  // with a sign-in token can send it. The only way to the fingerprint level is
+  // body.biometric_proof = { challenge, signature, key_id }: a challenge this
+  // server issued for this user and this sentence, signed by a key in the
+  // phone's secure hardware that works only after a fingerprint check. See
+  // src/lib/biometric-proof.js. Missing or wrong = treated as not confirmed.
+  const proof = { ...((body.proof && typeof body.proof === 'object') ? body.proof : {}) }
+  delete proof.biometric
+  delete proof.pin
+  const bioSecret = challengeSecret()
+  let biometricCheck = null
+  if (body.biometric_proof) {
+    biometricCheck = await verifyBiometricProof({
+      proof: body.biometric_proof,
+      user,
+      sentence: transcript,
+      secret: bioSecret,
+      seen: async (nonce) => {
+        const { count, error } = await supabase
+          .from('audit_log')
+          .select('id', { count: 'exact', head: true })
+          .eq('user_id', user.id)
+          .eq('action', 'action.biometric_verified')
+          .eq('details->>nonce', nonce)
+        if (error) throw error
+        return (count ?? 0) > 0
+      },
+    })
+    if (biometricCheck.ok) {
+      proof.biometric = true
+      proof.pin = true
+      const { error: auditErr } = await supabase.from('audit_log').insert({
+        user_id: user.id, action: 'action.biometric_verified', service: 'voice_capture',
+        details: { nonce: biometricCheck.nonce, key_id: biometricCheck.keyId },
+      })
+      // The nonce must be on record before the action runs, or it could be used twice.
+      if (auditErr) { proof.biometric = false; proof.pin = false; biometricCheck = { ok: false, reason: 'not_recorded' } }
+    } else {
+      supabase.from('audit_log').insert({
+        user_id: user.id, action: 'action.biometric_refused', service: 'voice_capture',
+        details: { reason: biometricCheck.reason },
+      }).then(({ error }) => { if (error) console.error('[capture] audit:', error.message) })
+    }
+  }
 
   // How long the PREVIOUS turn's reply took to reach the phone, and whether a
   // thinking sound filled the wait (plan item 10). The dock can only know
@@ -2131,6 +2176,7 @@ export async function POST(request) {
     }
   }
 
+  const needsBiometric = !!(safety?.needsBiometric || nowSafety?.needsBiometric)
   return NextResponse.json({
     keep:              responseKeep,
     intent:            responseKeep,
@@ -2183,10 +2229,16 @@ export async function POST(request) {
     entities:          parsed.entities,
     aaria,             // SOT P1: Aaria's read of utterances the regex missed (null otherwise)
     auto_exec,
-    needs_biometric: !!(safety?.needsBiometric || nowSafety?.needsBiometric),
+    needs_biometric: needsBiometric,
     prompt_reason: (safety?.promptReason || nowSafety?.promptReason) || null,
+    // 3.6: what the phone must sign after the fingerprint check, and which of
+    // its keys this account already knows (so it enrols first if needed).
+    biometric_challenge: needsBiometric ? issueChallenge({ userId: user.id, sentence: transcript, secret: bioSecret }) : null,
+    biometric_key_ids: needsBiometric ? enrolledKeys(user).map((k) => k.key_id) : undefined,
+    biometric_refused: biometricCheck && !biometricCheck.ok ? biometricCheck.reason : undefined,
     needs_unlock: !!(safety?.needsUnlock || nowSafety?.needsUnlock),
-    confirmed_by: (safety?.confirmed_by || nowSafety?.confirmed_by) || (body.confirmed_by || null),
+    // Only what the server itself decided - never the phone's own claim.
+    confirmed_by: (safety?.confirmed_by || nowSafety?.confirmed_by) || (biometricCheck?.ok ? 'biometric' : null),
     safety,            // item 2: what the level table decided for this turn (null when nothing was automatic)
     ...(lastStepRecord ? { step_record: lastStepRecord } : {}),
     // v2: geo intelligence fields

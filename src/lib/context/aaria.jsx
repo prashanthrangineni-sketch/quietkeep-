@@ -804,8 +804,8 @@ export function AariaProvider({ children }) {
             proof: {
               unlocked: !(extra?.phone_locked !== undefined ? extra.phone_locked : phoneLocked),
               spokenYes: extra?.confirmed_by === 'spoken_yes',
-              pin: !!(extra?.proof?.pin || extra?.proof?.biometric),
-              biometric: !!extra?.proof?.biometric,
+              pin: !!extra?.biometric_proof,
+              biometric: !!extra?.biometric_proof,
             },
             context: {
               speedKmh: getDriveSpeedKmh(),
@@ -831,6 +831,8 @@ export function AariaProvider({ children }) {
           phone_locked: extra?.phone_locked !== undefined ? extra.phone_locked : phoneLocked,
           ...(extra?.confirmed_by ? { confirmed_by: extra.confirmed_by } : {}),
           ...(extra?.proof ? { proof: extra.proof } : {}),
+          // 3.6: the signed fingerprint proof; the server checks it itself.
+          ...(extra?.biometric_proof ? { biometric_proof: extra.biometric_proof } : {}),
           source: 'voice',
           language: speechLang(voiceLang),
           ...(getActiveRun() ? { tasks100_run: getActiveRun() } : {}),
@@ -961,55 +963,37 @@ export function AariaProvider({ children }) {
         return;
       }
 
-      // VOICE STEP-UP FOR FINGERPRINT ACTIONS (CARD 51)
+      // VOICE STEP-UP FOR FINGERPRINT ACTIONS (CARD 51; server-checked since 3.6, 3 Dec 2026)
+      // The fingerprint prompt signs the server's challenge with a key held in
+      // the phone's secure hardware, and the sentence is sent again with that
+      // proof. The server decides; a "fingerprint passed" flag alone does
+      // nothing any more. A proof the server refused is never retried here.
       if (json.needs_biometric) {
         const reason = json.prompt_reason || "Confirm with fingerprint";
+        const { getCancelledPrompt } = await import('@/lib/voice-gate');
+        if (extra?.biometric_proof) {
+          say(getCancelledPrompt(voiceLang));
+          setTranscript('');
+          return;
+        }
         try {
-          const { promptBiometric } = await import('@/lib/biometricLock');
-          const bioRes = await promptBiometric(reason);
-          if (bioRes.success) {
-            try {
-              const { supabase } = await import('@/lib/supabase');
-              if (user?.id) {
-                await supabase.from('audit_log').insert({
-                  user_id: user.id,
-                  action: 'action.biometric_confirmed',
-                  service: 'voice_step_up',
-                  details: {
-                    confirmed_by: 'biometric',
-                    prompt_reason: reason,
-                    intent_type: json.auto_exec?.intent_type || json.keep?.intent_type || 'fingerprint_action',
-                  },
-                });
-              }
-            } catch (e) { console.warn('[Aaria] audit log failed:', e); }
-
-            if (json.auto_exec) {
-              const exec = json.auto_exec;
-              const { executeClientAction } = await import('@/lib/intent-executor');
-              executeClientAction({
-                intent_type: exec.intent_type, content: exec.content || '',
-                navigation_query: exec.navigation_query || null,
-                contact_phone: exec.contact_phone || null, contact_name: exec.contact_name || null,
-              });
-            } else {
-              askBrain(text, { confirmed_by: 'biometric', proof: { biometric: true, pin: true } });
-              return;
-            }
-            const replyLang = json.assistant?.language || voiceLang;
-            say(spoken, { lang: replyLang });
-            setTranscript('');
-            return;
-          } else {
-            const { getCancelledPrompt } = await import('@/lib/voice-gate');
-            const cancelMsg = getCancelledPrompt(voiceLang);
-            say(cancelMsg);
-            setTranscript('');
+          const { confirmWithDeviceKey, proofFailureLine } = await import('@/lib/biometric-proof-client');
+          const r = await confirmWithDeviceKey({
+            challenge: json.biometric_challenge,
+            keyIds: json.biometric_key_ids || [],
+            reason,
+            accessToken,
+          });
+          if (r.ok) {
+            // The exact sentence the challenge was issued for (pronouns already resolved).
+            askBrain(turnText.text, { confirmed_by: 'biometric', biometric_proof: r.proof });
             return;
           }
+          say(proofFailureLine(r.reason, voiceLang) || getCancelledPrompt(voiceLang));
+          setTranscript('');
+          return;
         } catch (e) {
-          console.warn('[Aaria] biometric prompt failed:', e);
-          const { getCancelledPrompt } = await import('@/lib/voice-gate');
+          console.warn('[Aaria] fingerprint proof failed:', e);
           say(getCancelledPrompt(voiceLang));
           setTranscript('');
           return;

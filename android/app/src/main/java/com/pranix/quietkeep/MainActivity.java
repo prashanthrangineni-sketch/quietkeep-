@@ -91,6 +91,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(QkBlackboxPlugin.class);
         registerPlugin(com.pranix.quietkeep.plugins.QkObdPlugin.class);
         registerPlugin(com.pranix.quietkeep.plugins.IndicatorEarPlugin.class); // DRV-11b: indicator sound, energy numbers only
+        registerPlugin(com.pranix.quietkeep.plugins.BiometricProofPlugin.class); // 3.6: fingerprint proof the server can check
 
         super.onCreate(savedInstanceState);
 

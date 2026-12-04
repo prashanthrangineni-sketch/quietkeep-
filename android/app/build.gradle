@@ -196,6 +196,11 @@ dependencies {
     // ── Notifications (AlarmReceiver.java — NotificationCompat) ──────────
     // Transitively included via appcompat but pinned explicitly for stability.
     implementation 'androidx.core:core:1.12.0'
+
+    // ── Fingerprint proof (BiometricProofPlugin.java, item 3.6) ──────────
+    // BiometricPrompt with a Keystore signing key. Same version the
+    // biometric-auth Capacitor plugin already brings in.
+    implementation 'androidx.biometric:biometric:1.1.0'
     
 
     testImplementation "junit:junit:$junitVersion"

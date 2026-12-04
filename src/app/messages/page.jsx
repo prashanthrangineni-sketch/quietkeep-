@@ -14,6 +14,7 @@ import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import NavbarClient from '@/components/NavbarClient';
 import { apiGet, apiPost } from '@/lib/safeFetch';
+import { useScreenVoiceAction } from '@/lib/hooks/useScreenVoiceAction';
 
 const G = '#6366f1';
 
@@ -96,6 +97,22 @@ export default function MessagesPage() {
   }
 
   const pendingCount = requests.length;
+
+  // Voice actions on this screen (master plan H2, src/lib/screen-actions.js).
+  // Reading only: who wrote, never the message text aloud (others may hear).
+  useScreenVoiceAction('/messages', {
+    messages_read: async () => {
+      const unread = conversations.filter(isUnread);
+      const who = unread.slice(0, 3).map(c => c.participants?.[0]?.full_name || c.participants?.[0]?.qk_handle || 'someone');
+      const req = pendingCount ? ` ${pendingCount} request${pendingCount === 1 ? '' : 's'} waiting.` : '';
+      if (!unread.length) return `No new messages.${req}`;
+      return `${unread.length} new conversation${unread.length === 1 ? '' : 's'}, from ${who.join(', ')}.${req}`;
+    },
+    message_requests_open: async () => {
+      setTab('requests');
+      return pendingCount ? `${pendingCount} request${pendingCount === 1 ? '' : 's'}. Tap Accept or Decline.` : 'No requests right now.';
+    },
+  }, { ready: !loading && !reqLoading });
 
   // ── Styles ──
   const tabBtn = (active) => ({

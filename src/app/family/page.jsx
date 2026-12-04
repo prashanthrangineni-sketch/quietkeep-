@@ -5,6 +5,7 @@ import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import NavbarClient from '@/components/NavbarClient';
+import { useScreenVoiceAction } from '@/lib/hooks/useScreenVoiceAction';
 
 
 function LocationShare({ userId }) {
@@ -192,6 +193,22 @@ export default function FamilyPage() {
     await supabase.from('family_invites').update({ status: 'expired' }).eq('id', inviteId);
     setInvites(prev => prev.filter(i => i.id !== inviteId));
   }
+
+  // Voice actions on this screen (master plan H1, src/lib/screen-actions.js).
+  // An invite reaches another person, so voice only fills in the address:
+  // tapping Send is the yes. Sharing location is not here on purpose - it
+  // needs the fingerprint, so "share my location" goes to the brain's gate.
+  useScreenVoiceAction('/family', {
+    family_read: async () => {
+      if (!members.length) return invites.length ? `No family members yet. ${invites.length} invite${invites.length === 1 ? '' : 's'} waiting.` : 'No family members yet. Say "invite" and an email address to add someone.';
+      const names = members.slice(0, 5).map(m => (m.member_email || '').split('@')[0] || 'someone');
+      return `${members.length} in your family: ${names.join(', ')}.`;
+    },
+    family_invite: async ({ email: addr }) => {
+      setEmail(addr);
+      return `Tap Send to invite ${addr}.`;
+    },
+  }, { ready: !loading && !!user });
 
   function copyInviteLink(token) {
     const link = `${window.location.origin}/family?invite=${token}`;

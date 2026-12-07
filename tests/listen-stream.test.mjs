@@ -6,6 +6,7 @@ import {
   cleanListenEvidence, nemotronWanted, setNemotronWanted, engineFor,
   READY_TIMEOUT_MS, FRAME_SAMPLES, ENGINE_HOLD_MS,
   keepEngineWarm, ENGINE_KEEP_WARM_MS, ENGINE_WARM_URL,
+  _resetEngineDownForTests,
 } from '../src/lib/listen-stream.js';
 
 let pass = 0, fail = 0;
@@ -93,6 +94,10 @@ function makeClock() {
 }
 
 function makeWorld({ micFails = false } = {}) {
+  // Each world is a fresh app: a failure in one must not send the next one
+  // straight to the phone's recogniser (the "engine is down" memory, 7 Dec 2026;
+  // that behaviour has its own suite, tests/engine-down.test.mjs).
+  _resetEngineDownForTests();
   const clock = makeClock();
   const sent = [];
   let sock = null, proc = null;

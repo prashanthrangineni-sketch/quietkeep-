@@ -5,6 +5,7 @@ export const dynamic = 'force-dynamic';
 import { requireBizPermission } from '@/lib/biz-rbac';
 import { createWriteClient } from '@/lib/supabase-bearer';
 import { NextResponse } from 'next/server';
+import { bizT, billLang, readCustomerLangs } from '@/lib/biz-lang';
 import {
   isCustomerOptedOutInDb,
   normalizePhoneNumber,
@@ -160,6 +161,10 @@ export async function POST(req) {
     );
 
     const bizName = ctx.workspace.name || 'our shop';
+    // Reminders go out in the shop's customer language. English until the shop
+    // has chosen otherwise (and always while that database column is missing).
+    const { langs: customerLangs } = await readCustomerLangs(db, ctx.workspace.id);
+    const say = bizT(billLang(customerLangs), 'custmsg');
     const origin = new URL(req.url).origin;
     const results = [];
 
@@ -265,12 +270,11 @@ export async function POST(req) {
         } catch { /* reminder still goes without a link */ }
       }
 
+      // Written in the shop's customer language (English / Telugu / Hindi).
       const message =
-        `Namaste ${t.party_name}, this is a payment reminder from ${bizName}.\n\n` +
-        `Amount pending: ₹${money(t.due_amount)}\n` +
-        `Overdue by: ${t.days_overdue} days\n` +
-        (payLink ? `\nPay here: ${payLink}\n` : '') +
-        `\nIf you have already paid, please ignore this message.`;
+        say('dunning', { name: t.party_name, shop: bizName, amount: `₹${money(t.due_amount)}`, days: t.days_overdue }) +
+        (payLink ? say('dunningPay', { link: payLink }) : '') +
+        say('dunningIgnore');
 
       let status = 'sent';
       let errorMessage = null;

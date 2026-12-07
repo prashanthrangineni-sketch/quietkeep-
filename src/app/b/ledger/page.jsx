@@ -8,6 +8,8 @@ import { apiPost, apiGet } from '@/lib/safeFetch';
 import { useState, useEffect, useCallback } from 'react';
 import { supabase } from '@/lib/supabase';
 import BizNavbar from '@/components/biz/BizNavbar';
+import { useBizLang } from '@/lib/hooks/useBizLang';
+import { inr, bizDate } from '@/lib/biz-lang';
 
 const G = '#10b981';
 const CATS = ['sales','purchase','expense','salary','rent','utilities','tax','loan','investment','other'];
@@ -16,6 +18,8 @@ const EMPTY = { entry_type: 'credit', party_name: '', amount: '', description: '
 export default function LedgerPage() {
   const router = useRouter();
   const { user, accessToken, loading: authLoading } = useAuth();
+  // Named tr here because this screen already uses `t` for the spoken words it heard.
+  const { t: tr, lang } = useBizLang('ledger');
   const [workspace, setWorkspace]   = useState(null);
   const [permissions, setPermissions] = useState({});     // v2: RBAC
   const [entries, setEntries]       = useState([]);
@@ -49,6 +53,10 @@ export default function LedgerPage() {
               apiGet('/api/business/permissions', accessToken)
                 .then(({ data: d }) => { if (d?.permissions) setPermissions(d.permissions); })
                 .catch(() => {}); // permissions fail → canDo returns true (allow-all fallback)
+            } else {
+              // No shop yet: set one up (this screen used to show its loading circle forever).
+              setLoading(false);
+              router.replace('/b/onboarding');
             }
     })();
   }, [user, authLoading]);
@@ -89,7 +97,7 @@ export default function LedgerPage() {
   }
 
   async function deleteEntry(id) {
-    if (!window.confirm('Delete this entry? This cannot be undone.')) return;
+    if (!window.confirm(tr('confirmDelete'))) return;
     setDeleting(id);
     await fetch('/api/business/ledger', {
       method: 'DELETE',
@@ -105,7 +113,7 @@ export default function LedgerPage() {
     // with workspace_id → full intent pipeline (business-resolver + ledger INSERT).
     // On API success → refreshes entries. On any failure → falls back to form pre-fill.
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SR) { alert('Voice not supported in this browser'); return; }
+    if (!SR) { alert(tr('voiceNotSupported')); return; }
     const r = new SR(); r.lang = 'en-IN'; r.continuous = false;
     r.onresult = async e => {
       const t = e.results[0][0].transcript;
@@ -128,8 +136,8 @@ export default function LedgerPage() {
           const data = res;
           const biz  = data.biz_entry;
           const msg  = biz?.amount
-            ? `✓ ${biz.entry_type === 'credit' ? 'Income' : 'Expense'} \u20b9${biz.amount.toLocaleString('en-IN')} recorded`
-            : (data.tts_response || '✓ Entry saved');
+            ? tr(biz.entry_type === 'credit' ? 'incomeRecorded' : 'expenseRecorded', { amount: inr(biz.amount) })
+            : ((lang === 'en' && data.tts_response) || tr('entrySaved'));
           setVoiceMsg(msg);
           setTimeout(() => setVoiceMsg(''), 3500);
           loadEntries(workspace.id);
@@ -163,21 +171,21 @@ export default function LedgerPage() {
       <div style={{ maxWidth: 480, margin: '0 auto', padding: '20px 16px' }}>
 
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 16 }}>
-          <div><h1 className="qk-h1">Khata / Ledger</h1><p className="qk-desc">Voice-first income and expense tracking</p></div>
+          <div style={{ minWidth: 0 }}><h1 className="qk-h1">{tr('title')}</h1><p className="qk-desc">{tr('subtitle')}</p></div>
           <div style={{ display: 'flex', gap: 6 }}>
             <button onClick={startVoice} className="qk-btn qk-btn-sm"
               style={{ background: listening ? G : 'var(--primary-dim)', border: '1px solid ' + (listening ? G : 'var(--primary-glow)'), color: listening ? '#fff' : 'var(--primary)' }}>
-              {listening ? 'Listening...' : 'Voice'}
+              {listening ? tr('listening') : tr('voice')}
             </button>
-            <button onClick={openAdd} className="qk-btn qk-btn-primary qk-btn-sm">+ Add</button>
+            <button onClick={openAdd} className="qk-btn qk-btn-primary qk-btn-sm">{tr('addBtn')}</button>
           </div>
         </div>
 
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3,1fr)', gap: 8, marginBottom: 16 }}>
           {[
-            { label: 'Total Income',  value: 'Rs.' + summary.totalCredit.toLocaleString('en-IN'), color: G },
-            { label: 'Total Expense', value: 'Rs.' + summary.totalDebit.toLocaleString('en-IN'),  color: '#ef4444' },
-            { label: 'Net Profit',    value: 'Rs.' + (summary.totalCredit - summary.totalDebit).toLocaleString('en-IN'), color: summary.totalCredit >= summary.totalDebit ? G : '#ef4444' },
+            { label: tr('totalIncome'),  value: inr(summary.totalCredit), color: G },
+            { label: tr('totalExpense'), value: inr(summary.totalDebit),  color: '#ef4444' },
+            { label: tr('netProfit'),    value: inr(summary.totalCredit - summary.totalDebit), color: summary.totalCredit >= summary.totalDebit ? G : '#ef4444' },
           ].map(s => (
             <div key={s.label} className="qk-card" style={{ padding: '12px', textAlign: 'center' }}>
               <div style={{ fontSize: 14, fontWeight: 800, color: s.color }}>{s.value}</div>
@@ -189,10 +197,10 @@ export default function LedgerPage() {
         {showForm && (
           <div className="qk-card" style={{ padding: 16, marginBottom: 16, borderColor: G }}>
             <h3 style={{ fontSize: 13, fontWeight: 700, color: 'var(--text)', marginBottom: 12 }}>
-              {editEntry ? 'Edit Entry' : 'New Entry'}
+              {editEntry ? tr('editEntry') : tr('newEntry')}
             </h3>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginBottom: 10 }}>
-              {[['credit','Income', G], ['debit','Expense','#ef4444']].map(([v,l,c]) => (
+              {[['credit',tr('income'), G], ['debit',tr('expense'),'#ef4444']].map(([v,l,c]) => (
                 <button key={v} onClick={() => setForm(f => ({...f, entry_type: v}))} className="qk-btn qk-btn-sm"
                   style={{ justifyContent: 'center', background: form.entry_type === v ? c + '20' : 'transparent', border: '1.5px solid ' + (form.entry_type === v ? c : 'var(--border)'), color: form.entry_type === v ? c : 'var(--text-muted)' }}>
                   {l}
@@ -200,10 +208,10 @@ export default function LedgerPage() {
               ))}
             </div>
             {[
-              { label: 'Amount (Rs.) *',   key: 'amount',           type: 'number', ph: '0' },
-              { label: 'Party / Person',   key: 'party_name',       type: 'text',   ph: 'Customer or vendor name' },
-              { label: 'Description',      key: 'description',      type: 'text',   ph: 'What is this for?' },
-              { label: 'Date',             key: 'transaction_date', type: 'date',   ph: '' },
+              { label: tr('fAmount'),   key: 'amount',           type: 'number', ph: '0' },
+              { label: tr('fParty'),   key: 'party_name',       type: 'text',   ph: tr('fPartyPh') },
+              { label: tr('fDesc'),      key: 'description',      type: 'text',   ph: tr('fDescPh') },
+              { label: tr('fDate'),             key: 'transaction_date', type: 'date',   ph: '' },
             ].map(f => (
               <div key={f.key} style={{ marginBottom: 8 }}>
                 <label className="qk-lbl">{f.label}</label>
@@ -211,30 +219,30 @@ export default function LedgerPage() {
               </div>
             ))}
             <div style={{ marginBottom: 8 }}>
-              <label className="qk-lbl">Category</label>
+              <label className="qk-lbl">{tr('category')}</label>
               <select value={form.category} onChange={e => setForm(p => ({...p, category: e.target.value}))} className="qk-input" style={{ marginTop: 4 }}>
-                {CATS.map(c => <option key={c} value={c}>{c.charAt(0).toUpperCase() + c.slice(1)}</option>)}
+                {CATS.map(c => <option key={c} value={c}>{tr(`cat_${c}`)}</option>)}
               </select>
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginBottom: 12 }}>
               <div>
-                <label className="qk-lbl">Payment</label>
+                <label className="qk-lbl">{tr('payment')}</label>
                 <select value={form.payment_method} onChange={e => setForm(p => ({...p, payment_method: e.target.value}))} className="qk-input" style={{ marginTop: 4 }}>
-                  {['cash','upi','card','bank','cheque','credit'].map(m => <option key={m} value={m}>{m.toUpperCase()}</option>)}
+                  {['cash','upi','card','bank','cheque','credit'].map(m => <option key={m} value={m}>{tr(`pm_${m}`)}</option>)}
                 </select>
               </div>
               <div>
-                <label className="qk-lbl">Status</label>
+                <label className="qk-lbl">{tr('status')}</label>
                 <select value={form.payment_status} onChange={e => setForm(p => ({...p, payment_status: e.target.value}))} className="qk-input" style={{ marginTop: 4 }}>
-                  {['paid','pending','partial','overdue'].map(s => <option key={s} value={s}>{s.charAt(0).toUpperCase()+s.slice(1)}</option>)}
+                  {['paid','pending','partial','overdue'].map(s => <option key={s} value={s}>{tr(`st_${s}`)}</option>)}
                 </select>
               </div>
             </div>
             <div style={{ display: 'flex', gap: 8 }}>
               <button onClick={saveEntry} disabled={saving} className="qk-btn qk-btn-primary" style={{ flex: 1, justifyContent: 'center' }}>
-                {saving ? 'Saving...' : editEntry ? 'Update' : 'Save'}
+                {saving ? tr('saving') : editEntry ? tr('update') : tr('save')}
               </button>
-              <button onClick={() => { setShowForm(false); setEditEntry(null); setForm(EMPTY); }} className="qk-btn qk-btn-ghost">Cancel</button>
+              <button onClick={() => { setShowForm(false); setEditEntry(null); setForm(EMPTY); }} className="qk-btn qk-btn-ghost">{tr('cancel')}</button>
             </div>
           </div>
         )}
@@ -243,7 +251,7 @@ export default function LedgerPage() {
           <div style={{ color: '#10b981', fontWeight: 700, fontSize: 13, marginBottom: 10, padding: '8px 12px', background: 'rgba(16,185,129,0.1)', borderRadius: 8, border: '1px solid rgba(16,185,129,0.25)' }}>{voiceMsg}</div>
         )}
         <div className="qk-tabs" style={{ marginBottom: 12 }}>
-          {[['all','All'],['credit','Income'],['debit','Expense']].map(([v,l]) => (
+          {[['all',tr('all')],['credit',tr('income')],['debit',tr('expense')]].map(([v,l]) => (
             <button key={v} onClick={() => setFilter(v)} className={'qk-tab' + (filter===v?' active':'')}>{l}</button>
           ))}
         </div>
@@ -253,8 +261,8 @@ export default function LedgerPage() {
         ) : filtered.length === 0 ? (
           <div className="qk-empty">
             <div className="qk-empty-icon">📒</div>
-            <div className="qk-empty-title">No entries yet</div>
-            <div className="qk-empty-sub">Tap + Add or use Voice to record a transaction</div>
+            <div className="qk-empty-title">{tr('noneTitle')}</div>
+            <div className="qk-empty-sub">{tr('noneBody')}</div>
           </div>
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -263,25 +271,25 @@ export default function LedgerPage() {
                 style={{ padding: '13px 14px', display: 'flex', gap: 12, alignItems: 'center', borderLeft: '3px solid ' + (e.entry_type === 'credit' ? G : '#ef4444'), opacity: deleting === e.id ? 0.4 : 1 }}>
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text)', marginBottom: 3 }}>
-                    {e.party_name || e.description || 'Entry'}
+                    {e.party_name || e.description || tr('entry')}
                   </div>
                   <div style={{ fontSize: 11, color: 'var(--text-subtle)', display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                    <span>{e.category}</span><span>·</span>
-                    <span>{(e.payment_method||'').toUpperCase()}</span><span>·</span>
-                    <span>{e.transaction_date}</span>
-                    {e.payment_status !== 'paid' && <span style={{ color: '#f59e0b', fontWeight: 600 }}>⚠ {e.payment_status}</span>}
+                    <span>{e.category ? tr(`cat_${e.category}`) : ''}</span><span>·</span>
+                    <span>{e.payment_method ? tr(`pm_${e.payment_method}`) : ''}</span><span>·</span>
+                    <span>{bizDate(e.transaction_date, lang)}</span>
+                    {e.payment_status !== 'paid' && <span style={{ color: '#f59e0b', fontWeight: 600 }}>⚠ {tr(`st_${e.payment_status}`)}</span>}
                   </div>
                 </div>
                 <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 5, flexShrink: 0 }}>
                   <div style={{ fontSize: 15, fontWeight: 800, color: e.entry_type === 'credit' ? G : '#ef4444' }}>
-                    {e.entry_type === 'credit' ? '+' : '-'}Rs.{parseFloat(e.amount).toLocaleString('en-IN')}
+                    {e.entry_type === 'credit' ? '+' : '-'}{inr(parseFloat(e.amount))}
                   </div>
                   <div style={{ display: 'flex', gap: 4 }}>
-                    <button onClick={() => openEdit(e)} className="qk-btn qk-btn-ghost qk-btn-sm" style={{ padding: '3px 8px', fontSize: 11 }}>Edit</button>
+                    <button onClick={() => openEdit(e)} className="qk-btn qk-btn-ghost qk-btn-sm" style={{ padding: '3px 8px', fontSize: 11 }}>{tr('editShort')}</button>
                     {canDo('ledger','delete') && (
                     <button onClick={() => deleteEntry(e.id)} disabled={deleting === e.id} className="qk-btn qk-btn-sm"
                       style={{ padding: '3px 8px', fontSize: 11, background: 'var(--red-dim)', border: '1px solid rgba(220,38,38,0.2)', color: 'var(--red)' }}>
-                      Del
+                      {tr('delShort')}
                     </button>)}
                   </div>
                 </div>

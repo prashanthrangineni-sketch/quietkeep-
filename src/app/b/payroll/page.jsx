@@ -7,6 +7,8 @@ import { useAuth } from '@/lib/context/auth';
 import { useState, useEffect, useCallback } from 'react';
 import { supabase } from '@/lib/supabase';
 import BizNavbar from '@/components/biz/BizNavbar';
+import { useBizLang } from '@/lib/hooks/useBizLang';
+import { inr, bizDate } from '@/lib/biz-lang';
 const G = '#10b981';
 
 function calcNetSalary({ basic_salary, days_present, working_days, daily_wage, salary_type }) {
@@ -21,6 +23,7 @@ function calcNetSalary({ basic_salary, days_present, working_days, daily_wage, s
 export default function PayrollPage() {
   const router = useRouter();
   const { user, accessToken, loading: authLoading } = useAuth();
+  const { t, lang } = useBizLang('payroll');
   const [workspace, setWorkspace] = useState(null);
   const [members, setMembers] = useState([]);
   const [records, setRecords] = useState({});
@@ -39,6 +42,11 @@ export default function PayrollPage() {
     (async () => {
             const ws = await resolveWorkspace(supabase, user?.id, 'id');
             if (ws) { setWorkspace(ws); loadData(ws.id, period); }
+            else {
+              // No shop yet: set one up (this screen used to show its loading circle forever).
+              setLoading(false);
+              router.replace('/b/onboarding');
+            }
     })();
   }, [user, authLoading]);
 
@@ -100,7 +108,7 @@ export default function PayrollPage() {
     await supabase.from('payroll_records').upsert(payload, { onConflict: 'workspace_id,member_id,pay_period_start' });
     setRecords(prev => ({ ...prev, [member.id]: payload }));
     setSaving(null);
-    setMsg(`✓ Payslip generated for ${member.name}`);
+    setMsg(t('generated', { name: member.name }));
     setTimeout(() => setMsg(''), 3000);
   }
 
@@ -120,7 +128,7 @@ export default function PayrollPage() {
       <div style={{ maxWidth: 480, margin: '0 auto', padding: '20px 16px' }}>
 
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 16 }}>
-          <div><h1 className="qk-h1">💳 Payroll</h1><p className="qk-desc">Salary calculation from attendance</p></div>
+          <div style={{ minWidth: 0 }}><h1 className="qk-h1">{t('title')}</h1><p className="qk-desc">{t('subtitle')}</p></div>
           <input type="month" value={period} onChange={e => { setPeriod(e.target.value); workspace && loadData(workspace.id, e.target.value); }}
             className="qk-input" style={{ width: 'auto', fontSize: 12, padding: '6px 10px' }} />
         </div>
@@ -128,12 +136,12 @@ export default function PayrollPage() {
         {/* Summary */}
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: 16 }}>
           <div className="qk-card" style={{ padding: 14 }}>
-            <div style={{ fontSize: 18, fontWeight: 800, color: '#f59e0b' }}>₹{totalPayable.toLocaleString('en-IN')}</div>
-            <div style={{ fontSize: 10, color: 'var(--text-subtle)', textTransform: 'uppercase' }}>Pending payroll</div>
+            <div style={{ fontSize: 18, fontWeight: 800, color: '#f59e0b' }}>{inr(totalPayable)}</div>
+            <div style={{ fontSize: 10, color: 'var(--text-subtle)', textTransform: 'uppercase' }}>{t('pending')}</div>
           </div>
           <div className="qk-card" style={{ padding: 14 }}>
-            <div style={{ fontSize: 18, fontWeight: 800, color: G }}>₹{totalPaid.toLocaleString('en-IN')}</div>
-            <div style={{ fontSize: 10, color: 'var(--text-subtle)', textTransform: 'uppercase' }}>Paid this month</div>
+            <div style={{ fontSize: 18, fontWeight: 800, color: G }}>{inr(totalPaid)}</div>
+            <div style={{ fontSize: 10, color: 'var(--text-subtle)', textTransform: 'uppercase' }}>{t('paidThisMonth')}</div>
           </div>
         </div>
 
@@ -142,12 +150,12 @@ export default function PayrollPage() {
         {/* Generate all button */}
         <button onClick={async () => { for (const m of members) await generatePayroll(m); }}
           className="qk-btn qk-btn-sm" style={{ width: '100%', justifyContent: 'center', marginBottom: 14, background: `rgba(16,185,129,0.1)`, border: `1px solid ${G}40`, color: G }}>
-          ⚡ Generate All Payslips
+          {t('generateAll')}
         </button>
 
         {loading ? <div style={{ display: 'flex', justifyContent: 'center', padding: 40 }}><div className="qk-spinner" /></div>
         : members.length === 0 ? (
-          <div className="qk-empty"><div className="qk-empty-icon">💳</div><div className="qk-empty-title">No staff added</div><div className="qk-empty-sub">Add team members to process payroll</div></div>
+          <div className="qk-empty"><div className="qk-empty-icon">💳</div><div className="qk-empty-title">{t('noneTitle')}</div><div className="qk-empty-sub">{t('noneBody')}</div></div>
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
             {members.map(m => {
@@ -163,16 +171,16 @@ export default function PayrollPage() {
                     <div style={{ flex: 1, minWidth: 0 }}>
                       <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text)' }}>{m.name}</div>
                       <div style={{ fontSize: 11, color: 'var(--text-subtle)' }}>
-                        P:{att.present} A:{att.absent} ½:{att.half} · ₹{(parseFloat(m.basic_salary)||0).toLocaleString('en-IN')}/mo
+                        {t('attLine', { p: att.present, a: att.absent, h: att.half, salary: inr(parseFloat(m.basic_salary)||0) })}
                       </div>
                     </div>
                     <div style={{ textAlign: 'right', flexShrink: 0 }}>
                       {rec ? (
                         <>
-                          <div style={{ fontSize: 15, fontWeight: 800, color: rec.payment_status === 'paid' ? G : '#f59e0b' }}>₹{(rec.net_salary||0).toLocaleString('en-IN')}</div>
-                          <div style={{ fontSize: 10, color: rec.payment_status === 'paid' ? G : '#f59e0b', textTransform: 'uppercase' }}>{rec.payment_status}</div>
+                          <div style={{ fontSize: 15, fontWeight: 800, color: rec.payment_status === 'paid' ? G : '#f59e0b' }}>{inr(rec.net_salary||0)}</div>
+                          <div style={{ fontSize: 10, color: rec.payment_status === 'paid' ? G : '#f59e0b', textTransform: 'uppercase' }}>{t(`st_${rec.payment_status}`)}</div>
                         </>
-                      ) : <div style={{ fontSize: 11, color: 'var(--text-subtle)' }}>Not generated</div>}
+                      ) : <div style={{ fontSize: 11, color: 'var(--text-subtle)' }}>{t('notGenerated')}</div>}
                     </div>
                   </div>
                   {isSelected && (
@@ -180,31 +188,31 @@ export default function PayrollPage() {
                       {rec && (
                         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6, margin: '10px 0', fontSize: 12 }}>
                           {[
-                            ['Basic', rec.basic_salary], ['HRA', rec.hra], ['DA', rec.da], ['Gross', rec.gross_salary],
-                            ['PF (12%)', rec.pf_employee], ['ESIC', rec.esic_employee], ['Net Salary', rec.net_salary],
+                            [t('basic'), rec.basic_salary], [t('hra'), rec.hra], [t('da'), rec.da], [t('gross'), rec.gross_salary],
+                            [t('pf'), rec.pf_employee], [t('esic'), rec.esic_employee], [t('net'), rec.net_salary],
                           ].map(([k,v]) => (
                             <div key={k} style={{ background: 'var(--surface-hover)', padding: '6px 10px', borderRadius: 6 }}>
                               <div style={{ color: 'var(--text-subtle)', fontSize: 10 }}>{k}</div>
-                              <div style={{ color: 'var(--text)', fontWeight: 700 }}>₹{(parseFloat(v)||0).toLocaleString('en-IN')}</div>
+                              <div style={{ color: 'var(--text)', fontWeight: 700 }}>{inr(parseFloat(v)||0)}</div>
                             </div>
                           ))}
                         </div>
                       )}
                       <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
                         <button onClick={() => generatePayroll(m)} disabled={saving === m.id} className="qk-btn qk-btn-ghost qk-btn-sm" style={{ flex: 1, justifyContent: 'center' }}>
-                          {saving === m.id ? '⏳' : '⚡ Generate'}
+                          {saving === m.id ? '⏳' : t('generate')}
                         </button>
                         {rec && rec.payment_status === 'pending' && (
                           <button onClick={() => markPaid(m.id)} className="qk-btn qk-btn-sm" style={{ flex: 1, justifyContent: 'center', background: G, color: '#fff', border: 'none' }}>
-                            ✓ Mark Paid
+                            {t('markPaid')}
                           </button>
                         )}
                         {rec && (
                           <button onClick={() => {
-                            const wa = `https://wa.me/${m.phone?.replace(/[^0-9]/g,'')}?text=${encodeURIComponent(`Dear ${m.name}, your payslip for ${period}:\nDays Present: ${rec.days_present}\nGross: \u20b9${rec.gross_salary}\nPF: \u20b9${rec.pf_employee}\nESIC: \u20b9${rec.esic_employee}\nNet Salary: \u20b9${rec.net_salary}\n\n- ${workspace?.name || 'Your Company'}`)}`;
+                            const wa = `https://wa.me/${m.phone?.replace(/[^0-9]/g,'')}?text=${encodeURIComponent(t('slipMsg', { name: m.name, period: bizDate(`${period}-01`, lang, { month: 'long', year: 'numeric' }), days: rec.days_present, gross: inr(rec.gross_salary), pf: inr(rec.pf_employee), esic: inr(rec.esic_employee), net: inr(rec.net_salary), shop: workspace?.name || t('yourCompany') }))}`;
                             window.open(wa, '_blank');
                           }} className="qk-btn qk-btn-sm" style={{ flex: 1, justifyContent: 'center', background: 'rgba(37,211,102,0.1)', border: '1px solid rgba(37,211,102,0.3)', color: '#25D366' }}>
-                            📲 WhatsApp
+                            {t('whatsapp')}
                           </button>
                         )}
                       </div>

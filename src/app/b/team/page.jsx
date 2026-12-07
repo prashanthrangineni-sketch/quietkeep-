@@ -10,6 +10,8 @@ import { useAuth } from '@/lib/context/auth';
 import { useState, useEffect, useCallback } from 'react';
 import { supabase } from '@/lib/supabase';
 import BizNavbar from '@/components/biz/BizNavbar';
+import { useBizLang } from '@/lib/hooks/useBizLang';
+import { inr, bizDate, bizTime } from '@/lib/biz-lang';
 
 const G = '#10b981';
 const ROLES = ['employee','supervisor','manager','accounts','driver','helper','intern','contractor'];
@@ -29,6 +31,10 @@ const PRIORITY_COLOR = { high:'#ef4444', medium:'#f59e0b', low:'#10b981' };
 export default function TeamPage() {
   const router = useRouter();
   const { user, accessToken, loading: authLoading } = useAuth();
+  // Named tr because this screen already uses `t` for a task in its lists.
+  const { t: tr, lang } = useBizLang('team');
+  // Roles, departments and the like are stored in English; these only change how they are shown.
+  const shown = (prefix, v) => { const k = `${prefix}_${v}`; const s = tr(k); return s === k ? (v || '') : s; };
   const [workspace, setWorkspace]   = useState(null);
   const [members, setMembers]       = useState([]);
   const [loading, setLoading]       = useState(true);
@@ -63,7 +69,7 @@ export default function TeamPage() {
     try {
       const ws = await resolveWorkspace(supabase, user?.id, 'id,name');
       if (ws) { setWorkspace(ws); await loadMembers(ws.id); loadTasks(ws.id); } else { setLoading(false); }
-    } catch { setLoadError('Could not load data. Check your connection.'); setLoading(false); }
+    } catch { setLoadError(tr('loadFailed')); setLoading(false); }
   }
 
   const loadMembers = useCallback(async (wsId) => {
@@ -73,7 +79,7 @@ export default function TeamPage() {
         .from('business_members').select('*')
         .eq('workspace_id', wsId).order('name');
       setMembers(data || []);
-    } catch { setLoadError('Could not load team data.'); }
+    } catch { setLoadError(tr('loadFailed')); }
     setLoading(false);
   }, []);
 
@@ -113,8 +119,8 @@ export default function TeamPage() {
   }
 
   async function copyInvite() {
-    try { await navigator.clipboard.writeText(inviteUrl); setMsg('Invite link copied ✓'); }
-    catch { setMsg('Copy failed — select the link and copy it manually.'); }
+    try { await navigator.clipboard.writeText(inviteUrl); setMsg(tr('inviteCopied')); }
+    catch { setMsg(tr('copyFailed')); }
     setTimeout(() => setMsg(''), 3000);
   }
 
@@ -142,7 +148,7 @@ export default function TeamPage() {
 
     if (!res.ok) {
       // This used to be fire-and-forget: a rejected save still said "added".
-      setMsg(out.error ? `Could not save: ${out.error}` : 'Could not save this member.');
+      setMsg(out.error ? tr('saveFailedWhy', { why: out.error }) : tr('saveFailed'));
       setSaving(false);
       setTimeout(() => setMsg(''), 6000);
       return;
@@ -155,14 +161,14 @@ export default function TeamPage() {
       setInviteUrl(out.invite_url);
       setInviteName(p.name);
     }
-    setMsg(editMember ? 'Member updated ✓' : 'Member added ✓');
+    setMsg(editMember ? tr('memberUpdated') : tr('memberAdded'));
     setSaving(false); setShowForm(false);
     loadMembers(workspace.id);
     setTimeout(() => setMsg(''), 3000);
   }
 
   async function deleteMember(id) {
-    if (!confirm('Remove this team member?')) return;
+    if (!confirm(tr('confirmRemove'))) return;
     setDeleting(id);
     await fetch(`/api/business/team?id=${id}`, {
       method: 'DELETE',
@@ -222,29 +228,29 @@ export default function TeamPage() {
         {/* Header */}
         <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center', marginBottom:16 }}>
           <div>
-            <div style={{ fontSize:20, fontWeight:800, color:'var(--text)' }}>Team</div>
+            <div style={{ fontSize:20, fontWeight:800, color:'var(--text)' }}>{tr('title')}</div>
             <div style={{ fontSize:12, color:'var(--text-subtle)', marginTop:2 }}>
-              {workspace?.name} · {members.filter(m=>m.status==='active'||m.status==='invited').length} on the team
+              {tr('onTeam', { shop: workspace?.name || '', n: members.filter(m=>m.status==='active'||m.status==='invited').length })}
             </div>
           </div>
           {activeTab === 'members' && (
             <button onClick={openAdd}
               style={{ padding:'8px 16px', borderRadius:8, border:'none',
                 background:G, color:'#fff', fontSize:13, fontWeight:700,
-                cursor:'pointer', fontFamily:'inherit' }}>+ Add</button>
+                cursor:'pointer', fontFamily:'inherit', whiteSpace:'nowrap' }}>{tr('addBtn')}</button>
           )}
           {activeTab === 'tasks' && (
             <button onClick={() => setShowTaskForm(true)}
               style={{ padding:'8px 16px', borderRadius:8, border:'none',
                 background:'#6366f1', color:'#fff', fontSize:13, fontWeight:700,
-                cursor:'pointer', fontFamily:'inherit' }}>+ Task</button>
+                cursor:'pointer', fontFamily:'inherit', whiteSpace:'nowrap' }}>{tr('taskBtn')}</button>
           )}
         </div>
 
         {/* Tabs */}
         <div style={{ display:'flex', gap:4, marginBottom:16,
           background:'var(--surface)', borderRadius:10, padding:4, border:'1px solid var(--border)' }}>
-          {[['members','👥 Members'],['tasks','✅ Tasks'],['activity','📊 Activity']].map(([k,l]) => (
+          {[['members',tr('tabMembers')],['tasks',tr('tabTasks')],['activity',tr('tabActivity')]].map(([k,l]) => (
             <button key={k} onClick={() => setActiveTab(k)}
               style={{ flex:1, padding:'8px', borderRadius:7, border:'none',
                 background: activeTab===k
@@ -270,11 +276,10 @@ export default function TeamPage() {
           <div style={{ background:'var(--surface)', border:`1px solid ${G}40`,
             borderRadius:12, padding:'14px 16px', marginBottom:12 }}>
             <div style={{ fontSize:13, fontWeight:700, color:'var(--text)', marginBottom:4 }}>
-              Send {inviteName || 'them'} this link to finish
+              {tr('sendLink', { name: inviteName || tr('them') })}
             </div>
             <div style={{ fontSize:12, color:'var(--text-muted)', marginBottom:10, lineHeight:1.5 }}>
-              They are saved, but they cannot sign in or see their own shifts and
-              payslips until they open this and sign in once.
+              {tr('sendLinkHint')}
             </div>
             <div style={{
               fontSize:11, fontFamily:'monospace', wordBreak:'break-all',
@@ -285,19 +290,19 @@ export default function TeamPage() {
               <button onClick={copyInvite}
                 style={{ padding:'8px 14px', borderRadius:9, border:'none', background:G,
                   color:'#fff', fontSize:13, fontWeight:600, cursor:'pointer', fontFamily:'inherit' }}>
-                Copy link
+                {tr('copyLink')}
               </button>
-              <a href={`https://wa.me/?text=${encodeURIComponent(`Join our QuietKeep Business workspace: ${inviteUrl}`)}`}
+              <a href={`https://wa.me/?text=${encodeURIComponent(tr('joinMsg', { url: inviteUrl }))}`}
                 target="_blank" rel="noopener noreferrer"
                 style={{ padding:'8px 14px', borderRadius:9, border:`1px solid ${G}`, color:G,
                   fontSize:13, fontWeight:600, textDecoration:'none', fontFamily:'inherit' }}>
-                Send on WhatsApp
+                {tr('sendWhatsApp')}
               </a>
               <button onClick={() => setInviteUrl('')}
                 style={{ padding:'8px 14px', borderRadius:9, border:'1px solid var(--border)',
                   background:'transparent', color:'var(--text-muted)', fontSize:13,
                   cursor:'pointer', fontFamily:'inherit' }}>
-                Dismiss
+                {tr('dismiss')}
               </button>
             </div>
           </div>
@@ -314,7 +319,7 @@ export default function TeamPage() {
                     background: filter===f ? `${G}18` : 'transparent',
                     color: filter===f ? G : 'var(--text-muted)',
                     fontSize:11, cursor:'pointer', fontFamily:'inherit', textTransform:'capitalize' }}>
-                  {f}
+                  {f === 'active' ? tr('fActive') : f === 'inactive' ? tr('fInactive') : tr('all')}
                 </button>
               ))}
             </div>
@@ -322,21 +327,21 @@ export default function TeamPage() {
             {loadError ? (
               <div style={{ display:'flex', flexDirection:'column', alignItems:'center', gap:12, padding:40 }}>
                 <div style={{ color:'#ef4444', fontSize:13 }}>{loadError}</div>
-                <button onClick={initPage} style={{ padding:'8px 16px', borderRadius:8, border:'none', background:G, color:'#fff', fontSize:13, fontWeight:600, cursor:'pointer' }}>Retry</button>
+                <button onClick={initPage} style={{ padding:'8px 16px', borderRadius:8, border:'none', background:G, color:'#fff', fontSize:13, fontWeight:600, cursor:'pointer' }}>{tr('retry')}</button>
               </div>
             ) : loading ? (
               <div style={{ textAlign:'center', padding:'40px 0' }}>
                 <div className="qk-spinner" style={{ margin:'0 auto 12px' }} />
-                <div style={{ color:'var(--text-subtle)', fontSize:13 }}>Loading team…</div>
+                <div style={{ color:'var(--text-subtle)', fontSize:13 }}>{tr('loadingTeam')}</div>
               </div>
             ) : filtered.length === 0 ? (
               <div style={{ textAlign:'center', padding:'48px 20px' }}>
                 <div style={{ fontSize:40, marginBottom:12 }}>👥</div>
                 <div style={{ fontSize:15, fontWeight:700, color:'var(--text)', marginBottom:6 }}>
-                  No team members yet
+                  {tr('noneTitle')}
                 </div>
                 <div style={{ fontSize:13, color:'var(--text-muted)' }}>
-                  Tap + Add to add your first employee
+                  {tr('noneBody')}
                 </div>
               </div>
             ) : filtered.map(m => (
@@ -361,7 +366,7 @@ export default function TeamPage() {
                             background:'rgba(245,158,11,0.15)', color:'#b45309',
                             border:'1px solid rgba(245,158,11,0.35)',
                             textTransform:'uppercase', letterSpacing:'0.06em', whiteSpace:'nowrap' }}>
-                            Not signed in
+                            {tr('notSignedIn')}
                           </span>
                         )}
                         <span style={{ fontSize:9, fontWeight:700, padding:'2px 7px', borderRadius:999,
@@ -369,7 +374,7 @@ export default function TeamPage() {
                           color:ROLE_COLOR[m.role]||'#64748b',
                           border:`1px solid ${ROLE_COLOR[m.role]||'#64748b'}30`,
                           textTransform:'uppercase', letterSpacing:'0.06em' }}>
-                          {m.role}
+                          {shown('role', m.role)}
                         </span>
                       </div>
                     </div>
@@ -384,11 +389,11 @@ export default function TeamPage() {
                         </a>
                       )}
                       {m.department && (
-                        <span style={{ fontSize:11, color:'var(--text-subtle)' }}>🏢 {m.department}</span>
+                        <span style={{ fontSize:11, color:'var(--text-subtle)' }}>🏢 {shown('dept', m.department)}</span>
                       )}
-                      {m.basic_salary && (
+                      {Number(m.basic_salary) > 0 && (
                         <span style={{ fontSize:11, color:'var(--text-subtle)' }}>
-                          ₹{Number(m.basic_salary).toLocaleString('en-IN')}/{m.salary_type==='monthly'?'mo':'day'}
+                          {tr(m.salary_type==='monthly' ? 'perMonth' : 'perDay', { amount: inr(Number(m.basic_salary)) })}
                         </span>
                       )}
                     </div>
@@ -399,13 +404,13 @@ export default function TeamPage() {
                   <button onClick={() => openEdit(m)}
                     style={{ flex:1, padding:'6px', borderRadius:8, border:'1px solid var(--border)',
                       background:'transparent', color:'var(--text-muted)', fontSize:12,
-                      cursor:'pointer', fontFamily:'inherit' }}>✏️ Edit</button>
+                      cursor:'pointer', fontFamily:'inherit' }}>{tr('editBtn')}</button>
                   {m.phone && (
                     <a href={`https://wa.me/91${m.phone.replace(/\D/g,'')}`} target="_blank" rel="noopener"
                       style={{ flex:1, padding:'6px', borderRadius:8, border:`1px solid ${G}40`,
                         background:`${G}10`, color:G, fontSize:12, textDecoration:'none',
                         display:'flex', alignItems:'center', justifyContent:'center', gap:4 }}>
-                      💬 WhatsApp
+                      {tr('whatsapp')}
                     </a>
                   )}
                   <button onClick={() => deleteMember(m.id)} disabled={deleting===m.id}
@@ -427,16 +432,16 @@ export default function TeamPage() {
             {showTaskForm && (
               <div style={{ background:'var(--surface)', border:'1px solid var(--border)',
                 borderRadius:14, padding:16, marginBottom:14 }}>
-                <div style={{ fontSize:13, fontWeight:700, marginBottom:10 }}>New Task</div>
+                <div style={{ fontSize:13, fontWeight:700, marginBottom:10 }}>{tr('newTask')}</div>
                 <div style={{ display:'flex', flexDirection:'column', gap:10 }}>
                   <input value={taskForm.title}
                     onChange={e => setTaskForm(p=>({...p,title:e.target.value}))}
-                    placeholder="Task description…" style={inp} />
+                    placeholder={tr('taskPh')} style={inp} />
                   <select value={taskForm.assignee_id}
                     onChange={e => setTaskForm(p=>({...p,assignee_id:e.target.value}))} style={inp}>
-                    <option value="">Assign to…</option>
+                    <option value="">{tr('assignTo')}</option>
                     {members.filter(m=>m.status==='active').map(m => (
-                      <option key={m.id} value={m.id}>{m.name} ({m.role})</option>
+                      <option key={m.id} value={m.id}>{m.name} ({shown('role', m.role)})</option>
                     ))}
                   </select>
                   <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:10 }}>
@@ -444,9 +449,9 @@ export default function TeamPage() {
                       onChange={e => setTaskForm(p=>({...p,due_date:e.target.value}))} style={inp} />
                     <select value={taskForm.priority}
                       onChange={e => setTaskForm(p=>({...p,priority:e.target.value}))} style={inp}>
-                      <option value="high">🔴 High</option>
-                      <option value="medium">🟡 Medium</option>
-                      <option value="low">🟢 Low</option>
+                      <option value="high">🔴 {tr('pr_high')}</option>
+                      <option value="medium">🟡 {tr('pr_medium')}</option>
+                      <option value="low">🟢 {tr('pr_low')}</option>
                     </select>
                   </div>
                   <div style={{ display:'flex', gap:8 }}>
@@ -454,13 +459,13 @@ export default function TeamPage() {
                       style={{ flex:1, padding:'10px', borderRadius:8, border:'none',
                         background:'#6366f1', color:'#fff', fontSize:13, fontWeight:700,
                         cursor:'pointer', fontFamily:'inherit' }}>
-                      {savingTask?'Saving…':'Assign Task'}
+                      {savingTask ? tr('saving') : tr('assignTask')}
                     </button>
                     <button onClick={() => setShowTaskForm(false)}
                       style={{ padding:'10px 14px', borderRadius:8,
                         border:'1px solid var(--border)', background:'transparent',
                         color:'var(--text-muted)', fontSize:13, cursor:'pointer', fontFamily:'inherit' }}>
-                      Cancel
+                      {tr('cancel')}
                     </button>
                   </div>
                 </div>
@@ -471,10 +476,10 @@ export default function TeamPage() {
               <div style={{ textAlign:'center', padding:'48px 0' }}>
                 <div style={{ fontSize:40, marginBottom:12 }}>✅</div>
                 <div style={{ fontSize:15, fontWeight:700, color:'var(--text)', marginBottom:6 }}>
-                  No tasks yet
+                  {tr('noTasksTitle')}
                 </div>
                 <div style={{ fontSize:13, color:'var(--text-muted)' }}>
-                  Assign tasks to your team members
+                  {tr('noTasksBody')}
                 </div>
               </div>
             ) : tasks.map(t => (
@@ -491,7 +496,7 @@ export default function TeamPage() {
                     {t.business_members?.name && (
                       <div style={{ fontSize:11, color:'var(--text-subtle)', marginTop:3 }}>
                         👤 {t.business_members.name}
-                        {t.due_date && ` · 📅 ${new Date(t.due_date).toLocaleDateString('en-IN')}`}
+                        {t.due_date && ` · 📅 ${bizDate(t.due_date, lang)}`}
                       </div>
                     )}
                   </div>
@@ -499,7 +504,7 @@ export default function TeamPage() {
                     background:`${PRIORITY_COLOR[t.priority]||'#64748b'}20`,
                     color:PRIORITY_COLOR[t.priority]||'#64748b',
                     textTransform:'uppercase', flexShrink:0, alignSelf:'flex-start' }}>
-                    {t.priority}
+                    {shown('pr', t.priority)}
                   </span>
                 </div>
                 <div style={{ display:'flex', gap:4, marginTop:8 }}>
@@ -511,7 +516,7 @@ export default function TeamPage() {
                         color: t.status===s ? '#818cf8' : 'var(--text-subtle)',
                         fontSize:10, fontWeight: t.status===s ? 700 : 400,
                         cursor:'pointer', fontFamily:'inherit', whiteSpace:'nowrap' }}>
-                      {s==='in_progress'?'In Progress':s==='done'?'✓ Done':'Open'}
+                      {tr(`ts_${s}`)}
                     </button>
                   ))}
                 </div>
@@ -526,10 +531,10 @@ export default function TeamPage() {
             <div style={{ textAlign:'center', padding:'48px 0' }}>
               <div style={{ fontSize:40, marginBottom:12 }}>📊</div>
               <div style={{ fontSize:15, fontWeight:700, color:'var(--text)', marginBottom:6 }}>
-                No activity yet
+                {tr('noActivityTitle')}
               </div>
               <div style={{ fontSize:13, color:'var(--text-muted)' }}>
-                Team actions will appear here
+                {tr('noActivityBody')}
               </div>
             </div>
           ) : (
@@ -539,7 +544,7 @@ export default function TeamPage() {
                   borderRadius:10, padding:'10px 14px' }}>
                   <div style={{ fontSize:13, color:'var(--text)' }}>{a.description||a.action}</div>
                   <div style={{ fontSize:11, color:'var(--text-subtle)', marginTop:3 }}>
-                    {a.member_name||''} · {a.created_at?new Date(a.created_at).toLocaleString('en-IN'):''}
+                    {a.member_name||''} · {a.created_at ? `${bizDate(a.created_at, lang)}, ${bizTime(a.created_at, lang)}` : ''}
                   </div>
                 </div>
               ))}
@@ -559,7 +564,7 @@ export default function TeamPage() {
             <div style={{ display:'flex', justifyContent:'space-between',
               alignItems:'center', marginBottom:18 }}>
               <div style={{ fontSize:16, fontWeight:800 }}>
-                {editMember ? 'Edit Member' : 'Add Team Member'}
+                {editMember ? tr('editMember') : tr('addMember')}
               </div>
               <button onClick={() => setShowForm(false)}
                 style={{ background:'none', border:'none', color:'var(--text-subtle)',
@@ -567,14 +572,14 @@ export default function TeamPage() {
             </div>
             <div style={{ display:'flex', flexDirection:'column', gap:12 }}>
               {[
-                { key:'name',              label:'Full Name *',      type:'text',   ph:'Raju Kumar' },
-                { key:'phone',             label:'Phone',            type:'tel',    ph:'+91 98765 43210' },
-                { key:'email',             label:'Email',            type:'email',  ph:'raju@example.com' },
-                { key:'designation',       label:'Designation',      type:'text',   ph:'Sales Executive' },
-                { key:'employee_code',     label:'Employee Code',    type:'text',   ph:'EMP-001' },
-                { key:'date_of_joining',   label:'Date of Joining',  type:'date',   ph:'' },
-                { key:'basic_salary',      label:'Basic Salary (₹)', type:'number', ph:'15000' },
-                { key:'emergency_contact', label:'Emergency Contact',type:'tel',    ph:'+91 99999 00000' },
+                { key:'name',              label:tr('fName'),      type:'text',   ph:tr('fNamePh') },
+                { key:'phone',             label:tr('fPhone'),            type:'tel',    ph:'+91 98765 43210' },
+                { key:'email',             label:tr('fEmail'),            type:'email',  ph:'raju@example.com' },
+                { key:'designation',       label:tr('fDesignation'),      type:'text',   ph:tr('fDesignationPh') },
+                { key:'employee_code',     label:tr('fCode'),    type:'text',   ph:'EMP-001' },
+                { key:'date_of_joining',   label:tr('fJoining'),  type:'date',   ph:'' },
+                { key:'basic_salary',      label:tr('fSalary'), type:'number', ph:'15000' },
+                { key:'emergency_contact', label:tr('fEmergency'),type:'tel',    ph:'+91 99999 00000' },
               ].map(({ key, label, type, ph }) => (
                 <div key={key}>
                   <label style={{ fontSize:11, fontWeight:600, color:'var(--text-muted)',
@@ -589,39 +594,39 @@ export default function TeamPage() {
               <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:10 }}>
                 <div>
                   <label style={{ fontSize:11, fontWeight:600, color:'var(--text-muted)',
-                    display:'block', marginBottom:4 }}>ROLE</label>
+                    display:'block', marginBottom:4 }}>{tr('role')}</label>
                   <select value={form.role}
                     onChange={e => setForm(p=>({...p,role:e.target.value}))} style={inp}>
-                    {ROLES.map(r => <option key={r} value={r}>{r}</option>)}
+                    {ROLES.map(r => <option key={r} value={r}>{shown('role', r)}</option>)}
                   </select>
                 </div>
                 <div>
                   <label style={{ fontSize:11, fontWeight:600, color:'var(--text-muted)',
-                    display:'block', marginBottom:4 }}>DEPARTMENT</label>
+                    display:'block', marginBottom:4 }}>{tr('department')}</label>
                   <select value={form.department}
                     onChange={e => setForm(p=>({...p,department:e.target.value}))} style={inp}>
-                    <option value="">Select…</option>
-                    {DEPTS.map(d => <option key={d} value={d}>{d}</option>)}
+                    <option value="">{tr('select')}</option>
+                    {DEPTS.map(d => <option key={d} value={d}>{shown('dept', d)}</option>)}
                   </select>
                 </div>
                 <div>
                   <label style={{ fontSize:11, fontWeight:600, color:'var(--text-muted)',
-                    display:'block', marginBottom:4 }}>SALARY TYPE</label>
+                    display:'block', marginBottom:4 }}>{tr('salaryType')}</label>
                   <select value={form.salary_type}
                     onChange={e => setForm(p=>({...p,salary_type:e.target.value}))} style={inp}>
-                    <option value="monthly">Monthly</option>
-                    <option value="daily">Daily</option>
-                    <option value="hourly">Hourly</option>
+                    <option value="monthly">{tr('monthly')}</option>
+                    <option value="daily">{tr('daily')}</option>
+                    <option value="hourly">{tr('hourly')}</option>
                   </select>
                 </div>
                 <div>
                   <label style={{ fontSize:11, fontWeight:600, color:'var(--text-muted)',
-                    display:'block', marginBottom:4 }}>STATUS</label>
+                    display:'block', marginBottom:4 }}>{tr('status')}</label>
                   <select value={form.status}
                     onChange={e => setForm(p=>({...p,status:e.target.value}))} style={inp}>
-                    <option value="active">Active</option>
-                    <option value="inactive">Inactive</option>
-                    <option value="on_leave">On Leave</option>
+                    <option value="active">{tr('ms_active')}</option>
+                    <option value="inactive">{tr('ms_inactive')}</option>
+                    <option value="on_leave">{tr('ms_on_leave')}</option>
                   </select>
                 </div>
               </div>
@@ -632,7 +637,7 @@ export default function TeamPage() {
                   fontSize:15, fontWeight:700,
                   cursor: form.name.trim() ? 'pointer' : 'not-allowed',
                   fontFamily:'inherit' }}>
-                {saving ? 'Saving…' : editMember ? 'Save Changes' : 'Add Member'}
+                {saving ? tr('saving') : editMember ? tr('saveChanges') : tr('addMemberBtn')}
               </button>
             </div>
           </div>

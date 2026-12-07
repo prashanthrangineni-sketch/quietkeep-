@@ -6,6 +6,7 @@
 
 export const dynamic = 'force-dynamic';
 import { createWriteClient } from '@/lib/supabase-bearer';
+import { readCustomerLangs } from '@/lib/biz-lang';
 
 export async function GET(req, { params }) {
   try {
@@ -72,6 +73,10 @@ export async function GET(req, { params }) {
       in_stock: Boolean(item.is_made_on_spot || Number(item.current_stock || 0) > 0),
     }));
 
+    // Which languages this shop shows its customers. Asked for separately so the
+    // page still loads (English only) on a database without that column yet.
+    const { langs: languages } = await readCustomerLangs(db, ws.id);
+
     return Response.json({
       shop: {
         id: ws.id,
@@ -82,6 +87,7 @@ export async function GET(req, { params }) {
         upi_id: ws.upi_id,
         logo_url: ws.logo_url,
         slug: ws.slug || null,
+        languages,
       },
       items,
     });

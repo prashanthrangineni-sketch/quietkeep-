@@ -3,6 +3,7 @@
 
 import { useEffect } from 'react';
 import Link from 'next/link';
+import { useBizLang } from '@/lib/hooks/useBizLang';
 
 export default function BizError({
   error,
@@ -11,6 +12,7 @@ export default function BizError({
   error: Error & { digest?: string };
   reset: () => void;
 }) {
+  const { t } = useBizLang('error');
   useEffect(() => {
     console.error('[QuietKeep Business Error]', error);
   }, [error]);
@@ -20,14 +22,14 @@ export default function BizError({
       minHeight: '100dvh', background: 'linear-gradient(135deg,#0a1628,#0d2a1e)',
       display: 'flex', flexDirection: 'column', alignItems: 'center',
       justifyContent: 'center', padding: '24px 16px',
-      fontFamily: "'Inter', system-ui, sans-serif", textAlign: 'center',
+      fontFamily: 'inherit', textAlign: 'center',
     }}>
       <div style={{ fontSize: 52, marginBottom: 16 }}>⚠️</div>
       <h1 style={{ fontSize: 22, fontWeight: 800, color: '#f1f5f9', margin: '0 0 8px' }}>
-        Something went wrong
+        {t('title')}
       </h1>
       <p style={{ fontSize: 14, color: '#64748b', lineHeight: 1.7, margin: '0 0 24px', maxWidth: 360 }}>
-        A business page error occurred. Your data is safe. Try again or return to the business dashboard.
+        {t('body')}
       </p>
 
       {process.env.NODE_ENV === 'development' && error?.message && (
@@ -41,13 +43,13 @@ export default function BizError({
           onClick={reset}
           style={{ padding: '12px 24px', borderRadius: 10, border: 'none', background: '#10b981', color: '#fff', fontSize: 14, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit' }}
         >
-          Try again
+          {t('tryAgain')}
         </button>
         <Link
           href="/b/dashboard"
           style={{ padding: '12px 24px', borderRadius: 10, border: '1px solid rgba(255,255,255,0.12)', color: '#94a3b8', fontSize: 14, fontWeight: 600, textDecoration: 'none', display: 'inline-block' }}
         >
-          Back to business dashboard
+          {t('backDashboard')}
         </Link>
       </div>
     </div>

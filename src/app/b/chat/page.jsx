@@ -20,11 +20,18 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import { supabase } from '@/lib/supabase';
 import BizNavbar from '@/components/biz/BizNavbar';
 import { VoiceMessageRecorder, VoiceMessagePlayer } from '@/components/VoiceMessage';
+import { useBizLang } from '@/lib/hooks/useBizLang';
+import { bizDate, bizTime } from '@/lib/biz-lang';
 
 const G = '#10b981';
 
 export default function BizChatPage() {
   const { user, accessToken, loading: authLoading } = useAuth();
+  const { t, lang } = useBizLang('chat');
+  const roleName = (r) => { const k = `role_${r}`; const v = t(k); return v === k ? (r || '') : v; };
+  // Used by canDo() below but never declared, so sending a message stopped
+  // with an error before anything was sent. Declared 7 Dec 2026.
+  const [permissions, setPermissions] = useState({});
   const [workspace, setWorkspace]     = useState(null);
   const [rooms, setRooms]             = useState([]);
   const [members, setMembers]         = useState([]);
@@ -192,8 +199,8 @@ export default function BizChatPage() {
     if (!ts) return '';
     const d = new Date(ts), now = new Date();
     if (d.toDateString() === now.toDateString())
-      return d.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
-    return d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+      return bizTime(d, lang);
+    return bizDate(d, lang, { day: 'numeric', month: 'short' });
   }
   const isOwn = msg => msg.sender_id === user?.id;
 
@@ -262,7 +269,7 @@ export default function BizChatPage() {
           <div style={{ padding: '12px 14px', borderBottom: '1px solid var(--border)',
             display: 'flex', justifyContent: 'space-between', alignItems: 'center',
             flexShrink: 0 }}>
-            <div style={{ fontSize: 15, fontWeight: 800 }}>💬 Channels</div>
+            <div style={{ fontSize: 15, fontWeight: 800 }}>{t('channels')}</div>
             <button onClick={() => setShowNewRoom(true)}
               style={{ width: 30, height: 30, borderRadius: '50%', border: 'none',
                 background: G, color: '#fff', cursor: 'pointer', fontSize: 18,
@@ -275,7 +282,7 @@ export default function BizChatPage() {
             {rooms.length === 0 ? (
               <div style={{ padding: '24px 16px', textAlign: 'center',
                 color: 'var(--text-subtle)', fontSize: 13 }}>
-                No channels yet.<br />Create one to start.
+                {t('noChannels')}<br />{t('createOne')}
               </div>
             ) : rooms.map(room => (
               <div key={room.id} onClick={() => openRoom(room)}
@@ -338,7 +345,7 @@ export default function BizChatPage() {
               {messages.length === 0 && (
                 <div style={{ textAlign: 'center', padding: '40px 0',
                   color: 'var(--text-subtle)', fontSize: 13 }}>
-                  No messages yet. Say hello! 👋
+                  {t('noMessages')}
                 </div>
               )}
               {messages.map((msg, i) => {
@@ -377,7 +384,7 @@ export default function BizChatPage() {
                           <a href={msg.content} target="_blank" rel="noopener"
                             style={{ color: own ? '#fff' : 'var(--primary)', fontSize: 12,
                               textDecoration: 'none' }}>
-                            📎 {msg.metadata?.filename || 'File'}
+                            📎 {msg.metadata?.filename || t('file')}
                           </a>
                         )}
                       </div>
@@ -387,7 +394,7 @@ export default function BizChatPage() {
                         justifyContent: own ? 'flex-end' : 'flex-start' }}>
                         {fmtTime(msg.created_at)}
                         {msg.read_by && (Array.isArray(msg.read_by) ? msg.read_by : JSON.parse(msg.read_by||'[]')).length > 1 && (
-                          <span title="Read">✓✓</span>
+                          <span title={t('read')}>✓✓</span>
                         )}
                       </div>
                       {/* Reactions */}
@@ -429,7 +436,7 @@ export default function BizChatPage() {
 
               <input value={text} onChange={e => setText(e.target.value)}
                 onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendText(); } }}
-                placeholder="Message…"
+                placeholder={t('messagePh')}
                 style={{ ...inp, flex: 1, marginBottom: 0, fontSize: 14 }} />
 
               <VoiceMessageRecorder onSend={sendVoice} disabled={uploading} accentColor={G} />
@@ -437,7 +444,7 @@ export default function BizChatPage() {
                 {['❤️','👍','😂','🙏'].map(emoji => (
                   <button key={emoji} disabled={!activeRoom}
                     style={{ fontSize: 16, background: 'none', border: 'none', cursor: 'pointer', padding: '2px 4px' }}
-                    title={`React with ${emoji}`}>
+                    title={t('reactWith', { emoji })}>
                     {emoji}
                   </button>
                 ))}
@@ -457,7 +464,7 @@ export default function BizChatPage() {
         ) : (
           <div style={{ flex: 1, display: 'flex', alignItems: 'center',
             justifyContent: 'center', color: 'var(--text-subtle)', fontSize: 14 }}>
-            Select a channel to start chatting
+            {t('selectChannel')}
           </div>
         )}
       </div>
@@ -473,13 +480,13 @@ export default function BizChatPage() {
             border: '1px solid var(--border)' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between',
               alignItems: 'center', marginBottom: 18 }}>
-              <div style={{ fontSize: 16, fontWeight: 800 }}>New Channel</div>
+              <div style={{ fontSize: 16, fontWeight: 800 }}>{t('newChannel')}</div>
               <button onClick={() => setShowNewRoom(false)}
                 style={{ background: 'none', border: 'none', color: 'var(--text-subtle)',
                   cursor: 'pointer', fontSize: 22 }}>×</button>
             </div>
             <div style={{ display: 'flex', gap: 8, marginBottom: 14 }}>
-              {[['group','👥 Group'],['dm','👤 DM'],['general','# Announce']].map(([v,l]) => (
+              {[['group',t('tyGroup')],['dm',t('tyDm')],['general',t('tyAnnounce')]].map(([v,l]) => (
                 <button key={v} onClick={() => setNewRoomType(v)}
                   style={{ flex: 1, padding: '8px 6px', borderRadius: 8, fontSize: 11,
                     fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit',
@@ -492,20 +499,20 @@ export default function BizChatPage() {
             </div>
             {newRoomType === 'dm' ? (
               <select value={dmTarget} onChange={e => setDmTarget(e.target.value)} style={inp}>
-                <option value="">Select member…</option>
+                <option value="">{t('selectMember')}</option>
                 {members.map(m => (
-                  <option key={m.id} value={m.id}>{m.name} ({m.role})</option>
+                  <option key={m.id} value={m.id}>{m.name} ({roleName(m.role)})</option>
                 ))}
               </select>
             ) : (
               <input value={newRoomName} onChange={e => setNewRoomName(e.target.value)}
-                placeholder="Channel name (e.g. Sales, Delivery)" style={inp} />
+                placeholder={t('channelNamePh')} style={inp} />
             )}
             <button onClick={createRoom}
               style={{ width: '100%', marginTop: 14, padding: '13px', borderRadius: 12,
                 border: 'none', background: G, color: '#fff', fontSize: 15,
                 fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit' }}>
-              Create Channel
+              {t('create')}
             </button>
           </div>
         </div>

@@ -16,15 +16,19 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useLanguage } from '@/lib/context/language';
+import { useBizLang } from '@/lib/hooks/useBizLang';
+import { inr } from '@/lib/biz-lang';
 import { orderCard, shopOrderWords, minutesSince } from '@/lib/shop-orders';
 
 const G = '#10b981';
 const REFRESH_MS = 15000;
 
 export default function PendingUpiOrders({ accessToken, onSettled }) {
-  const { displayLocale } = useLanguage();
-  const w = shopOrderWords(displayLocale);
+  // The Business app language (More > Language), the same one every other
+  // Business screen follows. Before 7 Dec 2026 this panel followed the Aaria
+  // voice language instead, so it could be the only Telugu thing on an English screen.
+  const { lang } = useBizLang('common');
+  const w = shopOrderWords(lang);
 
   const [orders, setOrders] = useState([]);
   const [busyId, setBusyId] = useState(null);
@@ -116,7 +120,7 @@ export default function PendingUpiOrders({ accessToken, onSettled }) {
             <div key={card.id} style={{ borderTop: '1px dashed rgba(16, 185, 129, 0.35)', paddingTop: 10, marginTop: 10 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8 }}>
                 <div style={{ fontSize: 22, fontWeight: 800, color: 'var(--text)' }}>
-                  ₹{card.total.toLocaleString('en-IN', { minimumFractionDigits: card.total % 1 ? 2 : 0 })}
+                  {inr(card.total, card.total % 1 ? { decimals: 2 } : undefined)}
                 </div>
                 <div style={{ fontSize: 11, color: 'var(--text-subtle)', textAlign: 'right' }}>
                   {w.minutesAgo(minutesSince(card.createdAt))}
@@ -126,7 +130,7 @@ export default function PendingUpiOrders({ accessToken, onSettled }) {
 
               {card.customerTotal !== null && card.customerTotal !== card.total && (
                 <div style={{ fontSize: 12, fontWeight: 700, color: '#d97706', marginTop: 2 }}>
-                  {w.customerSaw} ₹{card.customerTotal.toLocaleString('en-IN')}
+                  {w.customerSaw} {inr(card.customerTotal)}
                 </div>
               )}
 
@@ -140,24 +144,24 @@ export default function PendingUpiOrders({ accessToken, onSettled }) {
                 {card.lines.map((li, i) => (
                   <div key={i} style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
                     <span>{li.quantity} × {li.name}</span>
-                    <span style={{ color: 'var(--text-subtle)' }}>₹{(li.price * li.quantity).toLocaleString('en-IN')}</span>
+                    <span style={{ color: 'var(--text-subtle)' }}>{inr(li.price * li.quantity)}</span>
                   </div>
                 ))}
               </div>
 
-              <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 10 }}>
                 <button
                   onClick={() => settle(card, 'received')}
                   disabled={busyId !== null}
                   className="qk-btn"
-                  style={{ flex: 2, background: G, color: '#fff', border: 'none', fontWeight: 800, fontSize: 15, padding: '12px 10px', borderRadius: 10, opacity: busyId !== null ? 0.6 : 1 }}>
+                  style={{ flex: '2 1 150px', whiteSpace: 'normal', background: G, color: '#fff', border: 'none', fontWeight: 800, fontSize: 15, padding: '12px 10px', borderRadius: 10, opacity: busyId !== null ? 0.6 : 1 }}>
                   {busyId === card.id ? w.saving : `✓ ${w.received}`}
                 </button>
                 <button
                   onClick={() => settle(card, 'not_received')}
                   disabled={busyId !== null}
                   className="qk-btn"
-                  style={{ flex: 1, background: 'transparent', color: '#ef4444', border: '1px solid #ef4444', fontWeight: 700, fontSize: 13, padding: '12px 8px', borderRadius: 10, opacity: busyId !== null ? 0.6 : 1 }}>
+                  style={{ flex: '1 1 100px', whiteSpace: 'normal', background: 'transparent', color: '#ef4444', border: '1px solid #ef4444', fontWeight: 700, fontSize: 13, padding: '12px 8px', borderRadius: 10, opacity: busyId !== null ? 0.6 : 1 }}>
                   {w.notReceived}
                 </button>
               </div>

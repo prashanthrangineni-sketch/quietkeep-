@@ -9,6 +9,9 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import BizNavbar from '@/components/biz/BizNavbar';
+import BizLanguageSettings from '@/components/biz/BizLanguageSettings';
+import { useBizLang } from '@/lib/hooks/useBizLang';
+import { normalizeCustomerLangs } from '@/lib/biz-lang';
 const G = '#10b981';
 
 export default function BizMorePage() {
@@ -16,6 +19,7 @@ export default function BizMorePage() {
   const router = useRouter();
   const [workspace, setWorkspace] = useState(null);
   const [isPlatformAdmin, setIsPlatformAdmin] = useState(false);
+  const { t } = useBizLang('more');
   useEffect(() => {
     if (authLoading) return; // wait for auth context to resolve
     if (!user) { router.replace('/biz-login'); return; }
@@ -56,54 +60,54 @@ export default function BizMorePage() {
 
   const MENU_SECTIONS = [
     {
-      title: 'Operations',
+      title: t('operations'),
       items: [
-        { href: '/b/team',       icon: '👨‍💼', title: 'Team Members',    sub: 'Add, edit, roles & tasks' },
-        { href: '/b/chat',       icon: '💬', title: 'Team Chat',        sub: 'WhatsApp-style messaging' }, // ← NEW
-        { href: '/b/attendance', icon: '👥', title: 'Attendance',       sub: 'Daily attendance + geo check-in' },
-        { href: '/b/payroll',    icon: '💳', title: 'Payroll',          sub: 'Salary calculation + WhatsApp payslips' },
-        { href: '/b/inventory',  icon: '📦', title: 'Inventory',        sub: 'Stock tracking + alerts' },
-        { href: '/b/tasks',      icon: '✅', title: 'Task Board',       sub: 'Assign and track tasks' },
-        { href: '/b/geo',        icon: '🗺️', title: 'Field Tracking',   sub: 'Geo check-ins for field team' },
+        { href: '/b/team',       icon: '👨‍💼', title: t('teamTitle'), sub: t('teamSub') },
+        { href: '/b/chat',       icon: '💬', title: t('chatTitle'), sub: t('chatSub') }, // ← NEW
+        { href: '/b/attendance', icon: '👥', title: t('attendanceTitle'), sub: t('attendanceSub') },
+        { href: '/b/payroll',    icon: '💳', title: t('payrollTitle'), sub: t('payrollSub') },
+        { href: '/b/inventory',  icon: '📦', title: t('inventoryTitle'), sub: t('inventorySub') },
+        { href: '/b/tasks',      icon: '✅', title: t('tasksTitle'), sub: t('tasksSub') },
+        { href: '/b/geo',        icon: '🗺️', title: t('geoTitle'), sub: t('geoSub') },
       ],
     },
     {
-      title: 'Finance',
+      title: t('finance'),
       items: [
-        { href: '/b/ledger',      icon: '📒', title: 'Khata / Ledger',   sub: 'Voice-first income & expense' },
-        { href: '/b/invoices',    icon: '🧾', title: 'GST Invoices',     sub: 'Create, PDF, send via WhatsApp' },
-        { href: '/b/customers',   icon: '🤝', title: 'Customers',        sub: 'CRM with credit tracking' },
+        { href: '/b/ledger',      icon: '📒', title: t('ledgerTitle'), sub: t('ledgerSub') },
+        { href: '/b/invoices',    icon: '🧾', title: t('invoicesTitle'), sub: t('invoicesSub') },
+        { href: '/b/customers',   icon: '🤝', title: t('customersTitle'), sub: t('customersSub') },
         // These three were finished and working but appeared ONLY in the
         // hamburger drawer, so anyone who tapped the "More" tab never found
         // them. Scan & Pay in particular is the fastest way to take money.
-        { href: '/b/scan',        icon: '📷', title: 'Scan & Pay',       sub: 'Barcode, UPI QR, spoken confirmation' },
-        { href: '/b/collections', icon: '💸', title: 'Collections',      sub: 'Chase overdue payments on WhatsApp' },
-        { href: '/b/reports',     icon: '📑', title: 'Reports',          sub: 'GSTR-3B, ledger, payroll, outstanding' },
+        { href: '/b/scan',        icon: '📷', title: t('scanTitle'), sub: t('scanSub') },
+        { href: '/b/collections', icon: '💸', title: t('collectionsTitle'), sub: t('collectionsSub') },
+        { href: '/b/reports',     icon: '📑', title: t('reportsTitle'), sub: t('reportsSub') },
       ],
     },
     {
-      title: 'Compliance',
+      title: t('complianceSec'),
       items: [
-        { href: '/b/compliance', icon: '⚖️', title: 'Compliance', sub: 'GST, IT returns, licences, renewals' },
+        { href: '/b/compliance', icon: '⚖️', title: t('complianceTitle'), sub: t('complianceSub') },
       ],
     },
     {
-      title: 'Account',
+      title: t('account'),
       items: [
-        { href: '/b/onboarding', icon: '⚙️', title: 'Workspace Settings', sub: 'Edit business name, GSTIN, type' },
+        { href: '/b/onboarding', icon: '⚙️', title: t('settingsTitle'), sub: t('settingsSub') },
         // NOTE: 'Switch to Personal' intentionally removed.
         // In the business APK, middleware does not run — navigating to /dashboard
         // would load the personal UI inside the business APK with no re-isolation.
         // Users who need personal QuietKeep should install the separate personal APK.
-        { href: '/pricing',      icon: '💎', title: 'Plans & Billing',     sub: 'Business · Growth · Enterprise' },
+        { href: '/pricing',      icon: '💎', title: t('plansTitle'), sub: t('plansSub') },
         // The internal admin panel (platform metrics, all users, feature flags)
         // was linked from every business owner's More menu. It is not a customer
         // feature — it is now hidden unless the account is flagged as staff.
         ...(isPlatformAdmin
-          ? [{ href: '/admin', icon: '🔐', title: 'Admin Panel', sub: 'Metrics, users, feature flags' }]
+          ? [{ href: '/admin', icon: '🔐', title: t('adminTitle'), sub: t('adminSub') }]
           : []),
-        { href: '/privacy?app=business', icon: '🔒', title: 'Privacy Policy', sub: 'Data protection and DPDP compliance' },
-        { href: '/terms',                icon: '📄', title: 'Terms of Service', sub: 'Terms and conditions of use' },
+        { href: '/privacy?app=business', icon: '🔒', title: t('privacyTitle'), sub: t('privacySub') },
+        { href: '/terms',                icon: '📄', title: t('termsTitle'), sub: t('termsSub') },
       ],
     },
   ];
@@ -127,10 +131,10 @@ export default function BizMorePage() {
             </div>
             <div style={{ flex: 1, minWidth: 0 }}>
               <div style={{ fontSize: 15, fontWeight: 800, color: 'var(--text)' }}>
-                {workspace?.name || 'My Business'}
+                {workspace?.name || t('myBusiness')}
               </div>
               <div style={{ fontSize: 11, color: G, fontWeight: 600 }}>
-                QuietKeep Business · {workspace?.plan || 'Starter'}
+                QuietKeep Business · {workspace?.plan || t('starter')}
               </div>
               {workspace?.gstin && (
                 <div style={{ fontSize: 10, color: 'var(--text-subtle)', marginTop: 2 }}>
@@ -139,6 +143,19 @@ export default function BizMorePage() {
               )}
             </div>
           </div>
+        </div>
+
+        {/* Language: the app language for this person, and (owner only) the
+            languages the shop's customers see. This is the Settings screen
+            for language. */}
+        <div style={{ marginBottom: 16 }}>
+          <BizLanguageSettings
+            workspaceId={workspace?.id || null}
+            customerLangs={normalizeCustomerLangs(workspace?.customer_languages)}
+            customerLangsAvailable={!!workspace && 'customer_languages' in workspace}
+            canEditCustomer={!!workspace && workspace.owner_user_id === user?.id}
+            onCustomerLangs={(list) => setWorkspace((w) => (w ? { ...w, customer_languages: list } : w))}
+          />
         </div>
 
         {/* Menu sections — grouped already, but they stacked in one column at
@@ -183,7 +200,7 @@ export default function BizMorePage() {
             background: 'rgba(239,68,68,0.04)', color: '#ef4444',
             fontSize: 14, fontWeight: 600, cursor: 'pointer',
             fontFamily: 'inherit', marginTop: 8 }}>
-          Sign Out
+          {t('signOut')}
         </button>
 
         <div style={{ textAlign: 'center', marginTop: 20, fontSize: 11,

@@ -3,16 +3,20 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { supabase } from '@/lib/supabase';
+import { useBizLang } from '@/lib/hooks/useBizLang';
 
 export default function JoinPage() {
   const [status, setStatus] = useState('working'); // working | login | done | error
-  const [msg, setMsg] = useState('Joining your workspace…');
+  const { t } = useBizLang('join');
+  // msg holds a word key (shown in the chosen language) or, for a server
+  // refusal, the server's own sentence.
+  const [msg, setMsg] = useState({ k: 'joining' });
   const [signInHref, setSignInHref] = useState('/biz-login');
 
   useEffect(() => {
     (async () => {
       const token = new URLSearchParams(window.location.search).get('token');
-      if (!token) { setStatus('error'); setMsg('This invite link is missing its token.'); return; }
+      if (!token) { setStatus('error'); setMsg({ k: 'missingToken' }); return; }
 
       const { data: { session } } = await supabase.auth.getSession();
       if (!session) {
@@ -22,7 +26,7 @@ export default function JoinPage() {
         // original WhatsApp message. Carry it through the detour instead.
         setSignInHref('/biz-login?next=' + encodeURIComponent(`/b/join?token=${token}`));
         setStatus('login');
-        setMsg('Sign in to accept this invite — we’ll bring you straight back.');
+        setMsg({ k: 'signInFirst' });
         return;
       }
 
@@ -33,14 +37,14 @@ export default function JoinPage() {
           body: JSON.stringify({ token }),
         });
         const data = await res.json();
-        if (!res.ok) throw new Error(data.error || 'Could not join the workspace.');
+        if (!res.ok) { setStatus('error'); setMsg(data.error ? { text: data.error } : { k: 'joinFailed' }); return; }
         document.cookie = 'qk_app_mode=business; path=/; max-age=2592000; SameSite=Lax';
         setStatus('done');
-        setMsg('You’ve joined the workspace! Taking you in…');
+        setMsg({ k: 'joined' });
         setTimeout(() => { window.location.href = '/b/dashboard'; }, 1200);
       } catch (e) {
         setStatus('error');
-        setMsg(e.message);
+        setMsg({ k: 'joinFailed' });
       }
     })();
   }, []);
@@ -52,18 +56,18 @@ export default function JoinPage() {
           {status === 'done' ? '✅' : status === 'error' ? '⚠️' : status === 'login' ? '🔐' : '⏳'}
         </div>
         <h1 style={{ fontSize: 20, fontWeight: 800, margin: '0 0 8px' }}>QuietKeep Business</h1>
-        <p style={{ color: '#475569', fontSize: 15, lineHeight: 1.6, margin: 0 }}>{msg}</p>
+        <p style={{ color: '#475569', fontSize: 15, lineHeight: 1.6, margin: 0 }}>{msg.k ? t(msg.k) : msg.text}</p>
         {status === 'login' && (
-          <Link href={signInHref} style={btn}>Sign in</Link>
+          <Link href={signInHref} style={btn}>{t('signIn')}</Link>
         )}
         {status === 'error' && (
-          <Link href="/b/dashboard" style={btn}>Go to dashboard</Link>
+          <Link href="/b/dashboard" style={btn}>{t('goDashboard')}</Link>
         )}
       </div>
     </div>
   );
 }
 
-const wrap = { minHeight: '100dvh', display: 'grid', placeItems: 'center', padding: 16, background: 'linear-gradient(135deg,#f7f8ff,#ecfdf5)', fontFamily: "'Inter',-apple-system,sans-serif" };
+const wrap = { minHeight: '100dvh', display: 'grid', placeItems: 'center', padding: 16, background: 'linear-gradient(135deg,#f7f8ff,#ecfdf5)', fontFamily: 'inherit' };
 const card = { width: '100%', maxWidth: 400, background: '#fff', border: '1px solid rgba(0,0,0,.08)', borderRadius: 20, padding: '36px 28px', textAlign: 'center', boxShadow: '0 20px 50px rgba(80,90,160,.14)' };
 const btn = { display: 'inline-block', marginTop: 18, padding: '11px 22px', borderRadius: 12, background: '#0e9f6e', color: '#fff', fontWeight: 700, textDecoration: 'none' };

@@ -14,6 +14,8 @@ import { useAuth } from '@/lib/context/auth';
 import { resolveWorkspace } from '@/lib/resolve-workspace';
 import { supabase } from '@/lib/supabase';
 import BizNavbar from '@/components/biz/BizNavbar';
+import { useBizLang } from '@/lib/hooks/useBizLang';
+import { inr } from '@/lib/biz-lang';
 
 const G = '#10b981';
 const G_DIM = 'rgba(16, 185, 129, 0.12)';
@@ -21,6 +23,8 @@ const G_DIM = 'rgba(16, 185, 129, 0.12)';
 export default function ClosingPage() {
   const router = useRouter();
   const { user, accessToken, loading: authLoading } = useAuth();
+  const { t } = useBizLang('closing');
+  const unitName = (u) => { const k = `unit_${u}`; const v = t(k); return v === k ? (u || '') : v; };
   const [workspace, setWorkspace] = useState(null);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
@@ -48,6 +52,10 @@ export default function ClosingPage() {
       if (ws) {
         setWorkspace(ws);
         await loadClosingData(accessToken);
+      } else {
+        // No shop yet: set one up (this screen used to show its loading circle forever).
+        setLoading(false);
+        router.replace('/b/onboarding');
       }
     })();
   }, [user, authLoading, accessToken]);
@@ -138,10 +146,10 @@ export default function ClosingPage() {
         setSubmissionResult(data);
         setCurrentAccuracyScore(data.accuracy_score);
       } else {
-        alert('Closing submission error: ' + (data.error || 'Unknown error'));
+        alert(t('submitError'));
       }
     } catch (err) {
-      alert('Error submitting closing check: ' + err.message);
+      alert(t('submitError'));
     } finally {
       setSubmitting(false);
     }
@@ -165,17 +173,17 @@ export default function ClosingPage() {
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
             <div>
               <h1 style={{ fontSize: 20, fontWeight: 800, margin: 0, letterSpacing: '-0.5px' }}>
-                🏁 Daily Closing Check
+                {t('title')}
               </h1>
               <p style={{ fontSize: 12, color: 'var(--text-subtle)', marginTop: 2 }}>
-                Count drawer cash & top 10 items • Correct stock • Update accuracy score
+                {t('subtitle')}
               </p>
             </div>
 
             {/* Shop Accuracy Score Badge */}
             <div style={{ textAlign: 'right' }}>
               <div style={{ fontSize: 10, textTransform: 'uppercase', color: 'var(--text-subtle)', fontWeight: 700 }}>
-                Shop Accuracy
+                {t('accuracy')}
               </div>
               <div
                 style={{
@@ -193,25 +201,27 @@ export default function ClosingPage() {
         {submissionResult && (
           <div className="qk-card" style={{ marginBottom: 16, border: `1.5px solid ${G}`, background: G_DIM, padding: 14 }}>
             <div style={{ fontSize: 14, fontWeight: 800, color: G, marginBottom: 4 }}>
-              ✓ Closing Check Completed & Stock Adjusted
+              {t('doneTitle')}
             </div>
             <div style={{ fontSize: 12, color: 'var(--text)', marginBottom: 10 }}>
-              Updated shop accuracy score: <strong>{submissionResult.accuracy_score}%</strong>.
-              Recorded {submissionResult.adjustments_count} stock adjustment movements.
-              Cash gap: {submissionResult.cash_gap >= 0 ? `+₹${submissionResult.cash_gap}` : `-₹${Math.abs(submissionResult.cash_gap)}`}.
+              {t('doneBody', {
+                score: submissionResult.accuracy_score,
+                n: submissionResult.adjustments_count,
+                gap: (submissionResult.cash_gap >= 0 ? '+' : '-') + inr(Math.abs(submissionResult.cash_gap)),
+              })}
             </div>
             <div style={{ display: 'flex', gap: 8 }}>
               <button
                 onClick={() => router.push('/b/dashboard')}
                 className="qk-btn qk-btn-sm"
                 style={{ background: G, color: '#fff', border: 'none', fontWeight: 700 }}>
-                Go to Dashboard
+                {t('goDashboard')}
               </button>
               <button
                 onClick={() => setSubmissionResult(null)}
                 className="qk-btn qk-btn-sm"
                 style={{ background: 'transparent', border: '1px solid var(--border)' }}>
-                Dismiss
+                {t('dismiss')}
               </button>
             </div>
           </div>
@@ -221,15 +231,15 @@ export default function ClosingPage() {
           {/* Section 1: Cash in Drawer */}
           <div className="qk-card" style={{ marginBottom: 16, padding: 14 }}>
             <div style={{ fontSize: 14, fontWeight: 800, marginBottom: 10, display: 'flex', justifyContent: 'space-between' }}>
-              <span>💵 Cash in Drawer</span>
+              <span>{t('cashTitle')}</span>
               <span style={{ fontSize: 12, color: 'var(--text-subtle)', fontWeight: 500 }}>
-                Expected: ₹{expectedCash}
+                {t('expected', { amount: inr(expectedCash) })}
               </span>
             </div>
 
             <div style={{ marginBottom: 8 }}>
               <label style={{ fontSize: 11, color: 'var(--text-subtle)', display: 'block', marginBottom: 4 }}>
-                Enter physical cash counted in drawer (₹):
+                {t('cashLabel')}
               </label>
               <input
                 type="number"
@@ -237,7 +247,7 @@ export default function ClosingPage() {
                 min="0"
                 value={cashInDrawer}
                 onChange={(e) => setCashInDrawer(e.target.value)}
-                placeholder={`e.g. ${expectedCash}`}
+                placeholder={t('cashPh', { amount: expectedCash })}
                 className="qk-input"
                 style={{ fontSize: 16, fontWeight: 700 }}
               />
@@ -256,9 +266,9 @@ export default function ClosingPage() {
                   background: cashGap === 0 ? G_DIM : (cashGap > 0 ? 'rgba(59, 130, 246, 0.1)' : 'rgba(239, 68, 68, 0.1)'),
                   color: cashGap === 0 ? G : (cashGap > 0 ? '#3b82f6' : '#ef4444'),
                 }}>
-                <span>Cash Variance (Gap):</span>
+                <span>{t('cashGap')}</span>
                 <span>
-                  {cashGap === 0 ? '✓ Exact Match' : cashGap > 0 ? `+₹${cashGap} (Surplus)` : `-₹${Math.abs(cashGap)} (Shortage)`}
+                  {cashGap === 0 ? t('exact') : cashGap > 0 ? t('surplus', { amount: inr(cashGap) }) : t('shortage', { amount: inr(Math.abs(cashGap)) })}
                 </span>
               </div>
             )}
@@ -267,15 +277,15 @@ export default function ClosingPage() {
           {/* Section 2: Top 10 Packaged Items Check */}
           <div className="qk-card" style={{ marginBottom: 16, padding: 14 }}>
             <div style={{ fontSize: 14, fontWeight: 800, marginBottom: 4 }}>
-              📦 Top 10 Packaged Items Count
+              {t('itemsTitle')}
             </div>
             <div style={{ fontSize: 11, color: 'var(--text-subtle)', marginBottom: 12 }}>
-              Physical counts correct stock with an 'adjustment' movement.
+              {t('itemsHint')}
             </div>
 
             {topItems.length === 0 ? (
               <div style={{ fontSize: 12, color: 'var(--text-subtle)', textAlign: 'center', padding: '16px 0' }}>
-                No packaged items found. Add items in Inventory.
+                {t('noItems')}
               </div>
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -301,7 +311,7 @@ export default function ClosingPage() {
                           {item.name}
                         </div>
                         <div style={{ fontSize: 11, color: 'var(--text-subtle)' }}>
-                          Book Stock: <strong>{sys}</strong> {item.unit || 'pcs'}
+                          {t('bookStock', { n: sys, unit: unitName(item.unit || 'pcs') })}
                         </div>
                       </div>
 
@@ -344,7 +354,7 @@ export default function ClosingPage() {
           {/* Section 3: Notes & Live Preview Score */}
           <div className="qk-card" style={{ marginBottom: 16, padding: 14 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-              <span style={{ fontSize: 12, fontWeight: 700 }}>Projected Shop Accuracy Score:</span>
+              <span style={{ fontSize: 12, fontWeight: 700 }}>{t('projected')}</span>
               <span style={{ fontSize: 16, fontWeight: 900, color: liveAccuracyScore >= 70 ? G : '#ef4444' }}>
                 {liveAccuracyScore}%
               </span>
@@ -353,7 +363,7 @@ export default function ClosingPage() {
             <textarea
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
-              placeholder="Optional notes for today's closing (e.g. supplier delayed, spoiled goods)..."
+              placeholder={t('notesPh')}
               className="qk-input"
               rows={2}
               style={{ fontSize: 12, width: '100%', resize: 'none' }}
@@ -376,7 +386,7 @@ export default function ClosingPage() {
               borderRadius: 10,
               cursor: 'pointer',
             }}>
-            {submitting ? 'Applying Adjustments...' : '✓ Submit Closing Check & Correct Stock'}
+            {submitting ? t('applying') : t('submit')}
           </button>
         </form>
       </div>

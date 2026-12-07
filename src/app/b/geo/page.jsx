@@ -7,11 +7,14 @@ import { useAuth } from '@/lib/context/auth';
 import { useState, useEffect, useCallback } from 'react';
 import { supabase } from '@/lib/supabase';
 import BizNavbar from '@/components/biz/BizNavbar';
+import { useBizLang } from '@/lib/hooks/useBizLang';
+import { bizDate, bizTime } from '@/lib/biz-lang';
 const G = '#10b981';
 
 export default function GeoPage() {
   const router = useRouter();
   const { user, accessToken, loading: authLoading } = useAuth();
+  const { t, lang } = useBizLang('geo');
   const [workspace, setWorkspace] = useState(null);
   const [members, setMembers] = useState([]);
   const [checkins, setCheckins] = useState([]);
@@ -27,6 +30,11 @@ export default function GeoPage() {
     (async () => {
             const ws = await resolveWorkspace(supabase, user?.id, 'id');
             if (ws) { setWorkspace(ws); loadData(ws.id); }
+            else {
+              // No shop yet: set one up (this screen used to show its loading circle forever).
+              setLoading(false);
+              router.replace('/b/onboarding');
+            }
     })();
   }, [user, authLoading]);
 
@@ -73,11 +81,11 @@ export default function GeoPage() {
       loadData(workspace.id);
     }, () => {
       setGeoLoading(false);
-      alert('Could not get location. Please enable location access.');
+      alert(t('noLocation'));
     }, { enableHighAccuracy: true, timeout: 10000 });
   }
 
-  const TYPES = { field_visit: '🗺️ Field Visit', client_visit: '🤝 Client Visit', delivery: '📦 Delivery', site_visit: '🏗️ Site Visit' };
+  const TYPES = { field_visit: t('ty_field_visit'), client_visit: t('ty_client_visit'), delivery: t('ty_delivery'), site_visit: t('ty_site_visit') };
   const today = new Date().toLocaleDateString('en-IN');
   const todayCheckins = checkins.filter(c => new Date(c.checkin_at).toLocaleDateString('en-IN') === today);
 
@@ -86,34 +94,34 @@ export default function GeoPage() {
       <BizNavbar />
       <div style={{ maxWidth: 480, margin: '0 auto', padding: '20px 16px' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 14 }}>
-          <div><h1 className="qk-h1">🗺️ Field Tracking</h1><p className="qk-desc">Geo check-ins for field team visits</p></div>
-          <button onClick={() => setShowForm(!showForm)} className="qk-btn qk-btn-primary qk-btn-sm">+ Check In</button>
+          <div style={{ minWidth: 0 }}><h1 className="qk-h1">{t('title')}</h1><p className="qk-desc">{t('subtitle')}</p></div>
+          <button onClick={() => setShowForm(!showForm)} className="qk-btn qk-btn-primary qk-btn-sm">{t('checkInBtn')}</button>
         </div>
 
         <div className="qk-card" style={{ padding: 14, marginBottom: 14, background: `${G}10`, border: `1px solid ${G}30` }}>
           <div style={{ fontSize: 18, fontWeight: 800, color: G }}>{todayCheckins.length}</div>
-          <div style={{ fontSize: 11, color: 'var(--text-subtle)' }}>Check-ins today</div>
+          <div style={{ fontSize: 11, color: 'var(--text-subtle)' }}>{t('today')}</div>
         </div>
 
         {showForm && (
           <div className="qk-card" style={{ padding: 16, marginBottom: 14, borderColor: G }}>
             <div style={{ marginBottom: 10 }}>
-              <label className="qk-lbl">Staff member *</label>
+              <label className="qk-lbl">{t('staff')}</label>
               <select value={form.member_id} onChange={e => setForm(p => ({...p, member_id: e.target.value}))} className="qk-input" style={{ marginTop: 4 }}>
-                <option value="">Select...</option>
+                <option value="">{t('select')}</option>
                 {members.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}
               </select>
             </div>
             <div style={{ marginBottom: 10 }}>
-              <label className="qk-lbl">Visit type</label>
+              <label className="qk-lbl">{t('visitType')}</label>
               <select value={form.checkin_type} onChange={e => setForm(p => ({...p, checkin_type: e.target.value}))} className="qk-input" style={{ marginTop: 4 }}>
                 {Object.entries(TYPES).map(([k,v]) => <option key={k} value={k}>{v}</option>)}
               </select>
             </div>
             {[
-              { label: 'Client name', key: 'client_name', ph: 'Who are they visiting?' },
-              { label: 'Purpose', key: 'purpose', ph: 'Purpose of visit' },
-              { label: 'Notes', key: 'notes', ph: 'Any additional notes' },
+              { label: t('clientName'), key: 'client_name', ph: t('clientNamePh') },
+              { label: t('purpose'), key: 'purpose', ph: t('purposePh') },
+              { label: t('notes'), key: 'notes', ph: t('notesPh') },
             ].map(f => (
               <div key={f.key} style={{ marginBottom: 8 }}>
                 <label className="qk-lbl">{f.label}</label>
@@ -122,14 +130,14 @@ export default function GeoPage() {
             ))}
             <button onClick={checkIn} disabled={geoLoading || saving || !form.member_id}
               className="qk-btn qk-btn-primary" style={{ width: '100%', justifyContent: 'center', marginTop: 4 }}>
-              {geoLoading ? '📍 Getting location...' : saving ? 'Saving...' : '📍 Check In with Location'}
+              {geoLoading ? t('gettingLocation') : saving ? t('saving') : t('checkInWithLocation')}
             </button>
           </div>
         )}
 
         {loading ? <div style={{ display: 'flex', justifyContent: 'center', padding: 40 }}><div className="qk-spinner" /></div>
         : checkins.length === 0 ? (
-          <div className="qk-empty"><div className="qk-empty-icon">🗺️</div><div className="qk-empty-title">No check-ins yet</div><div className="qk-empty-sub">Record field team visits with GPS location</div></div>
+          <div className="qk-empty"><div className="qk-empty-icon">🗺️</div><div className="qk-empty-title">{t('noneTitle')}</div><div className="qk-empty-sub">{t('noneBody')}</div></div>
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
             {checkins.map(c => (
@@ -138,20 +146,20 @@ export default function GeoPage() {
                   <span style={{ fontSize: 20, flexShrink: 0 }}>📍</span>
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text)', marginBottom: 3 }}>
-                      {c.business_members?.name || 'Staff'} · {TYPES[c.checkin_type] || c.checkin_type}
+                      {c.business_members?.name || t('staffFallback')} · {TYPES[c.checkin_type] || c.checkin_type}
                     </div>
                     {c.client_name && <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>👤 {c.client_name}{c.purpose ? ` — ${c.purpose}` : ''}</div>}
                     <div style={{ fontSize: 11, color: 'var(--text-subtle)', marginTop: 2 }}>
-                      📍 {c.location_name?.slice(0, 60) || 'Location recorded'}
+                      📍 {c.location_name?.slice(0, 60) || t('locationRecorded')}
                     </div>
                     <div style={{ fontSize: 10, color: 'var(--text-subtle)', marginTop: 2 }}>
-                      {new Date(c.checkin_at).toLocaleString('en-IN', { day:'numeric', month:'short', hour:'2-digit', minute:'2-digit' })}
+                      {bizDate(c.checkin_at, lang, { day: 'numeric', month: 'short' })}, {bizTime(c.checkin_at, lang)}
                       {c.accuracy_meters && ` · ±${Math.round(c.accuracy_meters)}m`}
                     </div>
                   </div>
                   <a href={`https://maps.google.com?q=${c.lat},${c.lng}`} target="_blank" rel="noopener noreferrer"
                     className="qk-btn qk-btn-ghost qk-btn-sm" style={{ flexShrink: 0, fontSize: 11 }}>
-                    🗺️ Map
+                    {t('map')}
                   </a>
                 </div>
               </div>

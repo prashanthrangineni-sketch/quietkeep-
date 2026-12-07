@@ -34,6 +34,7 @@ import {
   minutesSince,
 } from '../src/lib/shop-orders.js';
 import { decrementStockForSale } from '../src/lib/inventory-stock.js';
+import { BIZ_WORDS } from '../src/lib/biz-lang.js';
 import { mockDb, createClient } from './mock-supabase.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -394,7 +395,10 @@ describe('D10-A: shop payments, the owner taps Received', () => {
       assert.match(panel, /settle\(card, 'received'\)/);
       assert.match(panel, /settle\(card, 'not_received'\)/);
       assert.match(panel, /if \(orders\.length === 0 && !note\) return null/, 'draws nothing when no order waits');
-      assert.match(panel, /shopOrderWords\(displayLocale\)/);
+      // 7 Dec 2026: the panel follows the Business app language (useBizLang),
+      // not the Aaria voice language it followed when it first shipped.
+      assert.match(panel, /useBizLang\(/);
+      assert.match(panel, /shopOrderWords\(lang\)/);
     });
 
     test('6.5 the panel is on the Counter and the Dashboard', () => {
@@ -414,8 +418,15 @@ describe('D10-A: shop payments, the owner taps Received', () => {
     test('6.7 the customer page asks for the shop answer and shows it', () => {
       const page = src('src/app/s/[shop]/page.jsx');
       assert.match(page, /\/api\/shop\/order\?workspace_id=/);
-      assert.match(page, /Payment Confirmed by the Shop/);
-      assert.match(page, /Payment Not Found by the Shop/);
+      // 7 Dec 2026: the customer page is in English, Telugu and Hindi, so the
+      // two answers are looked up in src/lib/biz-words instead of typed here.
+      assert.match(page, /t\('receivedBadge'\)/);
+      assert.match(page, /t\('notReceivedBadge'\)/);
+      for (const lang of ['en', 'te', 'hi']) {
+        assert.ok(BIZ_WORDS[lang].shop.receivedBadge, `${lang}: the "payment confirmed" answer has words`);
+        assert.ok(BIZ_WORDS[lang].shop.notReceivedBadge, `${lang}: the "payment not found" answer has words`);
+      }
+      assert.equal(BIZ_WORDS.en.shop.receivedBadge, 'The shop has confirmed your payment');
       assert.match(page, /clearInterval\(timer\)/, 'the checking stops');
     });
 

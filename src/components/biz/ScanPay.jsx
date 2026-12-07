@@ -13,6 +13,8 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { parseUpiUri, buildUpiPayUri } from '@/lib/upi';
+import { useBizLang } from '@/lib/hooks/useBizLang';
+import { inr } from '@/lib/biz-lang';
 
 function parseScan(raw) {
   const text = (raw || '').trim();
@@ -31,6 +33,7 @@ function parseScan(raw) {
 }
 
 export default function ScanPay({ token, onProduct, onText, onUpi }) {
+  const { t } = useBizLang('scanpay');
   const videoRef = useRef(null);
   const rafRef = useRef(null);
   const streamRef = useRef(null);
@@ -95,14 +98,14 @@ export default function ScanPay({ token, onProduct, onText, onUpi }) {
       };
       rafRef.current = requestAnimationFrame(tick);
     } catch (e) {
-      setError(e?.message || 'Camera unavailable');
+      setError(t('cameraUnavailable'));
       setScanning(false);
     }
   }
 
   function stop() {
     if (rafRef.current) cancelAnimationFrame(rafRef.current);
-    if (streamRef.current) streamRef.current.getTracks().forEach(t => t.stop());
+    if (streamRef.current) streamRef.current.getTracks().forEach(track => track.stop());
     streamRef.current = null;
     setScanning(false);
   }
@@ -119,10 +122,10 @@ export default function ScanPay({ token, onProduct, onText, onUpi }) {
   async function createCollectQr() {
     setError(''); setCollectQr(null);
     const amount = Number(collectAmount);
-    if (!amount || amount <= 0) { setError('Enter a valid amount'); return; }
+    if (!amount || amount <= 0) { setError(t('validAmount')); return; }
 
     if (!workspace?.upi_id) {
-      setError('Please add your shop UPI ID in Workspace Settings before collecting UPI payments.');
+      setError(t('needUpi'));
       return;
     }
 
@@ -131,7 +134,7 @@ export default function ScanPay({ token, onProduct, onText, onUpi }) {
       const orderRef = `Bill-${Date.now().toString(36).toUpperCase()}`;
       const uri = buildUpiPayUri({
         pa: workspace.upi_id,
-        pn: workspace.name || 'Shop',
+        pn: workspace.name || t('shop'),
         am: amount,
         tn: collectName ? `${collectName}-${orderRef}` : orderRef,
         cu: 'INR',
@@ -148,7 +151,7 @@ export default function ScanPay({ token, onProduct, onText, onUpi }) {
         shop_name: workspace.name,
       });
     } catch (e) {
-      setError(e.message);
+      setError(t('qrFailed'));
     } finally {
       setCollecting(false);
     }
@@ -162,52 +165,52 @@ export default function ScanPay({ token, onProduct, onText, onUpi }) {
         {!scanning && (
           <div style={{ position: 'absolute', inset: 0, display: 'grid', placeItems: 'center', color: '#fff' }}>
             {supported
-              ? <button onClick={start} style={btn}>📷 Scan barcode / UPI QR</button>
-              : <p style={{ padding: 20, textAlign: 'center', opacity: 0.85 }}>Scanning needs the app or a Chromium browser. Use "Collect" below to receive a payment.</p>}
+              ? <button onClick={start} style={btn}>{t('scanBtn')}</button>
+              : <p style={{ padding: 20, textAlign: 'center', opacity: 0.85 }}>{t('notSupported')}</p>}
           </div>
         )}
       </div>
-      {scanning && <button onClick={stop} style={{ ...btn, background: '#ef4444' }}>Stop</button>}
+      {scanning && <button onClick={stop} style={{ ...btn, background: '#ef4444' }}>{t('stop')}</button>}
       {error && <p style={{ color: '#dc2626', fontSize: 14 }}>{error}</p>}
       {result && (
         <div style={card}>
-          {result.kind === 'upi' && <>Pay <b>₹{result.amount || '?'}</b> to <b>{result.name || result.vpa}</b></>}
-          {result.kind === 'barcode' && <>Product barcode: <b>{result.code}</b></>}
-          {result.kind === 'text' && <>Scanned: <span>{result.raw}</span></>}
+          {result.kind === 'upi' && <b>{t('payTo', { amount: result.amount ? inr(result.amount) : '₹?', name: result.name || result.vpa })}</b>}
+          {result.kind === 'barcode' && <b>{t('productBarcode', { code: result.code })}</b>}
+          {result.kind === 'text' && <span style={{ wordBreak: 'break-all' }}>{t('scanned', { text: result.raw })}</span>}
         </div>
       )}
 
       {/* Collect (Shop's Own Direct UPI) */}
       <div style={{ ...card, display: 'grid', gap: 10 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <strong>Collect Direct to Shop UPI</strong>
+          <strong>{t('collectTitle')}</strong>
           {workspace?.upi_id ? (
             <span style={{ fontSize: 11, color: '#0e9f6e', fontWeight: 600 }}>
               ✓ {workspace.upi_id}
             </span>
           ) : (
             <a href="/b/onboarding" style={{ fontSize: 11, color: '#ef4444', textDecoration: 'none', fontWeight: 600 }}>
-              ⚠️ Set UPI ID
+              {t('setUpi')}
             </a>
           )}
         </div>
         <input value={collectAmount} onChange={e => setCollectAmount(e.target.value)}
-          inputMode="decimal" placeholder="Amount (₹)" style={input} />
+          inputMode="decimal" placeholder={t('amountPh')} style={input} />
         <input value={collectName} onChange={e => setCollectName(e.target.value)}
-          placeholder="Customer name (optional)" style={input} />
+          placeholder={t('namePh')} style={input} />
         <button onClick={createCollectQr} disabled={collecting} style={btn}>
-          {collecting ? 'Generating…' : 'Show Shop UPI QR'}
+          {collecting ? t('generating') : t('showQr')}
         </button>
 
         {collectQr && (
           <div style={{ textAlign: 'center', marginTop: 8 }}>
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={collectQr.qr_image_url} alt="Shop UPI QR" style={{ width: 220, height: 220, borderRadius: 12 }} />
+            <img src={collectQr.qr_image_url} alt={t('qrAlt')} style={{ width: 220, height: 220, borderRadius: 12 }} />
             <p style={{ fontSize: 13, color: '#0e9f6e', fontWeight: 700, margin: '8px 0 2px' }}>
-              Direct UPI Payment: ₹{collectQr.amount.toFixed(2)}
+              {t('directPayment', { amount: inr(collectQr.amount, { decimals: 2 }) })}
             </p>
             <p style={{ fontSize: 12, color: '#64748b', margin: 0 }}>
-              Money goes straight to {collectQr.upi_id}. Pranix holds no customer money.
+              {t('moneyGoes', { upi: collectQr.upi_id })}
             </p>
           </div>
         )}
@@ -216,6 +219,6 @@ export default function ScanPay({ token, onProduct, onText, onUpi }) {
   );
 }
 
-const btn = { padding: '12px 18px', border: 0, borderRadius: 12, background: '#0e9f6e', color: '#fff', fontWeight: 700, cursor: 'pointer' };
+const btn = { padding: '12px 18px', border: 0, borderRadius: 12, background: '#0e9f6e', color: '#fff', fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit' };
 const card = { background: '#fff', border: '1px solid rgba(0,0,0,.08)', borderRadius: 14, padding: 16, fontSize: 15 };
-const input = { padding: '11px 14px', border: '1.5px solid rgba(0,0,0,.12)', borderRadius: 10, fontSize: 15, outline: 'none' };
+const input = { padding: '11px 14px', border: '1.5px solid rgba(0,0,0,.12)', borderRadius: 10, fontSize: 15, outline: 'none', fontFamily: 'inherit' };

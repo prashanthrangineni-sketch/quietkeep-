@@ -6,12 +6,17 @@ import { useState, useEffect, useCallback } from 'react';
 import { supabase } from '@/lib/supabase';
 import BizNavbar from '@/components/biz/BizNavbar';
 import { calculateAvailabilityLabel } from '@/lib/cart2save/availability';
+import { useBizLang } from '@/lib/hooks/useBizLang';
+import { inr, bizDate } from '@/lib/biz-lang';
 const G = '#10b981';
 const UNITS = ['pcs','kg','litre','box','metre','dozen','bag','bottle','sheet','roll'];
 
 export default function InventoryPage() {
   const router = useRouter();
   const { user, accessToken, loading: authLoading } = useAuth();
+  const { t, lang } = useBizLang('inventory');
+  // Units are stored in English; this is only how they are shown.
+  const unitName = (u) => { const k = `unit_${u}`; const v = t(k); return v === k ? (u || '') : v; };
   const [workspace, setWorkspace] = useState(null);
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -38,6 +43,10 @@ export default function InventoryPage() {
         const { data: fullWs } = await supabase.from('business_workspaces').select('*').eq('id', ws.id).maybeSingle();
         setWorkspace(fullWs || ws);
         loadItems(ws.id);
+      } else {
+        // No shop yet: set one up (this screen used to show its loading circle forever).
+        setLoading(false);
+        router.replace('/b/onboarding');
       }
     })();
   }, [user, authLoading]);
@@ -148,7 +157,7 @@ export default function InventoryPage() {
 
 
   async function deleteItem(id, name) {
-    if (!window.confirm(`Delete "${name}" from inventory?`)) return;
+    if (!window.confirm(t('confirmDelete', { name }))) return;
     await fetch(`/api/business/inventory?id=${id}`, {
       method: 'DELETE',
       headers: { Authorization: `Bearer ${accessToken}` },
@@ -163,38 +172,38 @@ export default function InventoryPage() {
     <div style={{ minHeight: '100dvh', background: 'var(--bg)', paddingTop: 56, paddingBottom: 'calc(52px + env(safe-area-inset-bottom,0px) + 16px)' }}>
       <BizNavbar />
       <div style={{ maxWidth: 480, margin: '0 auto', padding: '20px 16px' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 16 }}>
-          <div><h1 className="qk-h1">📦 Inventory</h1><p className="qk-desc">Stock tracking & Cart2Save discovery</p></div>
-          <div style={{ display: 'flex', gap: 6 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 10, marginBottom: 16 }}>
+          <div style={{ minWidth: 0 }}><h1 className="qk-h1">{t('title')}</h1><p className="qk-desc">{t('subtitle')}</p></div>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
             <button
               onClick={() => bulkSetPublic(true)}
               disabled={bulkUpdating}
               className="qk-btn qk-btn-ghost qk-btn-sm"
-              title="Publish all inventory items to Cart2Save"
+              title={t('makeAllPublicTitle')}
             >
-              {bulkUpdating ? '...' : '🌐 Make All Public'}
+              {bulkUpdating ? '…' : t('makeAllPublic')}
             </button>
             <button
               onClick={() => bulkSetPublic(false)}
               disabled={bulkUpdating}
               className="qk-btn qk-btn-ghost qk-btn-sm"
-              title="Set all inventory items to private"
+              title={t('privateAllTitle')}
             >
-              🔒 Private All
+              {t('privateAll')}
             </button>
-            <button onClick={() => { setShowForm(!showForm); setEditId(null); }} className="qk-btn qk-btn-primary qk-btn-sm">+ Add</button>
+            <button onClick={() => { setShowForm(!showForm); setEditId(null); }} className="qk-btn qk-btn-primary qk-btn-sm">{t('addBtn')}</button>
           </div>
         </div>
 
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3,1fr)', gap: 8, marginBottom: 14 }}>
           {[
-            { label: 'Total items', value: items.length, color: 'var(--primary)', f: 'all' },
-            { label: 'Low stock', value: lowStock.length, color: '#f59e0b', f: 'low' },
-            { label: 'Out of stock', value: items.filter(i => parseFloat(i.current_stock)===0).length, color: '#ef4444', f: 'out' },
+            { label: t('totalItems'), value: items.length, color: 'var(--primary)', f: 'all' },
+            { label: t('lowStock'), value: lowStock.length, color: '#f59e0b', f: 'low' },
+            { label: t('outOfStock'), value: items.filter(i => parseFloat(i.current_stock)===0).length, color: '#ef4444', f: 'out' },
           ].map(s => (
             <div key={s.f} className="qk-card" style={{ padding: '12px', textAlign: 'center', cursor: 'pointer', borderColor: filter === s.f ? s.color : 'var(--border)' }} onClick={() => setFilter(s.f)}>
               <div style={{ fontSize: 20, fontWeight: 800, color: s.color }}>{s.value}</div>
-              <div style={{ fontSize: 9, color: 'var(--text-subtle)', textTransform: 'uppercase' }}>{s.label}</div>
+              <div style={{ fontSize: 10, color: 'var(--text-subtle)', textTransform: 'uppercase', lineHeight: 1.35 }}>{s.label}</div>
             </div>
           ))}
         </div>
@@ -203,18 +212,18 @@ export default function InventoryPage() {
           <div className="qk-card" style={{ padding: 16, marginBottom: 14 }}>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
               {[
-                { label: 'Item name *', key: 'name', type: 'text', ph: 'e.g. Parle-G', full: true },
-                { label: 'Category', key: 'category', type: 'text', ph: 'Biscuits' },
-                { label: 'Current stock', key: 'current_stock', type: 'number', ph: '0' },
-                { label: 'Alert below', key: 'min_stock_alert', type: 'number', ph: '5' },
-                { label: 'Buy price (₹)', key: 'purchase_price', type: 'number', ph: '0' },
-                { label: 'Sell price (₹)', key: 'selling_price', type: 'number', ph: '0' },
-                { label: 'Supplier', key: 'supplier_name', type: 'text', ph: 'Supplier name' },
-                { label: 'Supplier phone', key: 'supplier_phone', type: 'tel', ph: '98765...' },
-                { label: 'Expiry Date', key: 'expiry_date', type: 'date', ph: '' },
-                { label: 'Manufacture Date', key: 'manufacture_date', type: 'date', ph: '' },
-                { label: 'Batch / Lot Number', key: 'batch_number', type: 'text', ph: 'e.g. BTH2024A' },
-                { label: 'Barcode / EAN', key: 'barcode', type: 'text', ph: 'e.g. 8901030383344' },
+                { label: t('fName'), key: 'name', type: 'text', ph: t('fNamePh'), full: true },
+                { label: t('fCategory'), key: 'category', type: 'text', ph: t('fCategoryPh') },
+                { label: t('fStock'), key: 'current_stock', type: 'number', ph: '0' },
+                { label: t('fAlert'), key: 'min_stock_alert', type: 'number', ph: '5' },
+                { label: t('fBuy'), key: 'purchase_price', type: 'number', ph: '0' },
+                { label: t('fSell'), key: 'selling_price', type: 'number', ph: '0' },
+                { label: t('fSupplier'), key: 'supplier_name', type: 'text', ph: t('fSupplierPh') },
+                { label: t('fSupplierPhone'), key: 'supplier_phone', type: 'tel', ph: '98765...' },
+                { label: t('fExpiry'), key: 'expiry_date', type: 'date', ph: '' },
+                { label: t('fMfg'), key: 'manufacture_date', type: 'date', ph: '' },
+                { label: t('fBatch'), key: 'batch_number', type: 'text', ph: t('fBatchPh') },
+                { label: t('fBarcode'), key: 'barcode', type: 'text', ph: t('fBarcodePh') },
               ].map(f => (
                 <div key={f.key} style={{ gridColumn: f.full ? '1/-1' : undefined }}>
                   <label className="qk-lbl">{f.label}</label>
@@ -222,13 +231,13 @@ export default function InventoryPage() {
                 </div>
               ))}
               <div>
-                <label className="qk-lbl">Unit</label>
+                <label className="qk-lbl">{t('unit')}</label>
                 <select value={form.unit} onChange={e => setForm(p => ({...p, unit: e.target.value}))} className="qk-input" style={{ marginTop: 4 }}>
-                  {UNITS.map(u => <option key={u} value={u}>{u}</option>)}
+                  {UNITS.map(u => <option key={u} value={u}>{unitName(u)}</option>)}
                 </select>
               </div>
               <div>
-                <label className="qk-lbl">GST %</label>
+                <label className="qk-lbl">{t('gstPct')}</label>
                 <select value={form.gst_rate} onChange={e => setForm(p => ({...p, gst_rate: e.target.value}))} className="qk-input" style={{ marginTop: 4 }}>
                   {[0,5,12,18,28].map(r => <option key={r} value={r}>{r}%</option>)}
                 </select>
@@ -242,10 +251,10 @@ export default function InventoryPage() {
                     onChange={e => setForm(p => ({ ...p, is_public: e.target.checked }))}
                     style={{ width: 16, height: 16, accentColor: G }}
                   />
-                  <span>🛒 Public on Cart2Save (Default: OFF)</span>
+                  <span>{t('publicLabel')}</span>
                 </label>
                 <div style={{ fontSize: 11, color: 'var(--text-subtle)', marginLeft: 24 }}>
-                  Make this item discoverable to nearby buyers with price and availability on Cart2Save.
+                  {t('publicHint')}
                 </div>
 
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 16, marginTop: 4 }}>
@@ -256,7 +265,7 @@ export default function InventoryPage() {
                       onChange={e => setForm(p => ({ ...p, is_made_on_spot: e.target.checked }))}
                       style={{ width: 16, height: 16, accentColor: G }}
                     />
-                    <span>🍳 Made on the spot (Fresh/prepared food, chai, juice — uses recipe)</span>
+                    <span>{t('madeOnSpot')}</span>
                   </label>
 
                   <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontSize: 13, fontWeight: 600 }}>
@@ -265,17 +274,17 @@ export default function InventoryPage() {
                       checked={form.is_top_item}
                       onChange={e => setForm(p => ({ ...p, is_top_item: e.target.checked }))}
                     />
-                    <span>Show on Quick Counter</span>
+                    <span>{t('showOnCounter')}</span>
                   </label>
                 </div>
                 <div style={{ fontSize: 11, color: 'var(--text-subtle)', marginLeft: 24 }}>
-                  Marked as &quot;Available while open&quot; during shop hours instead of tracked packaging count.
+                  {t('madeOnSpotHint')}
                 </div>
               </div>
 
               {form.is_made_on_spot && (
                 <div style={{ gridColumn: '1/-1' }}>
-                  <label className="qk-lbl">{'Recipe Ingredients (JSON array e.g. [{"name":"milk","quantity":0.1,"unit":"L"},{"name":"tea powder","quantity":5,"unit":"g"}])'}</label>
+                  <label className="qk-lbl">{t('recipeLabel')}</label>
                   <input
                     type="text"
                     value={form.recipe_text}
@@ -288,15 +297,15 @@ export default function InventoryPage() {
               )}
             </div>
             <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
-              <button onClick={saveItem} disabled={saving} className="qk-btn qk-btn-primary" style={{ flex: 1, justifyContent: 'center' }}>{saving ? 'Saving...' : editId ? '✓ Update' : '+ Add Item'}</button>
-              <button onClick={() => setShowForm(false)} className="qk-btn qk-btn-ghost">Cancel</button>
+              <button onClick={saveItem} disabled={saving} className="qk-btn qk-btn-primary" style={{ flex: 1, justifyContent: 'center' }}>{saving ? t('saving') : editId ? t('update') : t('addItem')}</button>
+              <button onClick={() => setShowForm(false)} className="qk-btn qk-btn-ghost">{t('cancel')}</button>
             </div>
           </div>
         )}
 
         {loading ? <div style={{ display: 'flex', justifyContent: 'center', padding: 40 }}><div className="qk-spinner" /></div>
         : filtered.length === 0 ? (
-          <div className="qk-empty"><div className="qk-empty-icon">📦</div><div className="qk-empty-title">No inventory items</div><div className="qk-empty-sub">Add products to track stock levels</div></div>
+          <div className="qk-empty"><div className="qk-empty-icon">📦</div><div className="qk-empty-title">{t('noneTitle')}</div><div className="qk-empty-sub">{t('noneBody')}</div></div>
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
             {filtered.map(item => {
@@ -314,12 +323,12 @@ export default function InventoryPage() {
               const availLabel = calculateAvailabilityLabel({ item, shop: workspace || {} });
 
               const labelColors = {
-                in_stock: { bg: 'rgba(16,185,129,0.15)', text: '#10b981', label: 'In Stock' },
-                few_left: { bg: 'rgba(245,158,11,0.15)', text: '#f59e0b', label: 'Few Left' },
-                hidden: { bg: 'rgba(148,163,184,0.15)', text: '#94a3b8', label: 'Hidden (0 count)' },
-                available_while_open: { bg: 'rgba(59,130,246,0.15)', text: '#3b82f6', label: 'Available While Open' },
-                call_to_confirm: { bg: 'rgba(168,85,247,0.15)', text: '#a855f7', label: 'Call to Confirm' },
-                closed: { bg: 'rgba(100,116,139,0.15)', text: '#64748b', label: 'Shop Closed' },
+                in_stock: { bg: 'rgba(16,185,129,0.15)', text: '#10b981', label: t('av_in_stock') },
+                few_left: { bg: 'rgba(245,158,11,0.15)', text: '#f59e0b', label: t('av_few_left') },
+                hidden: { bg: 'rgba(148,163,184,0.15)', text: '#94a3b8', label: t('av_hidden') },
+                available_while_open: { bg: 'rgba(59,130,246,0.15)', text: '#3b82f6', label: t('av_available_while_open') },
+                call_to_confirm: { bg: 'rgba(168,85,247,0.15)', text: '#a855f7', label: t('av_call_to_confirm') },
+                closed: { bg: 'rgba(100,116,139,0.15)', text: '#64748b', label: t('av_closed') },
               };
               const badgeStyle = labelColors[availLabel] || labelColors.in_stock;
 
@@ -340,9 +349,9 @@ export default function InventoryPage() {
                             background: isPublic ? `${G}20` : 'var(--surface-hover)',
                             color: isPublic ? G : 'var(--text-subtle)',
                           }}
-                          title="Click to toggle Public on Cart2Save"
+                          title={t('toggleTitle')}
                         >
-                          {isPublic ? '🛒 Public' : '🔒 Private'}
+                          {isPublic ? t('public') : t('private')}
                         </button>
                         {/* Cart2Save Availability Label */}
                         <span style={{
@@ -352,48 +361,48 @@ export default function InventoryPage() {
                         }}>
                           {badgeStyle.label}
                         </span>
-                        {isMadeOnSpot && <span className="qk-badge qk-badge-blue">Fresh / Made on Spot</span>}
-                        {isOut && !isMadeOnSpot && <span className="qk-badge qk-badge-red">Out</span>}
-                        {isLow && !isOut && !isMadeOnSpot && <span className="qk-badge qk-badge-amber">Low</span>}
-                        {isExpired && <span className="qk-badge qk-badge-red">Expired</span>}
-                        {isExpiringSoon && !isExpired && <span className="qk-badge qk-badge-amber">Exp {expiryDays}d</span>}
+                        {isMadeOnSpot && <span className="qk-badge qk-badge-blue">{t('fresh')}</span>}
+                        {isOut && !isMadeOnSpot && <span className="qk-badge qk-badge-red">{t('out')}</span>}
+                        {isLow && !isOut && !isMadeOnSpot && <span className="qk-badge qk-badge-amber">{t('low')}</span>}
+                        {isExpired && <span className="qk-badge qk-badge-red">{t('expired')}</span>}
+                        {isExpiringSoon && !isExpired && <span className="qk-badge qk-badge-amber">{t('expIn', { n: expiryDays })}</span>}
                       </div>
                       <div style={{ fontSize: 11, color: 'var(--text-subtle)' }}>
                         {item.category && `${item.category} · `}
-                        Buy ₹{item.purchase_price||'—'} · Sell ₹{item.selling_price||'—'}
-                        {item.barcode && ` · Barcode: ${item.barcode}`}
+                        {t('buy', { amount: item.purchase_price ? inr(item.purchase_price) : '—' })} · {t('sell', { amount: item.selling_price ? inr(item.selling_price) : '—' })}
+                        {item.barcode && ` · ${t('barcode', { code: item.barcode })}`}
                         {item.supplier_name && ` · ${item.supplier_name}`}
-                        {item.batch_number && ` · Batch: ${item.batch_number}`}
-                        {item.expiry_date && <span style={{ color: isExpired ? '#ef4444' : isExpiringSoon ? '#f59e0b' : 'inherit', marginLeft: 4 }}>· Exp: {item.expiry_date}</span>}
+                        {item.batch_number && ` · ${t('batch', { code: item.batch_number })}`}
+                        {item.expiry_date && <span style={{ color: isExpired ? '#ef4444' : isExpiringSoon ? '#f59e0b' : 'inherit', marginLeft: 4 }}>· {t('exp', { date: bizDate(item.expiry_date, lang) })}</span>}
                       </div>
                     </div>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
                       <button onClick={() => adjustStock(item.id, -1)} style={{ width: 26, height: 26, borderRadius: '50%', border: '1px solid var(--border)', background: 'var(--surface-hover)', cursor: 'pointer', fontSize: 14 }}>−</button>
                       <div style={{ textAlign: 'center', minWidth: 40 }}>
                         <div style={{ fontSize: 16, fontWeight: 800, color: isOut ? '#ef4444' : isLow ? '#f59e0b' : G }}>{stock}</div>
-                        <div style={{ fontSize: 9, color: 'var(--text-subtle)' }}>{item.unit}</div>
+                        <div style={{ fontSize: 10, color: 'var(--text-subtle)' }}>{unitName(item.unit)}</div>
                       </div>
                       <button onClick={() => adjustStock(item.id, 1)} style={{ width: 26, height: 26, borderRadius: '50%', border: `1px solid ${G}40`, background: `${G}15`, cursor: 'pointer', fontSize: 14, color: G }}>+</button>
                     </div>
                   </div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 8 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginTop: 8 }}>
                     {item.supplier_phone && isLow ? (
-                      <a href={'https://wa.me/' + item.supplier_phone.replace(/[^0-9]/g,'') + '?text=' + encodeURIComponent('Hi, we need to reorder ' + item.name + '. Current stock: ' + stock + ' ' + item.unit + '. Please confirm availability and delivery date.')} target="_blank" rel="noopener noreferrer" style={{ fontSize: 11, color: '#25D366', textDecoration: 'none', fontWeight: 600 }}>
-                        WhatsApp supplier for reorder
+                      <a href={'https://wa.me/' + item.supplier_phone.replace(/[^0-9]/g,'') + '?text=' + encodeURIComponent(t('reorderMsg', { name: item.name, stock, unit: unitName(item.unit) }))} target="_blank" rel="noopener noreferrer" style={{ fontSize: 11, color: '#25D366', textDecoration: 'none', fontWeight: 600, lineHeight: 1.4, minWidth: 0 }}>
+                        {t('reorderLink')}
                       </a>
                     ) : <span />}
-                    <div style={{ display: 'flex', gap: 6 }}>
+                    <div style={{ display: 'flex', gap: 6, flexShrink: 0, marginLeft: 'auto' }}>
                       <button
                         onClick={() => startEditItem(item)}
-                        style={{ fontSize: 11, background: 'transparent', border: '1px solid var(--border)', borderRadius: 6, padding: '3px 8px', color: 'var(--text)', cursor: 'pointer' }}
+                        style={{ fontSize: 11, background: 'transparent', border: '1px solid var(--border)', borderRadius: 6, padding: '3px 8px', color: 'var(--text)', cursor: 'pointer', whiteSpace: 'nowrap', fontFamily: 'inherit' }}
                       >
-                        ✏️ Edit
+                        {t('edit')}
                       </button>
                       <button
                         onClick={() => deleteItem(item.id, item.name)}
-                        style={{ fontSize: 11, background: 'transparent', border: '1px solid rgba(239,68,68,0.3)', borderRadius: 6, padding: '3px 8px', color: '#ef4444', cursor: 'pointer' }}
+                        style={{ fontSize: 11, background: 'transparent', border: '1px solid rgba(239,68,68,0.3)', borderRadius: 6, padding: '3px 8px', color: '#ef4444', cursor: 'pointer', whiteSpace: 'nowrap', fontFamily: 'inherit' }}
                       >
-                        🗑️ Delete
+                        {t('delete')}
                       </button>
                     </div>
                   </div>

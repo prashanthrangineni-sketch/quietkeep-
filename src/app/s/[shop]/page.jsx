@@ -185,8 +185,11 @@ export default function PublicShopPage() {
 
       setPlacedOrder({
         orderRef: data.client_sale_id || orderRef,
-        total: cartTotal,
+        // The shop's own price list decides the total; show what was recorded.
+        total: Number.isFinite(Number(data.total_amount)) ? Number(data.total_amount) : cartTotal,
         status: data.status,
+        orderStatus: data.order_status || 'waiting',
+        shopId: shop.id,
         shopName: shop.name,
         shopUpi: shop.upi_id,
       });
@@ -198,6 +201,37 @@ export default function PublicShopPage() {
       setSubmittingOrder(false);
     }
   }
+
+  // After "I have paid": ask every few seconds whether the shop has answered,
+  // so the customer sees "confirmed" (or "not found") without asking anyone.
+  // Stops on an answer, when the page is left, and after 15 minutes.
+  const placedRef = placedOrder?.orderRef;
+  const placedShopId = placedOrder?.shopId;
+  const placedStatus = placedOrder?.orderStatus;
+  useEffect(() => {
+    if (!placedRef || !placedShopId || placedStatus !== 'waiting') return undefined;
+    let stopped = false;
+    const startedAt = Date.now();
+    const check = async () => {
+      if (stopped) return;
+      if (Date.now() - startedAt > 15 * 60 * 1000) { stopped = true; clearInterval(timer); return; }
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      try {
+        const res = await fetch(
+          `/api/shop/order?workspace_id=${encodeURIComponent(placedShopId)}&ref=${encodeURIComponent(placedRef)}`,
+          { cache: 'no-store' },
+        );
+        if (!res.ok) return;
+        const data = await res.json();
+        const next = data?.order_status;
+        if (!stopped && (next === 'received' || next === 'not_received')) {
+          setPlacedOrder((prev) => (prev && prev.orderRef === placedRef ? { ...prev, orderStatus: next } : prev));
+        }
+      } catch (_) { /* weak network: the next check tries again */ }
+    };
+    const timer = setInterval(check, 6000);
+    return () => { stopped = true; clearInterval(timer); };
+  }, [placedRef, placedShopId, placedStatus]);
 
   if (loading) {
     return (
@@ -229,14 +263,30 @@ export default function PublicShopPage() {
 
   // If order was successfully placed and awaiting confirmation
   if (placedOrder) {
+    const shopAnswer = placedOrder.orderStatus === 'received' || placedOrder.orderStatus === 'not_received'
+      ? placedOrder.orderStatus : 'waiting';
+    const answerView = {
+      waiting: {
+        icon: '⏳', colour: G, badge: 'Paid — Awaiting Shop Confirmation', title: 'Order Recorded!',
+        note: 'The shopkeeper will verify the UPI transfer on their counter and prepare your items. This page updates by itself.',
+      },
+      received: {
+        icon: '✅', colour: G, badge: 'Payment Confirmed by the Shop', title: 'Payment Confirmed!',
+        note: 'The shop has confirmed your payment. Please collect your items.',
+      },
+      not_received: {
+        icon: '⚠️', colour: '#f59e0b', badge: 'Payment Not Found by the Shop', title: 'Please Check with the Shop',
+        note: 'The shop could not find this payment yet. Please show the payment in your UPI app to the shopkeeper.',
+      },
+    }[shopAnswer];
     return (
       <div style={{ minHeight: '100vh', background: DARK_BG, color: '#fff', padding: '24px 16px', display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: 'system-ui, sans-serif' }}>
-        <div style={{ maxWidth: 440, width: '100%', background: SURFACE, padding: 28, borderRadius: 20, border: `1.5px solid ${G}`, textAlign: 'center' }}>
-          <div style={{ fontSize: 48, marginBottom: 16 }}>⏳</div>
+        <div style={{ maxWidth: 440, width: '100%', background: SURFACE, padding: 28, borderRadius: 20, border: `1.5px solid ${answerView.colour}`, textAlign: 'center' }}>
+          <div data-testid="order-answer" data-answer={shopAnswer} style={{ fontSize: 48, marginBottom: 16 }}>{answerView.icon}</div>
           <div style={{
             display: 'inline-block',
-            background: 'rgba(16, 185, 129, 0.15)',
-            color: G,
+            background: shopAnswer === 'not_received' ? 'rgba(245, 158, 11, 0.15)' : 'rgba(16, 185, 129, 0.15)',
+            color: answerView.colour,
             padding: '4px 12px',
             borderRadius: 20,
             fontSize: 12,
@@ -245,9 +295,9 @@ export default function PublicShopPage() {
             letterSpacing: '0.05em',
             marginBottom: 12,
           }}>
-            Paid — Awaiting Shop Confirmation
+            {answerView.badge}
           </div>
-          <h2 style={{ fontSize: 22, fontWeight: 800, margin: '0 0 8px' }}>Order Recorded!</h2>
+          <h2 style={{ fontSize: 22, fontWeight: 800, margin: '0 0 8px' }}>{answerView.title}</h2>
           <p style={{ color: '#94a3b8', fontSize: 14, margin: '0 0 20px', lineHeight: 1.5 }}>
             Thank you! Your payment of <strong style={{ color: '#fff' }}>₹{placedOrder.total.toFixed(2)}</strong> to{' '}
             <strong style={{ color: '#fff' }}>{placedOrder.shopName}</strong> has been recorded.
@@ -269,7 +319,7 @@ export default function PublicShopPage() {
           </div>
 
           <div style={{ fontSize: 12, color: '#64748b', marginBottom: 24, lineHeight: 1.5 }}>
-            The shopkeeper will verify the UPI transfer on their counter and prepare your items.
+            {answerView.note}
           </div>
 
           <button

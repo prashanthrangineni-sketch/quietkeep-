@@ -17,6 +17,7 @@ import { useAuth } from '@/lib/context/auth';
 import { resolveWorkspace } from '@/lib/resolve-workspace';
 import { supabase } from '@/lib/supabase';
 import BizNavbar from '@/components/biz/BizNavbar';
+import PendingUpiOrders from '@/components/biz/PendingUpiOrders';
 
 const G = '#10b981';
 const G_DIM = 'rgba(16, 185, 129, 0.12)';
@@ -157,9 +158,24 @@ export default function CounterPage() {
         if (navigator.onLine && accessToken) {
           syncOfflineQueue(accessToken, ws.id);
         }
+      } else {
+        // No shop yet: set one up. Before 7 Dec 2026 this screen showed its
+        // loading circle forever, because loading only ended inside the branch above.
+        router.replace('/b/onboarding');
       }
     })();
   }, [user, authLoading, accessToken]);
+
+  // After "Received" lowers stock: fetch the tiles again without the full-screen
+  // loading circle, so the counter never blanks in front of a customer.
+  const refreshItemsQuietly = async () => {
+    if (!accessToken) return;
+    try {
+      const res = await fetch('/api/business/counter', { headers: { Authorization: `Bearer ${accessToken}` } });
+      const data = await res.json();
+      if (data.ok && Array.isArray(data.items)) setItems(data.items);
+    } catch (_) {}
+  };
 
   const loadCounterData = async (token, wsId) => {
     setLoading(true);
@@ -488,6 +504,12 @@ export default function CounterPage() {
             )}
           </div>
         </div>
+
+        {/* Option A: orders paid to the shop's UPI, waiting for "Received" */}
+        <PendingUpiOrders
+          accessToken={accessToken}
+          onSettled={refreshItemsQuietly}
+        />
 
         {/* Unmatched UPI Card Banner (What was this for?) */}
         {unmatchedCard && (

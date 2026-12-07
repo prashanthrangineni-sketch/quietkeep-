@@ -16,6 +16,7 @@ import { supabase } from '@/lib/supabase';
 // FIX BUG-2: Import push registration — was missing, causing 0 business device tokens
 import { registerNativePush } from '@/lib/capacitor/voice';
 import BizNavbar from '@/components/biz/BizNavbar';
+import PendingUpiOrders from '@/components/biz/PendingUpiOrders';
 import Link from 'next/link';
 import { apiPost } from '@/lib/safeFetch';
 
@@ -341,6 +342,9 @@ export default function BizDashboardPage() {
               placeholder="Or type here..." className="qk-input" style={{ fontSize: 13 }} />
           </div>
         </div>
+
+        {/* Option A: orders paid to the shop's UPI, waiting for "Received" */}
+        <PendingUpiOrders accessToken={accessToken} />
 
         {/* Pending Inbound Approvals (One-tap Send / Edit / Ignore, Rule 1 & 2) */}
         {approvals.length > 0 && (

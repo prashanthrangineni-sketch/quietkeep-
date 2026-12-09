@@ -35,6 +35,20 @@ const APP_NAMES = {
   'com.freecharge.android': 'Freecharge',
 };
 
+// Alerts that mention money coming but are NOT a customer's payment. A
+// collect request ("Ramesh sent you a request for ₹450") is the classic UPI
+// scam: it must never look like a payment. Found by the independent check,
+// 10 Dec 2026.
+const NOT_A_PAYMENT = /\b(?:request(?:ed|s)?|collect|failed|failure|declined|unsuccessful|reversed|will\s+not\s+be\s+credited|not\s+credited|pending|cash\s*back|refund(?:ed)?|reward|won|offer|bill|due|statement|loan|credit\s+line|pre-?approved|instant\s+credit|credit\s+card|emi|limit)\b/i;
+
+// "Avl bal INR 12,345.00" is a balance, not the payment. Taken out before the
+// amount is read, wherever it sits in the text.
+const BALANCE = /(?:\b(?:avl|avail|available|a\/c|acct|total|closing|clear)\.?\s*)?\bbal(?:ance)?\.?\s*(?:is\s*)?[:\-]?\s*(?:rs\.?|inr|₹)\s*[\d,]+(?:\.\d{1,2})?/gi;
+
+// One payment often raises two or three alerts (PhonePe, then the bank app,
+// then the same alert again). Same amount within this time = one payment.
+const SAME_PAYMENT_MS = 15 * 60 * 1000;
+
 export function appName(pkg) {
   return APP_NAMES[pkg] || 'bank app';
 }
@@ -49,7 +63,8 @@ export function creditsFromAlerts(alerts) {
     const at = Number(a?.at);
     const text = String(a?.text || '');
     if (!text || !Number.isFinite(at)) continue;
-    const p = parseUpiSms(text);
+    if (NOT_A_PAYMENT.test(text)) continue;
+    const p = parseUpiSms(text.replace(BALANCE, ' '));
     if (!p.isPayment || p.direction !== 'credit' || !(p.amount > 0)) continue;
     out.push({
       key: `${a.app || ''}|${at}|${p.amount}`,
@@ -70,7 +85,18 @@ export function mergeCredits(old, fresh, nowMs = Date.now()) {
     if (!c?.key || !(nowMs - c.at < KEEP_MS)) continue;
     byKey.set(c.key, c);
   }
-  return [...byKey.values()].sort((a, b) => a.at - b.at);
+  const sorted = [...byKey.values()].sort((a, b) => a.at - b.at);
+  return onePerPayment(sorted);
+}
+
+/** Alerts for the same amount within 15 minutes are one payment (the first kept). */
+export function onePerPayment(credits) {
+  const out = [];
+  for (const c of [...(credits || [])].sort((a, b) => a.at - b.at)) {
+    const twin = out.find((k) => sameMoney(k.amount, c.amount) && c.at - k.at < SAME_PAYMENT_MS);
+    if (!twin) out.push(c);
+  }
+  return out;
 }
 
 const sameMoney = (a, b) => Math.abs(Number(a) - Number(b)) < 0.005;
@@ -79,7 +105,7 @@ const sameMoney = (a, b) => Math.abs(Number(a) - Number(b)) < 0.005;
  * Which waiting order each credit belongs to.
  * A credit is shown against an order only when it is the ONLY order it could
  * be: same amount, close in time, and no other waiting order with that amount
- * in the same window. Two ₹450 orders and one ₹450 alert show nothing, because
+ * in the same window. Repeat alerts of one payment count once. Two ₹450 orders and one ₹450 alert show nothing, because
  * a guess here would tell the owner the wrong customer had paid.
  *
  * @param {Array<{id:string,total:number,createdAt:string}>} orders
@@ -93,13 +119,15 @@ export function matchCredits(orders, credits) {
     .map((o) => ({ ...o, t: Date.parse(o?.createdAt || '') }))
     .filter((o) => o.id && Number.isFinite(o.t));
 
-  for (const c of [...(credits || [])].sort((a, b) => a.at - b.at)) {
+  for (const c of onePerPayment(credits)) {
     if (usedCredits.has(c.key)) continue;
-    const fits = list.filter((o) => !matched.has(o.id)
-      && sameMoney(o.total, c.amount)
+    // Every waiting order this alert could belong to, matched or not: an order
+    // that already has an alert is still a ₹450 order, so a second ₹450 alert
+    // that fits it and another order is ambiguous and shows nothing.
+    const fits = list.filter((o) => sameMoney(o.total, c.amount)
       && c.at >= o.t - BEFORE_ORDER_MS
       && c.at <= o.t + AFTER_ORDER_MS);
-    if (fits.length !== 1) continue;
+    if (fits.length !== 1 || matched.has(fits[0].id)) continue;
     matched.set(fits[0].id, c);
     usedCredits.add(c.key);
   }

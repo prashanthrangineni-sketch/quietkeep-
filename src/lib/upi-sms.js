@@ -34,7 +34,7 @@ export function parseUpiSms(raw) {
   const credit = /\b(credited|credit|received|deposited|refund)\b/.test(t);
   // "Ramesh Kumar paid you ₹450" (Google Pay's own wording) is money IN. The
   // word "paid" alone read it as money out until 10 Dec 2026 (D10-B).
-  const toYou = /\b(?:paid|sent|transferred)\s+you\b/.test(t);
+  const toYou = /\b(?:paid|sent|transferred)\s+(?:to\s+)?you\b/.test(t) && !/\brequest/.test(t);
   const direction = toYou ? 'credit'
     : debit && !credit ? 'debit' : credit && !debit ? 'credit' : (debit ? 'debit' : credit ? 'credit' : null);
 

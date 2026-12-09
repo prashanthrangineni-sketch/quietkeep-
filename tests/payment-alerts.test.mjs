@@ -77,6 +77,49 @@ test('time window: an alert long before the order does not count', () => {
   assert.equal(matchCredits([order('o1', 450, T0)], late).size, 0)
 })
 
+test('ONE payment raising two alerts never marks two orders (independent check, 10 Dec)', () => {
+  // PhonePe + HDFC for the same ₹450; a second ₹450 order 14 minutes later
+  const credits = creditsFromAlerts([
+    alert('com.phonepe.app', 'Received ₹450 from Ramesh Kumar', T0 + 2 * min),
+    alert('com.snapwork.hdfc', 'Rs.450.00 credited to HDFC Bank A/c XX12 from VPA ramesh@ybl', T0 + 5 * min),
+  ])
+  const m = matchCredits([order('A', 450, T0), order('B', 450, T0 + 14 * min)], credits)
+  assert.ok(!m.has('B'), 'B must not be shown as paid')
+  // PhonePe posting the same alert twice
+  const twice = creditsFromAlerts([
+    alert('com.phonepe.app', 'Received ₹450 from Ramesh', T0 + min),
+    alert('com.phonepe.app', 'Received ₹450 from Ramesh', T0 + 3 * min),
+  ])
+  assert.ok(!matchCredits([order('A', 450, T0), order('B', 450, T0 + 12 * min)], twice).has('B'))
+  // An order that already has an alert is still a candidate: no guess by elimination
+  const late = creditsFromAlerts([
+    alert('com.phonepe.app', 'Received ₹450 from X', T0 - 8 * min),
+    alert('com.phonepe.app', 'Received ₹450 from Y', T0 + 30 * min),
+  ])
+  const m2 = matchCredits([order('A', 450, T0), order('B', 450, T0 + 5 * min)], late)
+  assert.ok(!m2.has('B'))
+})
+
+test('requests, failures, bills, refunds, cashback and offers are not payments', () => {
+  const c = creditsFromAlerts([
+    alert('com.google.android.apps.nbu.paisa.user', 'Ramesh Kumar sent you a request for ₹450', T0),
+    alert('com.google.android.apps.nbu.paisa.user', 'Ramesh sent you a payment request of ₹450', T0),
+    alert('com.csam.icici.bank.imobile', 'Transaction of Rs 450.00 from RAMESH KUMAR failed. Amount will not be credited', T0),
+    alert('net.one97.paytm', 'Your credit card bill of ₹450 is due tomorrow', T0),
+    alert('com.phonepe.app', '₹450 refund for your failed payment to Airtel has been credited', T0),
+    alert('com.phonepe.app', '₹25 cashback credited to your PhonePe wallet', T0),
+    alert('net.one97.paytm', 'Pre-approved credit line of ₹60,000', T0),
+    alert('com.google.android.apps.nbu.paisa.user', 'Get a personal loan up to ₹5,00,000, instant credit', T0),
+  ])
+  assert.deepEqual(c, [])
+})
+
+test('the balance is not the payment', () => {
+  const c = creditsFromAlerts([alert('com.snapwork.hdfc', 'Avl bal INR 12,345.00. INR 450.00 deposited to A/c XX12', T0)])
+  assert.equal(c[0]?.amount, 450)
+  assert.equal(creditsFromAlerts([alert('x', '₹450 sent to you by Ramesh Kumar', T0)])[0]?.amount, 450)
+})
+
 test('kept credits: no repeats, nothing older than two days', () => {
   const a = creditsFromAlerts([alert('com.phonepe.app', 'Received ₹450 from Ramesh', T0)])
   const b = creditsFromAlerts([

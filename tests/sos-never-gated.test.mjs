@@ -73,7 +73,10 @@ test('re-locking keeps the app mounted: the app is always the same <div> in the 
   // app mounts once and is never unmounted across lock / unlock.)
   const { lockLayout } = await import('../src/lib/lock-layout.js')
   const kids = 'APP'
-  const at = (o) => lockLayout({ children: kids, ...o }).props.children
+  // The same element shape React.createElement makes (type, props.children).
+  const createElement = (type, props, ...children) => ({ type, props: { ...(props || {}), children: children.length > 1 ? children : children[0] } })
+  const Fragment = 'FRAGMENT'
+  const at = (o) => lockLayout({ createElement, Fragment }, { children: kids, ...o }).props.children
   const states = [
     at({ screen: null, shownOnce: true }),          // unlocked
     at({ screen: 'VERIFYING', shownOnce: true }),   // re-lock: checking
@@ -90,7 +93,7 @@ test('re-locking keeps the app mounted: the app is always the same <div> in the 
   // Cold start, locked: the app is not mounted at all behind the lock.
   assert.equal(at({ screen: 'LOCKED', shownOnce: false })[0], null)
   const gate = read('src/components/BiometricGate.jsx')
-  assert.ok(gate.includes('return lockLayout({ children, screen, shownOnce: shownOnce.current })'))
+  assert.ok(gate.includes('return lockLayout({ createElement, Fragment }, { children, screen, shownOnce: shownOnce.current })'))
   assert.ok(!/\n  return children;/.test(gate), 'no second shape when unlocked')
   assert.ok(gate.includes("zIndex: 99990"), 'lock screen above app toasts, below the crash alert')
 })

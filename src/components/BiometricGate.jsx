@@ -10,7 +10,7 @@
  *   • If plugin is missing at runtime, falls back safely so app still opens
  */
 
-import { useEffect, useState, useCallback, useRef } from 'react';
+import { useEffect, useState, useCallback, useRef, createElement, Fragment } from 'react';
 import { usePathname } from 'next/navigation';
 import { triggerSOS, nativeSosAvailable } from '@/lib/sos';
 import { lockLayout } from '@/lib/lock-layout';
@@ -214,5 +214,5 @@ export default function BiometricGate({ children }) {
   }
 
   if (!screen) shownOnce.current = true;
-  return lockLayout({ children, screen, shownOnce: shownOnce.current });
+  return lockLayout({ createElement, Fragment }, { children, screen, shownOnce: shownOnce.current });
 }

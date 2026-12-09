@@ -7,9 +7,10 @@
 // guard and cancels a crash countdown - so the app is ALWAYS the first child,
 // in the same <div>, whether it is shown or hidden under the lock screen.
 // Before it has been shown once (cold start, locked) it is not mounted at all.
-import { createElement, Fragment } from 'react';
-
-export function lockLayout({ children, screen = null, shownOnce = false }) {
+//
+// React's createElement and Fragment are passed in, so this file imports
+// nothing and the unit tests run without node_modules.
+export function lockLayout({ createElement, Fragment }, { children, screen = null, shownOnce = false }) {
   const hide = !!screen;
   const app = shownOnce
     ? createElement('div', {

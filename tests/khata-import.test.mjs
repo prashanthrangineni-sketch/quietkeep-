@@ -353,3 +353,11 @@ test('tenth check: a row with a number or an email is never a repeated header', 
   // "Customer,Mobile,400": not a header (it has an amount); no mobile, so checked by hand
   assert.deepEqual(understand(readCsv('Customer,Phone,Balance\nCustomer,Mobile,400')).unsure, ['Customer'])
 })
+
+test('eleventh check: a repeated header with numbers in it; a word with no amount', () => {
+  const it = understand(readCsv('Item Name,Sale Price (GST 18%),Stock as on 01-04-2026\nRice,60,10\nItem Name,Sale Price (GST 18%),Stock as on 01-04-2026\nItem Name,,Stock as on 01-04-2026\nDal,120,5'))
+  assert.deepEqual([it.rows.map((x) => x.name), it.unsure, it.skipped], [['Rice', 'Dal'], [], 2])
+  const w = understand(readCsv("Name,Phone,Balance\nRavi,9855500007,Due\nSita,9855500008,You'll Get\nGopi,9855500009,Cr\nHari,9855500010,Advance\nRam,9855500011,-\nLal,9855500012,nil\nVed,9855500013,"))
+  assert.deepEqual(w.rows.map((x) => [x.name, x.owes]), [['Ram', 0], ['Lal', 0], ['Ved', 0]])
+  assert.deepEqual(w.unsure, ['Ravi', 'Sita', 'Gopi', 'Hari'])
+})

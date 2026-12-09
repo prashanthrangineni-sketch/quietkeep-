@@ -394,7 +394,15 @@ export function understand(rows) {
   for (const row of rows.slice(at + 1)) {
     const name = cell(row, 'name').replace(/\s+/g, ' ');
     // The header row again (a page break in a PDF-to-Excel file): skipped.
-    if (name && isHeaderAgain(row)) { skipped++; continue; }
+    // Every other filled cell is exactly its column's header ("Sale Price
+    // (GST 18%)"): a repeat, numbers or not. Only some are: checked by hand.
+    if (name && H.name.test(norm(name))) {
+      const others = Object.keys(cols).filter((k) => k !== 'name' && cols[k] != null && norm(row[cols[k]]));
+      const same = others.filter((k) => norm(row[cols[k]]) === norm(rows[at][cols[k]]));
+      if (others.length && same.length === others.length) { skipped++; continue; }
+      if (isHeaderAgain(row)) { skipped++; continue; }
+      if (same.length) { unsureEarly.add(row.filter(Boolean).join(', ').slice(0, 120)); continue; }
+    }
     // A quote taken as ordinary text that changed the number of columns: the
     // amounts may be in the wrong place, so the whole line is checked by hand.
     if (row.lit && row.length !== headerLen) { unsureEarly.add(row.filter(Boolean).join(', ').slice(0, 120)); continue; }
@@ -434,7 +442,8 @@ export function understand(rows) {
       const get = money(getText);
       // Text in an amount cell that is not an amount ("Main Rd (near temple)"),
       // or digits we cannot read: not guessed.
-      const badMoney = (t) => t && !/^(?:-|–|nil|na|n\/a|none|0)$/i.test(t.trim()) && (/\d/.test(t) ? !Number.isFinite(money(t)) : sideOf(signWords(t)) === null);
+      // A word with no amount ("Due", "Cr") says someone owes an unknown sum.
+      const badMoney = (t) => t && !/^(?:-|–|—|nil|na|n\/a|none|0)$/i.test(t.trim()) && (/\d/.test(t) ? !Number.isFinite(money(t)) : true);
       if (Number.isFinite(get)) {
         owes = get;
         const typeWords = signWords(cell(row, 'type'));

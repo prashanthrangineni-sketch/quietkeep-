@@ -19,6 +19,7 @@ export default function CustomersPage() {
   const [workspace, setWorkspace] = useState(null);
   // Messages to customers go out in the shop's customer language.
   const tCust = bizT(useCustomerLang(workspace?.id), 'custmsg');
+  const tImp = bizT(lang, 'bizImport');
   const [customers, setCustomers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
@@ -112,6 +113,10 @@ export default function CustomersPage() {
           <div style={{ minWidth: 0 }}><h1 className="qk-h1">{t('title')}</h1><p className="qk-desc">{t('subtitle')}</p></div>
           <button onClick={openAdd} className="qk-btn qk-btn-primary qk-btn-sm">{t('addBtn')}</button>
         </div>
+
+        <button onClick={() => router.push('/b/customers/import')} className="qk-btn qk-btn-sm" data-testid="import-link" style={{ marginBottom: 12 }}>
+          {tImp('importLink')}
+        </button>
 
         {/* Outstanding banner */}
         {totalOutstanding > 0 && (

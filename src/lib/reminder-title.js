@@ -30,7 +30,7 @@ const WAKE = /^\s*(?:(?:hi|hey|hello|ok|okay)\s+)?(?:aaria|aariya|aria|ariaa|ary
 
 // ── "Remind me" in each language ────────────────────────────────────────────
 const EN_CUE = [
-  /^\s*(?:please\s+|can\s+you\s+(?:please\s+)?|could\s+you\s+(?:please\s+)?)?(?:remind\s+me|set\s+(?:a|an|the)?\s*reminder|add\s+(?:a\s+)?reminder|create\s+(?:a\s+)?reminder|make\s+(?:a\s+)?reminder|reminder)\b\s*(?:for\s+me\s+)?/iu,
+  /^\s*(?:please\s+|can\s+you\s+(?:please\s+)?|could\s+you\s+(?:please\s+)?)?(?:remind\s+me|(?:do\s+not|don'?t)\s+let\s+me\s+forget|set\s+(?:a|an|the)?\s*reminder|add\s+(?:a\s+)?reminder|create\s+(?:a\s+)?reminder|make\s+(?:a\s+)?reminder|reminder)\b\s*(?:for\s+me\s+)?/iu,
   /\s*(?:,\s*)?(?:please\s+)?remind\s+me(?:\s+about\s+it)?\s*\.?\s*$/iu,
 ];
 // What joins "remind me" to the task: "remind me TO call", "remind me THAT ...".
@@ -50,7 +50,8 @@ const HI_CUE = [
   new RegExp(`${L}(?:रिमाइंड|रिमाइन्ड)\\s*(?:करना|करो|कर\\s*देना|कर\\s*दो)${R}`, 'giu'),
   /(?:^|\s)(?:ki\s+|ka\s+)?yaad\s+dila\w*(?:\s+(?:dena|do|dijiye))?/giu,
 ];
-const HI_LEAD = new RegExp(`^\\s*मुझे${R}`, 'iu');
+// "मुझे याद दिलाना कि बैंक जाना है": once the cue is gone, मुझे and कि lead.
+const HI_LEAD = new RegExp(`^\\s*(?:(?:मुझे|कि)\\s+)+`, 'iu');
 
 // ── Time words ──────────────────────────────────────────────────────────────
 const EN_MONTH = '(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)';
@@ -68,6 +69,8 @@ const EN_TIME = [
   new RegExp(`\\b(?:on|next|this|coming)\\s+${EN_DAY}\\b`, 'giu'),
   new RegExp(`\\b(?:on\\s+)?(?:the\\s+)?\\d{1,2}(?:st|nd|rd|th)?\\s+(?:of\\s+)?${EN_MONTH}\\b`, 'giu'),
   new RegExp(`\\b(?:on\\s+)?${EN_MONTH}\\s+\\d{1,2}(?:st|nd|rd|th)?\\b`, 'giu'),
+  /\b(?:on|by|before)\s+(?:the\s+)?\d{1,2}(?:st|nd|rd|th)\b/giu,
+  /\b(?:after|before)\s+(?:lunch|dinner|breakfast)\b/giu,
   new RegExp(`\\b(?:(?:at|by|around|before|after|till|until)\\s+)?${NUM}\\s*(?:a\\.?m\\.?|p\\.?m\\.?|o'?\\s*clock)(?=\\W|$)`, 'giu'),
   new RegExp(`\\b(?:at|by|around|before|till|until)\\s+${NUM}\\b`, 'giu'),
   new RegExp(`\\b(?:in\\s+the|at|by|before)\\s+(?:${EN_PART})\\b`, 'giu'),
@@ -87,7 +90,7 @@ const TE_TIME = [
 ];
 
 const HI_TIME = [
-  wordRe(['हर\\s*(?:रोज़|रोज|दिन|सुबह|शाम|रात|हफ्ते|हफ़्ते|महीने|सोमवार|मंगलवार|बुधवार|गुरुवार|शुक्रवार|शनिवार|रविवार)', 'रोज़ाना', 'रोजाना', 'रोज़', 'रोज', 'प्रतिदिन']),
+  wordRe(['हर\\s*(?:रोज़|रोज|दिन|सुबह|शाम|रात|हफ्ते|हफ़्ते|महीने|सोमवार|मंगलवार|बुधवार|गुरुवार|शुक्रवार|शनिवार|रविवार)(?:\\s*को)?', 'रोज़ाना', 'रोजाना', 'रोज़', 'रोज', 'प्रतिदिन']),
   wordRe(['परसों', 'आज\\s*रात', 'कल\\s*रात', 'कल', 'आज']),
   wordRe(['(?:सोम|मंगल|बुध|गुरु|शुक्र|शनि|रवि)वार(?:\\s*को)?']),
   wordRe(['सुबह\\s*को', 'दोपहर\\s*को', 'शाम\\s*को', 'रात\\s*को', 'सुबह', 'सवेरे', 'दोपहर', 'शाम']),
@@ -139,6 +142,7 @@ export function reminderTitle(text) {
 
   s = tidy(s);
   s = s.replace(EN_LEAD, '').replace(TE_LEAD, '').replace(HI_LEAD, '');
+  s = s.replace(/\s+అని$/u, ''); // "... కాల్ చేయి అని": the quote mark of the cue
   s = tidy(s);
   if (/[ऀ-ॿ]/u.test(s)) s = tidy(hindiInfinitive(s));
 

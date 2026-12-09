@@ -99,6 +99,9 @@ check('the app sends the signed proof and never retries a refused one', /biometr
 
 // ── the app side (plugin mocked) ────────────────────────────────────────────
 globalThis.window = {};
+check('website (no phone app) -> refused, says it works only in the phone app', (await confirmWithDeviceKey({ challenge: ch })).reason === 'app_only' && /phone app/i.test(proofFailureLine('app_only')));
+check('the website line exists in English, Hindi and Telugu', ['en', 'hi', 'te'].every((l) => proofFailureLine('app_only', l)) && proofFailureLine('app_only', 'hi') !== proofFailureLine('app_only', 'en') && proofFailureLine('app_only', 'te-IN') !== proofFailureLine('app_only', 'en'));
+window.Capacitor = { isNativePlatform: () => true, Plugins: {} };
 check('no plugin (old app build) -> refused, tells the person to update', (await confirmWithDeviceKey({ challenge: ch })).reason === 'update_app' && /update/i.test(proofFailureLine('update_app')));
 function mockPlugin({ available = true, hasKey = true, keyId = parsed.keyId, signOk = true } = {}) {
   return { status: async () => ({ available, hasKey, keyId: hasKey ? keyId : null }),

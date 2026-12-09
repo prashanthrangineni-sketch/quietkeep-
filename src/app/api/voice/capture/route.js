@@ -48,7 +48,7 @@ import {
 } from '@/lib/decision-protocol' // v16: Phase 8 protocol adoption
 import { buildMemoryContext } from '@/lib/style-engine' // v15: Memory Context
 import { cleanListenEvidence } from '@/lib/listen-stream'
-import { decide, DECISION } from '@/lib/action-levels'
+import { decide, DECISION, fingerprintCategory, FINGERPRINT_CATEGORY } from '@/lib/action-levels'
 import { decideVoiceGate, isPrivateRead, formatBiometricPromptReason, getUnlockPrompt, getCancelledPrompt } from '@/lib/voice-gate' // item 2: the safety check before every action
 import { recordStep } from '@/lib/step-log' // AG-AARIA-37: 100-task step recorder
 import {
@@ -70,7 +70,7 @@ import { usualContact, usualFirst, usualLine } from '@/lib/habit-context' // T33
 import { placeRadius } from '@/lib/on-the-way' // T35: "on the way home" wakes ~1.5 km before
 import { detectRepeat, repeatLine } from '@/lib/repeat-rule' // T30: instructions that repeat
 import { reconcileSpokenClock } from '@/lib/spoken-clock' // 23 Nov: the spoken clock time wins
-import { challengeSecret, issueChallenge, verifyBiometricProof, enrolledKeys } from '@/lib/biometric-proof' // 3.6: fingerprint proof checked here, never taken on the phone's word
+import { challengeSecret, issueChallenge, verifyBiometricProof, enrolledKeys, sentenceKey } from '@/lib/biometric-proof' // 3.6: fingerprint proof checked here, never taken on the phone's word
 
 export async function POST(request) {
   try {
@@ -198,6 +198,29 @@ export async function POST(request) {
       }).then(({ error }) => { if (error) console.error('[capture] audit:', error.message) })
     }
   }
+  // What the phone needs to ask for the fingerprint, for a turn that returns
+  // before the end of this route (a voice delete, 9 Dec 2026): a challenge
+  // for THIS sentence and the keys this account already knows. Same fields as
+  // the main reply at the bottom; no secret = no challenge = refused.
+  // fingerprint_category says which of the founder's three kinds it is
+  // (money / location / delete), so a screen can tell it from other prompts.
+  const fingerprintAsk = (promptReason, category) => ({
+    needs_biometric: true,
+    fingerprint_category: category || null,
+    prompt_reason: promptReason || null,
+    biometric_challenge: issueChallenge({ userId: user.id, sentence: transcript, secret: bioSecret }),
+    biometric_key_ids: enrolledKeys(user).map((k) => k.key_id),
+    ...(biometricCheck && !biometricCheck.ok ? { biometric_refused: biometricCheck.reason } : {}),
+  })
+  // Fingerprint-level actions carried out in the last hour (ACTION_LIMITS:
+  // 5 an hour at this level). null when it cannot be counted -> refused.
+  const fingerprintDoneThisHour = () => supabase
+    .from('audit_log')
+    .select('id', { count: 'exact', head: true })
+    .eq('user_id', user.id)
+    .eq('action', 'action.biometric_confirmed')
+    .gte('created_at', new Date(Date.now() - 3_600_000).toISOString())
+    .then((r) => (r.error ? null : (r.count ?? 0)), () => null)
 
   // How long the PREVIOUS turn's reply took to reach the phone, and whether a
   // thinking sound filled the wait (plan item 10). The dock can only know
@@ -429,11 +452,15 @@ export async function POST(request) {
     }, { status: 200 });
   }
 
-  // ── "DELETE 'CALL RAVI TOMORROW'? YES OR NO?" ─────────────────────────────
+  // ── "DELETE 'CALL RAVI TOMORROW'? CONFIRM WITH YOUR FINGERPRINT." ────────
   // A voice delete is read back first (below, where the brain says "delete")
-  // and recorded as an audit row. This turn may be the answer. Only a spoken
-  // yes (isSpokenYes) carries it out, only when the level table says do, and
-  // carrying out means ARCHIVE - status closed + archived_at, what the app
+  // and recorded as an audit row. This turn may be the answer.
+  // Since 9 Dec 2026 (founder decision) deleting is FINGERPRINT level: only a
+  // fingerprint proof this server verified (biometricCheck, top of this
+  // route) for THIS sentence carries it out - the sentence the question was
+  // asked for, sent again with the proof, or a "yes" sent with its own
+  // proof. A spoken yes alone asks for the fingerprint and deletes nothing.
+  // Carrying out means ARCHIVE - status closed + archived_at, what the app
   // already does - never a hard delete. "No" keeps it. Anything else is a new
   // instruction: the question lapses and the sentence is read as usual.
   const unlockedNow = ['voice', 'text'].includes(source)
@@ -463,23 +490,30 @@ export async function POST(request) {
         tts_response: line('delete_kept', lang),
       }, { status: 200 })
     }
-    if (said === 'yes') {
-      const { count: doneThisHour } = await supabase
-        .from('audit_log')
-        .select('id', { count: 'exact', head: true })
-        .eq('user_id', user.id)
-        .eq('action', 'action.spoken_yes')
-        .gte('created_at', new Date(Date.now() - 3_600_000).toISOString())
-        .then((r) => ({ count: r.error ? null : (r.count ?? 0) }))
-      const delSafety = deleteDecision({ spokenYes: true, unlocked: unlockedNow, doneThisHour, speedKmh })
+    // The fingerprint answers THIS question only when the server verified the
+    // proof and it was given for the question's own sentence or for a "yes".
+    const proofForThis = biometricCheck?.ok === true
+      && (said === 'yes' || (!!askedDelete.sentence_key && askedDelete.sentence_key === sentenceKey(transcript)))
+    if (said === 'yes' || proofForThis) {
+      const doneThisHour = await fingerprintDoneThisHour()
+      const delSafety = deleteDecision({ spokenYes: said === 'yes', unlocked: unlockedNow, pin: proofForThis, doneThisHour, speedKmh })
       logStep({
         heardText: text,
         decidedAction: 'delete_note',
         level: delSafety.level,
         decision: delSafety.decision,
-        askedConfirmation: false,
-        result: delSafety.decision === DECISION.DO ? 'success' : 'refused',
+        askedConfirmation: delSafety.decision === DECISION.ASK_PIN,
+        result: delSafety.decision === DECISION.DO ? 'success' : (delSafety.decision === DECISION.ASK_PIN ? 'pending_confirmation' : 'refused'),
       })
+      if (delSafety.decision === DECISION.ASK_PIN) {
+        // A yes without the fingerprint. The question stays open (nothing is
+        // recorded as its answer); the fingerprint for this "yes" answers it.
+        return NextResponse.json({
+          ok: false, not_saved: true, deleted: false, safety: delSafety,
+          tts_response: line('delete_needs_fingerprint', lang),
+          ...fingerprintAsk(formatBiometricPromptReason({ type: BRAIN_TYPE.delete, title: askedDelete.content }, lang), FINGERPRINT_CATEGORY.DELETE),
+        }, { status: 200 })
+      }
       if (delSafety.decision !== DECISION.DO) {
         record('held', { reason: delSafety.reason })
         return NextResponse.json({
@@ -506,13 +540,13 @@ export async function POST(request) {
       await supabase.from('reminders').update({ is_active: false })
         .eq('keep_id', archived.id).eq('user_id', user.id)
         .then(({ error }) => { if (error) console.error('[capture] reminder deactivate:', error.message) })
-      record('archived')
+      record('archived', { confirmed_by: 'biometric' })
       supabase.from('audit_log').insert({
-        user_id: user.id, action: 'action.spoken_yes', service: 'voice_capture',
-        details: { keep_id: archived.id, type: BRAIN_TYPE.delete, level: delSafety.level, reason: delSafety.reason, source },
+        user_id: user.id, action: 'action.biometric_confirmed', service: 'voice_capture',
+        details: { keep_id: archived.id, type: BRAIN_TYPE.delete, level: delSafety.level, reason: delSafety.reason, source, nonce: biometricCheck?.nonce || null },
       }).then(({ error }) => { if (error) console.error('[capture] audit_log failed:', error.message) })
       return NextResponse.json({
-        ok: true, not_saved: true, deleted: true, archived_keep_id: archived.id, safety: delSafety,
+        ok: true, not_saved: true, deleted: true, archived_keep_id: archived.id, safety: delSafety, confirmed_by: 'biometric',
         tts_response: line('delete_done', lang, archived.content || askedDelete.content),
       }, { status: 200 })
     }
@@ -1047,6 +1081,7 @@ export async function POST(request) {
     let tts = null
     let safety = null
     let deleteTarget = null
+    let fingerprint = null
     if (llmAssist.intent === 'delete') {
       // Open items only, this person's, in this workspace.
       let q = supabase
@@ -1065,7 +1100,9 @@ export async function POST(request) {
         text,
       })
       tts = deleteQuestion(found, replyLang)
-      safety = deleteDecision({ spokenYes: false, unlocked: unlockedNow, doneThisHour: 0, speedKmh })
+      // Never carried out on this turn, whatever proof came with it: the
+      // read-back comes first. (pin: false - the proof is for the answer.)
+      safety = deleteDecision({ spokenYes: false, unlocked: unlockedNow, pin: false, doneThisHour: 0, speedKmh })
       logStep({
         heardText: text,
         decidedAction: 'delete_note',
@@ -1076,11 +1113,19 @@ export async function POST(request) {
       })
       if (found.match) {
         deleteTarget = { id: found.match.id, content: found.match.content }
-        // The read-back is the question; the next turn's yes answers it.
+        // The read-back is the question; the fingerprint for this same
+        // sentence answers it (founder decision, 9 Dec 2026). sentence_key
+        // ties the answer to this sentence.
         await supabase.from('audit_log').insert({
           user_id: user.id, action: DELETE_ASKED, service: 'voice_capture',
-          details: { keep_id: found.match.id, content: String(found.match.content || '').slice(0, 200), lang: replyLang, source },
+          details: { keep_id: found.match.id, content: String(found.match.content || '').slice(0, 200), lang: replyLang, source, sentence_key: sentenceKey(transcript) },
         }).then(({ error }) => { if (error) console.error('[capture] audit_log failed:', error.message) })
+        if (safety.decision === DECISION.ASK_PIN) {
+          fingerprint = fingerprintAsk(formatBiometricPromptReason({ type: BRAIN_TYPE.delete, title: found.match.content }, replyLang), FINGERPRINT_CATEGORY.DELETE)
+        } else if (safety.reason === 'wait_until_stopped') {
+          // The fingerprint is on the screen: not while moving.
+          tts = waitUntilStoppedLine(replyLang)
+        }
       }
     } else {
       const plan = planNoKeepTurn({
@@ -1107,10 +1152,11 @@ export async function POST(request) {
       not_saved: true,
       reason: llmAssist.intent,
       delete_target: deleteTarget,
-      awaiting_yes: !!deleteTarget,
+      awaiting_yes: !!deleteTarget,   // the question is open ("no" keeps it)
       safety,
       understanding,
       tts_response: tts,
+      ...(fingerprint || {}),         // a found item: the phone asks for the fingerprint
     }, { status: 200 })
   }
 
@@ -2230,6 +2276,9 @@ export async function POST(request) {
     aaria,             // SOT P1: Aaria's read of utterances the regex missed (null otherwise)
     auto_exec,
     needs_biometric: needsBiometric,
+    // 9 Dec 2026: money / location / delete when the held action is one of
+    // the founder's three kinds (null for anything else, e.g. a call).
+    fingerprint_category: needsBiometric && safety?.needsBiometric ? fingerprintCategory({ type: parsed.type }) : null,
     prompt_reason: (safety?.promptReason || nowSafety?.promptReason) || null,
     // 3.6: what the phone must sign after the fingerprint check, and which of
     // its keys this account already knows (so it enrols first if needed).

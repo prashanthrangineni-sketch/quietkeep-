@@ -16,8 +16,11 @@
 //               anything that writes a money line in the ledger; a purchase
 //               page being opened.
 //   pin         fingerprint or PIN. Unknown numbers, money leaving an account,
-//               sharing location, a cloned voice. No voice-only path may ever
-//               satisfy this level, so by voice alone it always stops.
+//               sharing location, deleting the person's own items, a cloned
+//               voice. No voice-only path may ever satisfy this level, so by
+//               voice alone it always stops. Since 3 Dec 2026 (item 3.6) the
+//               fingerprint is a proof the server checks itself
+//               (src/lib/biometric-proof.js), never the phone's word.
 //   never       not an action Aaria takes at all (account changes, deleting
 //               everything, anything unrecognised).
 //   no_action   nothing to do: thanks / small talk ('none') and a bare yes or
@@ -188,7 +191,6 @@ const TABLE = Object.freeze({
   ledger_credit:  LEVEL.SPOKEN_YES,
   ledger_debit:   LEVEL.SPOKEN_YES,
   sale:           LEVEL.SPOKEN_YES,
-  delete_note:    LEVEL.SPOKEN_YES,   // one note; it is archived, not destroyed (brain intent 'delete')
   attendance:     LEVEL.SPOKEN_YES,   // a staff attendance mark, read back first (business only)
   stock:          LEVEL.SPOKEN_YES,   // an inventory change, read back first (business only);
                                       // asking how much is left writes nothing and is no action
@@ -199,6 +201,8 @@ const TABLE = Object.freeze({
   money_transfer: LEVEL.PIN,          // money leaving an account (UPI, payment; brain intent 'pay')
   salary_payment: LEVEL.PIN,          // paying staff salary is money leaving an account: never by voice
   share_location: LEVEL.PIN,
+  delete_note:    LEVEL.PIN,          // one note / reminder / document keep; it is archived, not
+                                      // destroyed (brain intent 'delete'). Spoken yes until 9 Dec 2026
   voice_clone:    LEVEL.PIN,
   kids_mode_off:  LEVEL.PIN,          // only the Kids screen's own PIN prompt opens
   // never by voice
@@ -226,19 +230,74 @@ export const ACTION_LIMITS = Object.freeze({
   [LEVEL.PIN]:        { per_hour: 5 },
 });
 
+// ── ALWAYS THE FINGERPRINT: MONEY, LOCATION, DELETING ───────────────────────
+// Founder decision, 9 Dec 2026 (21:34 IST): QuietKeep asks for the fingerprint
+// before it acts on a spoken command that
+//   money     pays, sends money, or completes a purchase or payment
+//   location  shares the person's live location
+//   delete    deletes the person's notes, reminders or documents
+// (Calling a number that is not a saved contact was offered and NOT chosen;
+// it stays exactly as above.)
+//
+// These are CATEGORIES, not a list of today's types, so an action of the kind
+// added later is gated without anyone remembering to: a type whose name says
+// it pays / shares location / deletes, or an action flagged movesMoney /
+// sharesLocation / deletes, is never below the fingerprint level - even if it
+// is written into TABLE at read-back or spoken-yes by mistake. The floor only
+// ever RAISES: never-by-voice types (delete_all, business_payment, ...) and
+// types not in the table at all stay refused.
+//
+// Names are matched word by word (words are split on "_"), so 'payroll' (a
+// draft pay summary that pays nothing), 'bill_mark_paid' (a ledger mark) and
+// 'purchase' (a shopping-list item / a shop's search page; nothing is bought)
+// are NOT in the money category.
+export const FINGERPRINT_CATEGORY = Object.freeze({
+  MONEY:    'money',
+  LOCATION: 'location',
+  DELETE:   'delete',
+});
+
+const MONEY_WORDS  = new Set(['pay', 'payment', 'payments', 'payout', 'transfer', 'upi', 'checkout', 'refund', 'remit', 'remittance']);
+const DELETE_VERBS = new Set(['delete', 'remove', 'erase', 'archive', 'trash', 'purge', 'wipe']);
+
+/**
+ * Which fingerprint category an action (or a bare type name) belongs to.
+ * @param {string|{type?: string, movesMoney?: boolean, sharesLocation?: boolean, deletes?: boolean}} action
+ * @returns {'money'|'location'|'delete'|null}
+ */
+export function fingerprintCategory(action) {
+  const a = typeof action === 'string' ? { type: action } : (action || {});
+  if (a.movesMoney === true) return FINGERPRINT_CATEGORY.MONEY;
+  if (a.sharesLocation === true) return FINGERPRINT_CATEGORY.LOCATION;
+  if (a.deletes === true) return FINGERPRINT_CATEGORY.DELETE;
+  const words = String(a.type || '').trim().toLowerCase().split('_').filter(Boolean);
+  if (!words.length) return null;
+  if (DELETE_VERBS.has(words[0])) return FINGERPRINT_CATEGORY.DELETE;
+  if (words.some((w) => MONEY_WORDS.has(w))) return FINGERPRINT_CATEGORY.MONEY;
+  if (words.join('_').includes('send_money')) return FINGERPRINT_CATEGORY.MONEY;
+  if (words.includes('location') && words.some((w) => w === 'share' || w === 'send' || w === 'live')) return FINGERPRINT_CATEGORY.LOCATION;
+  return null;
+}
+
 /**
  * The level for an action.
- * @param {{ type: string, contactSaved?: boolean|null, movesMoney?: boolean }} action
- *   type          the intent type
- *   contactSaved  for 'contact': is the number a saved contact? null = unknown
- *   movesMoney    a money type that actually moves money (not a ledger line)
+ * @param {{ type: string, contactSaved?: boolean|null, movesMoney?: boolean,
+ *           sharesLocation?: boolean, deletes?: boolean }} action
+ *   type            the intent type
+ *   contactSaved    for 'contact': is the number a saved contact? null = unknown
+ *   movesMoney      a money type that actually moves money (not a ledger line)
+ *   sharesLocation  the action shares the person's live location
+ *   deletes         the action deletes the person's notes / reminders / documents
  */
 export function levelFor(action) {
   const type = String(action?.type || '').trim();
   if (!type) return LEVEL.NEVER;
   if (type === 'contact' && action.contactSaved !== true) return LEVEL.PIN; // unknown -> PIN
-  if (action.movesMoney === true) return LEVEL.PIN;
-  return Object.prototype.hasOwnProperty.call(TABLE, type) ? TABLE[type] : LEVEL.NEVER;
+  if (action.movesMoney === true && !Object.prototype.hasOwnProperty.call(TABLE, type)) return LEVEL.PIN;
+  const listed = Object.prototype.hasOwnProperty.call(TABLE, type) ? TABLE[type] : LEVEL.NEVER;
+  // The fingerprint floor (above): only ever raises, never loosens a refusal.
+  if (listed !== LEVEL.NEVER && listed !== LEVEL.NO_ACTION && fingerprintCategory(action)) return LEVEL.PIN;
+  return listed;
 }
 
 /**
@@ -400,3 +459,10 @@ export function mayActUnasked(intentType) {
 }
 
 export const TABLE_FOR_DOCS = TABLE;
+
+/** Every type in the table that falls in a fingerprint category, with its level (docs and tests). */
+export function fingerprintTypes() {
+  return Object.keys(TABLE)
+    .map((type) => ({ type, category: fingerprintCategory(type), level: levelFor({ type }) }))
+    .filter((t) => t.category);
+}

@@ -361,3 +361,11 @@ test('eleventh check: a repeated header with numbers in it; a word with no amoun
   assert.deepEqual(w.rows.map((x) => [x.name, x.owes]), [['Ram', 0], ['Lal', 0], ['Ved', 0]])
   assert.deepEqual(w.unsure, ['Ravi', 'Sita', 'Gopi', 'Hari'])
 })
+
+test('twelfth check: item price and stock must be one clear number', () => {
+  const r = understand(readCsv('Item Name,Sale Price,Stock\nOil,MRP 150,01-04-2026\nSoap,₹45 + GST,12 pcs\nDal,45/50,5\nTea,60,5 (2 damaged)\nRice,"1,200.50",10 kg\nSalt,20,-'))
+  assert.deepEqual(r.rows.map((x) => [x.name, x.sale, x.stock]), [['Soap', 45, 12], ['Rice', 1200.5, 10], ['Salt', 20, null]])
+  assert.deepEqual(r.unsure, ['Oil', 'Dal', 'Tea'])
+  const h = understand(readCsv('Item Name,Sale Price (GST 18%),Stock as on 01-04-2026\nRice,60,10\nItem Name,,Stock as on 02-04-2026'))
+  assert.deepEqual([h.rows.map((x) => x.name), h.unsure.length], [['Rice'], 1])
+})

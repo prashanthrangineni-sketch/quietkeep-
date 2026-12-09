@@ -503,8 +503,20 @@ export function understand(rows) {
     if (seen.has(key)) { skipped++; continue; }
     seen.add(key);
     if (out.length >= MAX_ROWS) { cut++; continue; }
-    const num = (k) => { const n = money(cell(row, k)); return Number.isFinite(n) ? Math.round(n * 1000) / 1000 : null; };
-    out.push({
+    // Price and stock cells must hold one clear number ("₹45 + GST", "12 pcs"
+    // and "MRP 150" are fine); a date, "45/50" or "5 (2 damaged)" is not
+    // guessed: the item is checked by hand.
+    let unclear = false;
+    const num = (k) => {
+      const t = cell(row, k);
+      if (!t || /^(?:-|–|—|nil|na|n\/a|none)$/i.test(t)) return null;
+      const core = t.replace(/^(?:\s*(?:mrp|₹|rs\.?|inr)\s*:?)+/i, '')
+        .replace(/\s*(?:\+\s*gst|incl\.?\s*gst|pcs|pc|nos|no|units?|kgs?|gms?|grams?|g|ltrs?|litres?|liters?|l|ml|box(?:es)?|pkts?|packets?|dozen|doz|bags?|bottles?)\.?\s*$/i, '').trim();
+      const n = /^-?(?:\d{1,3}(?:,\d{2,3})+|\d+)(?:\.\d+)?$|^-?\d*\.?\d+e[+-]?\d+$/i.test(core) ? money(core) : NaN;
+      if (!Number.isFinite(n)) { unclear = true; return null; }
+      return Math.round(n * 1000) / 1000;
+    };
+    const item = {
       name: name.slice(0, 120),
       sale: num('sale'),
       buy: num('buy'),
@@ -513,7 +525,9 @@ export function understand(rows) {
       code: cell(row, 'code').slice(0, 60),
       barcode: cell(row, 'barcode').slice(0, 60),
       hsn: cell(row, 'hsn').replace(/\s/g, '').slice(0, 12),
-    });
+    };
+    if (unclear) { unsureEarly.add(name.slice(0, 120)); continue; }
+    out.push(item);
   }
   return { kind, rows: out, skipped, unsure: [...unsureEarly], cut: cut + extra };
 }

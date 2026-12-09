@@ -58,7 +58,7 @@ const NOT_A_PAYER = /^(?:you|your|ur|my|myself|unknown|self|own|the|a\/?c\b|acct
 
 function cleanPayer(raw) {
   let p = String(raw || '')
-    .replace(/\s+(?:on|via|ref\w*|dated|through|using|in|into|to|for|has|is|at|upi|towards|and|with|if|added)\b.*$/i, '')
+    .replace(/\s+(?:on|via|ref\w*|dated|through|using|in|into|to|for|has|is|at|upi|towards|and|with|if|added|avl|avbl|avlbl|avail\w*|bal|balance|clear)\b.*$/i, '')
     .replace(/\s+-(?:\s.*)?$/, '')
     .replace(/\s+(?:a\/c|acct|account|[sdw]\/o|c\/o)\b.*$/i, '')     // "SHARMA STORE A/c XX12", "RAMESH S/O SURESH"                                           // "Ramesh Kumar - money is on the way"
     .replace(/[.,;:!|]+.*$/, '')

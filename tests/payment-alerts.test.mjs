@@ -338,3 +338,9 @@ test('Union Bank writes "Rs:450.00"; the amount is read and the balance is not s
   assert.equal(c[0].party, 'RAMESH KUMAR')
   assert.ok(!/12345\.00/.test(c[0].said), c[0].said)
 })
+
+test('the payer name ends where the balance starts, even without a full stop', () => {
+  const c = creditsFromAlerts([alert('bank', 'A/c *1234 Credited for Rs:450.00 on 09-12-2026 14:02:11 by Mob Bk ref no 634512345678 from RAMESH KUMAR Avl Bal Rs:12345.00.Never Share OTP/PIN-Union Bank of India', T0)])
+  assert.equal(c[0].party, 'RAMESH KUMAR')
+  assert.equal(creditsFromAlerts([alert('com.phonepe.app', 'Received ₹450 from Balaji Stores', T0)])[0].party, 'Balaji Stores')
+})

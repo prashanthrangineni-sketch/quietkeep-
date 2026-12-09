@@ -129,7 +129,7 @@ test('"call 112", "call ambulance": the dialler, before the server, with no fing
 
 test('SOS commands start it; questions and "cancel sos" do not', async () => {
   const { isSosUtterance } = await import('../src/lib/sos.js')
-  for (const t of ['sos', 'send sos', 'sos now', 'start sos', 'call sos', 'trigger sos', 'help me', 'bachao', 'కాపాడండి', 'sos bhejo'])
+  for (const t of ['sos', 'send sos', 'sos now', 'start sos', 'call sos', 'trigger sos', 'help me', 'bachao', 'కాపాడండి', 'sos bhejo', 'hey aaria sos now', 'aaria bachao', 'aaria send sos alert'])
     assert.ok(isSosUtterance(t), t)
   for (const t of ['what is sos', "what's sos?", 'is sos on', 'cancel sos', 'turn off sos', 'test sos', 'sos settings', 'sos meaning', 'sos kya hai', 'what does sos mean', 'help me find my phone'])
     assert.ok(!isSosUtterance(t), t)

@@ -70,8 +70,9 @@ export function emergencyCallNumber(text) {
 export function isSosUtterance(text) {
   const t = normaliseUtterance(text);
   if (!t) return false;
-  if (t.split(' ').length > 4) return false;
-  return SOS_PHRASES.has(t);
+  if (t.split(' ').length > 5) return false;
+  // "aaria sos now", "aaria bachao": the wake name in front does not matter.
+  return SOS_PHRASES.has(t) || SOS_PHRASES.has(t.replace(/^(?:aaria|aria|ariya) /u, ''));
 }
 
 function plugin() {

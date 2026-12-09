@@ -270,3 +270,26 @@ test('returned transfers, loyalty coins, mandates and wallet loads are not money
   const jsx = readFileSync(new URL('../src/components/biz/PendingUpiOrders.jsx', import.meta.url), 'utf8')
   assert.ok(/WebkitLineClamp: 3/.test(jsx), 'the words wrap to three lines instead of a cut-off single line')
 })
+
+test('cancelled, recalled, returned and redeemed money is not money in; ordinary words in real payments are kept', () => {
+  const P = 'com.phonepe.app', G = 'com.google.android.apps.nbu.paisa.user'
+  for (const [app, text] of [
+    [P, 'Received ₹450 from Ramesh Kumar - cancelled'], [P, 'Received ₹450 from Ramesh Kumar - recalled by sender'],
+    ['bank', 'Rs.450 credited to a/c XX1234 from RAMESH KUMAR - txn rolled back'],
+    ['bank', 'Rs 4,500.00 credited to A/C X1234 by IMPS RTRN ref 634512345678 from RAMESH KUMAR'],
+    ['bank', 'Rs.450 credited to a/c XX1234 from RAMESH KUMAR - UPI RET'],
+    ['bank', 'Rs.250.00 credited to a/c XX1234 from HDFC SMARTBUY REDEMPTION'],
+    ['bank', 'INR 500.00 credited to A/c no. XX1234 from AXIS EDGE RWD REDEMPTION'],
+    ['com.tatadigital.tcp', 'Tata Neu: ₹200 NeuPass credit received from BigBasket'],
+    [P, 'Received ₹450 from Ramesh Kumar - भुगतान वापस किया गया'], [P, 'Received ₹450 from Ramesh Kumar - తిరిగి ఇవ్వబడింది'],
+    [P, 'Received ₹450 from Ramesh Kumar - रद्द'], [P, 'Received ₹450 from Ramesh Kumar - రద్దు'], [P, 'Received ₹99 सिक्के from Swiggy'],
+  ]) assert.equal(creditsFromAlerts([alert(app, text, T0)]).length, 0, text)
+  for (const [app, text] of [
+    [G, 'Ramesh Kumar paid you ₹450. Earn points on every payment you receive'],
+    [P, 'Received ₹450 from Ramesh Kumar. Verify payments with your SmartSpeaker'],
+    [P, 'Received ₹450 from Ramesh Kumar for 2 packets coin biscuits'],
+    [P, 'Received ₹450 from Ramesh Kumar. Return to app to view'],
+    [G, 'Ramesh Kumar paid you ₹450 · Sip & Snack'],
+    [P, 'Received ₹450 from Sipra Das'], [P, 'Received ₹450 from Retail Mart'],
+  ]) assert.equal(creditsFromAlerts([alert(app, text, T0)]).length, 1, text)
+})

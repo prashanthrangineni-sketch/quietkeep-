@@ -24,6 +24,11 @@ const cases = {
     ['remind me on 25th to pay rent', 'Pay rent'],
     ['Remind me after lunch to call the plumber', 'Call the plumber'],
     ["Don't let me forget to renew the car insurance next week", 'Renew the car insurance'],
+    ['At 9 tonight remind me to lock the main gate', 'Lock the main gate'],
+    ['Aaria, on Saturday morning remind me to get the car serviced', 'Get the car serviced'],
+    ['remind me on the 1st of every month to pay the maid', 'Pay the maid'],
+    ['Tomorrow evening at 6 remind me to pick up the cake', 'Pick up the cake'],
+    ['remind me to call the night shift supervisor at 11 pm', 'Call the night shift supervisor'],
   ],
   te: [
     ['రేపు ఉదయం 9 గంటలకు మందులు వేసుకోమని గుర్తు చేయి', 'మందులు వేసుకోమని'],
@@ -33,6 +38,8 @@ const cases = {
     ['రాత్రి భోజనం తర్వాత నడవమని గుర్తు చేయి', 'రాత్రి భోజనం తర్వాత నడవమని'],
     ['ఎల్లుండి కరెంట్ బిల్లు కట్టాలని గుర్తు చేయి', 'కరెంట్ బిల్లు కట్టాలని'],
     ['మధ్యాహ్నం 2 గంటలకు అమ్మకి కాల్ చేయి అని గుర్తు చేయి', 'అమ్మకి కాల్ చేయి'],
+    ['Aaria, ప్రతి నెల 5వ తేదీన ఇంటి అద్దె కట్టాలని గుర్తు చేయి', 'ఇంటి అద్దె కట్టాలని'],
+    ['ఈ రోజు రాత్రి చదువుకోవాలని గుర్తు చేయి', 'చదువుకోవాలని'],
   ],
   hi: [
     ['मुझे कल सुबह 9 बजे दवाई लेने की याद दिलाना', 'दवाई लेना'],
@@ -44,6 +51,9 @@ const cases = {
     ['मुझे याद दिलाना कि कल बैंक जाना है', 'बैंक जाना है'],
     ['मुझे याद दिला देना कि शाम को सब्ज़ी लानी है', 'सब्ज़ी लानी है'],
     ['हर सोमवार को अम्मा को कॉल करना याद दिलाना', 'अम्मा को कॉल करना'],
+    ['आरिया, हर महीने की 5 तारीख को किराया देना याद दिलाना', 'किराया देना'],
+    ['यह फाइल मैनेजर को भेजनी है शाम तक, याद दिलाना', 'यह फाइल मैनेजर को भेजनी है'],
+    ['अगले मंगलवार को बिजली वाले को बुलाना है याद दिलाना', 'बिजली वाले को बुलाना है'],
   ],
 }
 

@@ -34,7 +34,7 @@ const EN_CUE = [
   /\s*(?:,\s*)?(?:please\s+)?remind\s+me(?:\s+about\s+it)?\s*\.?\s*$/iu,
 ];
 // What joins "remind me" to the task: "remind me TO call", "remind me THAT ...".
-const EN_LEAD = /^\s*(?:[:\-–]\s*)?(?:to|that|about|of|for)\s+/iu;
+const EN_LEAD = /^\s*(?:[:\-–]\s*)?(?:(?:to|that|about|of|for)\s+)+/iu;
 
 const TE_CUE = [
   // నాకు ... గుర్తు చేయి / చేయండి / చెయ్యి / చేస్తావా / చెయ్యండి / చేయు
@@ -66,7 +66,8 @@ const EN_TIME = [
   /\b(?:the\s+)?day\s+after\s+tomorrow\b/giu,
   new RegExp(`\\b(?:(?:by|at|around|before|on|from)\\s+)?(?:tomorrow|today|tonight)(?:\\s+(?:${EN_PART}|week|month|${EN_DAY}))?\\b`, 'giu'),
   new RegExp(`\\b(?:(?:by|at|around|before|on|from)\\s+)?(?:this|next)\\s+(?:${EN_PART}|week|month)\\b`, 'giu'),
-  new RegExp(`\\b(?:on|next|this|coming)\\s+${EN_DAY}\\b`, 'giu'),
+  new RegExp(`\\b(?:on\\s+)?(?:the\\s+)?\\d{1,2}(?:st|nd|rd|th)?\\s+of\\s+(?:every|each|the)\\s+month\\b`, 'giu'),
+  new RegExp(`\\b(?:(?:on|next|this|coming)\\s+)?${EN_DAY}(?:\\s+${EN_PART})?\\b`, 'giu'),
   new RegExp(`\\b(?:on\\s+)?(?:the\\s+)?\\d{1,2}(?:st|nd|rd|th)?\\s+(?:of\\s+)?${EN_MONTH}\\b`, 'giu'),
   new RegExp(`\\b(?:on\\s+)?${EN_MONTH}\\s+\\d{1,2}(?:st|nd|rd|th)?\\b`, 'giu'),
   /\b(?:on|by|before)\s+(?:the\s+)?\d{1,2}(?:st|nd|rd|th)\b/giu,
@@ -79,6 +80,8 @@ const EN_TIME = [
 const TE_TIME = [
   wordRe(['ప్రతి\\s*రోజు', 'ప్రతిరోజూ', 'ప్రతి\\s*రోజూ', 'రోజూ', 'ప్రతి\\s*వారం', 'ప్రతి\\s*నెల',
     'ప్రతి\\s*(?:సోమవారం|మంగళవారం|బుధవారం|గురువారం|శుక్రవారం|శనివారం|ఆదివారం)']),
+  new RegExp(`${L}(?:ప్రతి\\s*నెల\\s*)?\\d{1,2}\\s*(?:వ|వది|వ\\s*తారీఖు)?\\s*(?:తేదీన|తేదీ|తారీఖున|తారీఖు)${R}`, 'giu'),
+  wordRe(['(?:ఈ\\s*రోజు|ఈరోజు|ఇవాళ|రేపు|ఎల్లుండి)\\s*రాత్రి(?:కి)?']),
   wordRe(['ఎల్లుండి', 'రేపు', 'ఈరోజు', 'ఈ\\s*రోజు', 'ఇవాళ', 'ఇవ్వాళ', 'ఈ\\s*రాత్రి', 'ఈ\\s*సాయంత్రం']),
   wordRe(['(?:సోమ|మంగళ|బుధ|గురు|శుక్ర|శని|ఆది)వారం(?:\\s*నాడు)?']),
   wordRe(['ఉదయం', 'ఉదయాన్నే', 'పొద్దున', 'పొద్దున్నే', 'మధ్యాహ్నం', 'సాయంత్రం', 'రాత్రికి']),
@@ -91,6 +94,9 @@ const TE_TIME = [
 
 const HI_TIME = [
   wordRe(['हर\\s*(?:रोज़|रोज|दिन|सुबह|शाम|रात|हफ्ते|हफ़्ते|महीने|सोमवार|मंगलवार|बुधवार|गुरुवार|शुक्रवार|शनिवार|रविवार)(?:\\s*को)?', 'रोज़ाना', 'रोजाना', 'रोज़', 'रोज', 'प्रतिदिन']),
+  new RegExp(`${L}(?:हर\\s*महीने\\s*)?(?:की\\s*)?\\d{1,2}\\s*(?:तारीख|तारीख़)\\s*(?:को)?${R}`, 'giu'),
+  wordRe(['(?:अगले|इस|आने\\s*वाले)\\s*(?:सोमवार|मंगलवार|बुधवार|गुरुवार|शुक्रवार|शनिवार|रविवार|हफ्ते|हफ़्ते|महीने)(?:\\s*को)?']),
+  wordRe(['(?:आज|कल)?\\s*(?:सुबह|दोपहर|शाम|रात)\\s*तक']),
   wordRe(['परसों', 'आज\\s*रात', 'कल\\s*रात', 'कल', 'आज']),
   wordRe(['(?:सोम|मंगल|बुध|गुरु|शुक्र|शनि|रवि)वार(?:\\s*को)?']),
   wordRe(['सुबह\\s*को', 'दोपहर\\s*को', 'शाम\\s*को', 'रात\\s*को', 'सुबह', 'सवेरे', 'दोपहर', 'शाम']),
@@ -139,6 +145,11 @@ export function reminderTitle(text) {
   for (const re of HI_CUE) s = s.replace(re, ' ');
 
   for (const re of [...EN_TIME, ...TE_TIME, ...HI_TIME]) s = s.replace(re, ' ');
+
+  // A time said FIRST ("At 9 tonight remind me to ...") hid "remind me" from
+  // the start-of-sentence rule above; with the time gone, try once more.
+  s = tidy(s);
+  for (const re of EN_CUE) s = s.replace(re, ' ');
 
   s = tidy(s);
   s = s.replace(EN_LEAD, '').replace(TE_LEAD, '').replace(HI_LEAD, '');

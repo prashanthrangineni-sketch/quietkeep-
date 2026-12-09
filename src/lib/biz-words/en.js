@@ -1170,7 +1170,7 @@ const words = {
     eSignIn: "Please sign in again, then try.",
     advanceNote: "Money you owe a customer is kept in their note, not in the amount still to come.",
     unsure: "In the file twice with different amounts, so left out. Add them by hand: {names}",
-    cut: "Only the first 2,000 rows are added. {n} more: import them as a second file.",
+    cut: "Only the first 2,000 rows are added. {n} more were left out: put them in a separate file and import that.",
   },
 };
 

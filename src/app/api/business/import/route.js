@@ -19,10 +19,11 @@ import { IMPORT_MAX_ROWS, mobile } from '@/lib/khata-import';
 
 // Only plain text and plain numbers are taken (the page always sends those).
 const str = (v, n) => (typeof v === 'string' || typeof v === 'number' ? String(v) : '').replace(/\s+/g, ' ').trim().slice(0, n);
-const num = (v) => {
+const num = (v, places = 2) => {
   if (typeof v !== 'number' || !Number.isFinite(v)) return null;
   // numeric(12,3) / (12,2) columns hold under a billion.
-  return Math.abs(v) < 999999999 ? Math.round(v * 100) / 100 : null;
+  const f = 10 ** places;
+  return Math.abs(v) < 999999999 ? Math.round(v * f) / f : null;
 };
 
 // Every row of this shop, a page at a time (a single read stops at 1,000).
@@ -47,7 +48,7 @@ async function insertAll(db, table, rows) {
 
 export async function POST(req) {
   try {
-    const body = await req.json().catch(() => ({}));
+    const body = (await req.json().catch(() => null)) || {};
     const kind = body.kind === 'items' ? 'items' : body.kind === 'customers' ? 'customers' : null;
     if (!kind) return Response.json({ error: 'kind' }, { status: 400 });
     const rows = Array.isArray(body.rows) ? body.rows.slice(0, IMPORT_MAX_ROWS) : [];
@@ -63,13 +64,13 @@ export async function POST(req) {
 
     if (kind === 'customers') {
       const have = await allRows(db, 'business_customers', 'id, name, phone', ws);
-      const phones = new Set();
+      const phoneNames = new Map();   // mobile -> names already on it
       const names = new Set();          // every existing name
       const namesNoPhone = new Set();   // existing customers kept without a mobile
       for (const c of have) {
         const p = mobile(c.phone);
         const n = String(c.name || '').trim().toLowerCase();
-        if (p) phones.add(p);
+        if (p) { if (!phoneNames.has(p)) phoneNames.set(p, new Set()); phoneNames.get(p).add(n); }
         if (n) { names.add(n); if (!p) namesNoPhone.add(n); }
       }
       let already = 0;
@@ -77,12 +78,13 @@ export async function POST(req) {
         const name = str(r?.name, 120);
         if (!name) { skipped++; continue; }
         const phone = mobile(r?.phone);
-        // Same mobile; or, without a mobile, the same name; or the same name
-        // as a customer already here who has no mobile.
+        // Same mobile and same name (a family often shares one mobile, so
+        // Mom and Dad on one number are two customers); or, without a mobile,
+        // the same name; or the same name as a customer here with no mobile.
         const n = name.toLowerCase();
-        const seen = phone ? (phones.has(phone) || namesNoPhone.has(n)) : names.has(n);
+        const seen = phone ? (phoneNames.get(phone)?.has(n) || namesNoPhone.has(n)) : names.has(n);
         if (seen) { already++; continue; }
-        if (phone) phones.add(phone);
+        if (phone) { if (!phoneNames.has(phone)) phoneNames.set(phone, new Set()); phoneNames.get(phone).add(n); }
         names.add(name.toLowerCase());
         const owes = num(r?.owes) ?? 0;
         const gstin = str(r?.gstin, 15).toUpperCase();
@@ -121,7 +123,7 @@ export async function POST(req) {
       names.add(name.toLowerCase());
       const sale = num(r?.sale);
       const buy = num(r?.buy);
-      const stock = num(r?.stock);
+      const stock = num(r?.stock, 3);
       fresh.push({
         workspace_id: ws,
         name,

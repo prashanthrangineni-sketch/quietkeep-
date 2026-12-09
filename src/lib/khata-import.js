@@ -14,6 +14,8 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 const MAX_ROWS = 2000;
+// Rows read from a file: well past MAX_ROWS so the "N more" count is true.
+const READ_LIMIT = 100000;
 
 // ── Reading the file ────────────────────────────────────────────────────────
 
@@ -111,7 +113,7 @@ export async function readXlsx(buf) {
       cells[i] = String(v).trim();
     }
     rows.push(Array.from(cells, (x) => x ?? ''));
-    if (rows.length > MAX_ROWS + 20) break;
+    if (rows.length > READ_LIMIT) break;
   }
   return rows;
 }
@@ -120,8 +122,8 @@ export async function readXlsx(buf) {
 export function readCsv(text) {
   const s = String(text).replace(/^\uFEFF/, '');
   // Comma, or the semicolon / tab some exports use, whichever the first line has most of.
-  const first = (s.split(/\r?\n/).find((l) => l.trim()) || '');
-  const count = (ch) => first.split(ch).length - 1;
+  const head = s.split(/\r?\n/).filter((l) => l.trim()).slice(0, 10).join('\n');
+  const count = (ch) => head.split(ch).length - 1;
   const SEP = [',', ';', '\t'].sort((a, b) => count(b) - count(a))[0];
   const rows = [];
   let row = [], cell = '', q = false;
@@ -136,7 +138,7 @@ export function readCsv(text) {
     else if (ch === '\n' || ch === '\r') {
       if (ch === '\r' && s[i + 1] === '\n') i++;
       row.push(cell.trim()); rows.push(row); row = []; cell = '';
-      if (rows.length > MAX_ROWS + 20) return rows;
+      if (rows.length > READ_LIMIT) return rows;
     } else cell += ch;
   }
   if (cell !== '' || row.length) { row.push(cell.trim()); rows.push(row); }
@@ -157,18 +159,21 @@ export async function readSheetFile(name, buf) {
 // Order matters: the first key whose words match a header takes it, so
 // "Payable Balance" is 'give' before the general 'balance' words of 'get'.
 const H = {
-  name: /\b(?:party|customer|client|item|product)\s*name\b|^name$|^party$|^customer$|^item$|^product$/i,
-  phone: /phone|mobile|contact\s*(?:no|number)|whatsapp/i,
+  name: /\b(?:party|customer|client|item|product|ledger|account)\s*name\b|^name(?:\s+of\s+(?:the\s+)?(?:party|customer))?$|^party$|^customer$|^item$|^product$|^(?:ग्राहक(?:\s*का)?\s*)?नाम$|^पार्टी(?:\s*का\s*नाम)?$|^(?:కస్టమర్\s*)?పేరు$/i,
+  phone: /phone|mobile|contact\s*(?:no|number)|^contact$|whatsapp|मोबाइल|फ़ोन|फोन|ఫోన్|మొబైల్/i,
   // What the shop owes the customer.
-  give: /payable|you'?ll\s*give|you\s*will\s*give|dena|advance|to\s*pay\b/i,
+  give: /^(?!.*(?:date|type|limit)).*(?:payable|you'?ll\s*give|you\s*will\s*give|dena|advance|to\s*pay\b|देना|ఇవ్వాలి)/i,
   // What the customer owes the shop (or a balance whose sign says which way).
-  get: /receivable|you'?ll\s*get|you\s*will\s*get|to\s*(?:collect|receive)|lena|^due$|amount\s*due|balance|outstanding|^amount$/i,
+  // Never a date, a type, a limit or the opening balance (that is only a
+  // fallback, below, for files with no current balance).
+  get: /^(?!.*(?:date|type|limit|opening|\bmin(?:imum)?\b))(?:.*(?:receivable|you'?ll\s*get|you\s*will\s*get|to\s*(?:collect|receive)|lena|amount\s*due|balance|outstanding|बकाया|उधार|బాకీ|బకాయి)|^due$|^amount$)/i,
+  getOpen: /^(?!.*date).*opening\s*bal/i,
   // A separate "Type" / "Dr/Cr" column next to a balance.
   type: /^type$|^dr\s*\/\s*cr$|^cr\s*\/\s*dr$|balance\s*type/i,
   sale: /sale\s*price|selling\s*price|^mrp$|^price$|^rate$|sales\s*price/i,
   buy: /purchase\s*price|cost\s*price|buying\s*price/i,
   // Quantity, never "Stock Value" (money).
-  stock: /^(?!.*(?:value|amount|price)).*(?:stock|quantity|\bqty\b)/i,
+  stock: /^(?!.*(?:value|amount|price|\bmin(?:imum)?\b|reorder|alert|\blow\b))(?:.*(?:stock|quantity|\bqty\b))/i,
   unit: /^unit$|base\s*unit|primary\s*unit/i,
   code: /item\s*code|sku|^code$/i,
   barcode: /barcode/i,
@@ -178,14 +183,17 @@ const H = {
   address: /address/i,
 };
 
+// A Total / Sub Total / कुल / మొత్తం row at the bottom is not a customer.
+const TOTAL_ROW = /^(?:grand\s*|net\s*|sub\s*-?\s*)?totals?\b|^(?:कुल|योग|మొత్తం)(?:\s|:|$)/i;
+
 // Words in a balance cell or a Type column that mean the SHOP owes.
-const SHOP_OWES = /\bcr\b|credit|advance|you'?ll\s*give|you\s*will\s*give|\bdena\b|to\s*pay\b|payable/i;
+const SHOP_OWES = /\bcr\b|credit|advance|you'?ll\s*give|you\s*will\s*give|\bgive\b|\bdena\b|to\s*pay\b|payable|देना|देने|देय|ఇవ్వాలి|ఇవ్వవలసిన|ఇవ్వాల్సిన/i;
 
 const straight = (s) => String(s ?? '').replace(/[\u2018\u2019\u02bc\u0060\u00b4]/g, "'");
 
 function findHeader(rows) {
   let best = { score: 0, at: -1, cols: {} };
-  for (let r = 0; r < Math.min(rows.length, 30); r++) {
+  for (let r = 0; r < Math.min(rows.length, 60); r++) {
     const cols = {};
     rows[r].forEach((cell, i) => {
       const h = straight(cell).trim();
@@ -202,6 +210,7 @@ function findHeader(rows) {
     const score = Object.keys(cols).length + (cols.name != null ? 2 : 0);
     if (score > best.score) best = { score, at: r, cols };
   }
+  if (best.cols.get == null && best.cols.getOpen != null) best.cols.get = best.cols.getOpen;
   return best.cols.name != null ? best : null;
 }
 
@@ -224,7 +233,12 @@ export function money(v) {
 
 /** Ten-digit Indian mobile, or '' ("+91 98480 12345" → "9848012345"). */
 export function mobile(v) {
-  let raw = String(v ?? '').trim();
+  // Devanagari and Telugu digits, as typed on a local keyboard.
+  let raw = String(v ?? '').trim()
+    .replace(/[\u0966-\u096f]/g, (c) => String(c.charCodeAt(0) - 0x966))
+    .replace(/[\u0c66-\u0c6f]/g, (c) => String(c.charCodeAt(0) - 0xc66));
+  // Excel's display form "9.85E+09" has lost digits: never guess a number.
+  if (/^\d(?:\.\d+)?e\+?\d+$/i.test(raw) && raw.replace(/e.*$/i, '').replace(/\D/g, '').length < 10) return '';
   // A number Excel or a CSV wrote as a decimal: "9848012345.0", "9.848012345E9".
   if (/^\d+\.0+$/.test(raw)) raw = raw.replace(/\.0+$/, '');
   else if (/^\d(?:\.\d+)?e\+?\d+$/i.test(raw)) raw = Number(raw).toFixed(0);
@@ -232,6 +246,7 @@ export function mobile(v) {
   if (d.length === 11 && d.startsWith('0')) d = d.slice(1);
   else if (d.length === 12 && d.startsWith('91')) d = d.slice(2);
   else if (d.length === 13 && d.startsWith('091')) d = d.slice(3);
+  else if (d.length === 14 && d.startsWith('0091')) d = d.slice(4);
   return /^[6-9]\d{9}$/.test(d) ? d : '';
 }
 
@@ -257,18 +272,20 @@ export function understand(rows) {
   const body = [];
   for (const row of rows.slice(at + 1)) {
     const name = cell(row, 'name').replace(/\s+/g, ' ');
-    if (!name || /^(?:total|grand\s*total|net\s*total)\b/i.test(name)) { if (row.some((x) => String(x || '').trim())) skipped++; continue; }
+    if (!name || TOTAL_ROW.test(name)) { if (row.some((x) => String(x || '').trim())) skipped++; continue; }
     body.push({ row, name });
   }
 
   if (kind === 'customers') {
     const groups = new Map();
+    const unsureNames = new Set();
     for (const { row, name } of body) {
       const phone = mobile(cell(row, 'phone'));
       let owes = 0;
       const getText = cell(row, 'get');
       const sideText = getText + ' ' + cell(row, 'type');
       const get = money(getText);
+      const badMoney = (t) => t && !/^(?:-|–|nil|na|n\/a|none|0)$/i.test(t.trim()) && /\d/.test(t) && !Number.isFinite(money(t));
       if (Number.isFinite(get)) {
         owes = get;
         if (SHOP_OWES.test(sideText)) owes = -Math.abs(get);
@@ -278,6 +295,7 @@ export function understand(rows) {
       if (Number.isFinite(give) && give) owes -= Math.abs(give);
       owes = Math.round(owes * 100) / 100 || 0;
       const key = name.toLowerCase() + '|' + phone;
+      if (badMoney(getText) || badMoney(cell(row, 'give'))) { unsureNames.add(name.slice(0, 120)); continue; }
       const r = {
         name: name.slice(0, 120),
         phone,
@@ -290,7 +308,7 @@ export function understand(rows) {
       groups.get(key).push(r);
     }
     const out = [];
-    const unsure = [];
+    const unsure = [...unsureNames];
     for (const list of groups.values()) {
       if (list.some((r) => r.owes !== list[0].owes)) { unsure.push(list[0].name); continue; }
       skipped += list.length - 1;                     // the same row again

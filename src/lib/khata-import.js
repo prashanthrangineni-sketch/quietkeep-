@@ -503,29 +503,56 @@ export function understand(rows) {
     if (seen.has(key)) { skipped++; continue; }
     seen.add(key);
     if (out.length >= MAX_ROWS) { cut++; continue; }
-    // Price and stock cells must hold one clear number ("₹45 + GST", "12 pcs"
-    // and "MRP 150" are fine); a date, "45/50" or "5 (2 damaged)" is not
-    // guessed: the item is checked by hand.
+    // Price and stock cells must hold one clear number. Anything else (a
+    // date, "45/50", "5 (2 damaged)", a price per kg, a negative price, a
+    // stock unit that differs from the Unit column) is not guessed: the item
+    // is checked by hand.
     let unclear = false;
-    const num = (k) => {
+    const NUM = /^-?(?:\d{1,3}(?:,\d{2,3})+|\d+)(?:\.\d+)?$|^-?\d*\.?\d+e[+-]?\d+$/i;
+    const empty = (t) => !t || /^(?:-|–|—|nil|na|n\/a|none)$/i.test(t);
+    const price = (k) => {
       const t = cell(row, k);
-      if (!t || /^(?:-|–|—|nil|na|n\/a|none)$/i.test(t)) return null;
+      if (empty(t)) return null;
       const core = t.replace(/^(?:\s*(?:mrp|₹|rs\.?|inr)\s*:?)+/i, '')
-        .replace(/\s*(?:\+\s*gst|incl\.?\s*gst|pcs|pc|nos|no|units?|kgs?|gms?|grams?|g|ltrs?|litres?|liters?|l|ml|box(?:es)?|pkts?|packets?|dozen|doz|bags?|bottles?)\.?\s*$/i, '').trim();
-      const n = /^-?(?:\d{1,3}(?:,\d{2,3})+|\d+)(?:\.\d+)?$|^-?\d*\.?\d+e[+-]?\d+$/i.test(core) ? money(core) : NaN;
+        .replace(/\s*(?:\/-|\+\s*gst|incl\.?\s*gst|each|mrp|rs\.?|₹)\s*$/i, '')
+        .replace(/\s*\/-\s*$/, '').trim();
+      const n = NUM.test(core) ? money(core) : NaN;
+      if (!Number.isFinite(n) || n < 0) { unclear = true; return null; }
+      return Math.round(n * 1000) / 1000;
+    };
+    const UNIT_OF = [
+      [/^(?:pcs?|nos?|units?|pieces?)$/i, 'pcs'], [/^kgs?$/i, 'kg'], [/^(?:g|gms?|grams?)$/i, 'g'],
+      [/^(?:l|ltrs?|litres?|liters?)$/i, 'ltr'], [/^ml$/i, 'ml'], [/^box(?:es)?$/i, 'box'],
+      [/^(?:pkts?|packets?)$/i, 'pkt'], [/^bags?$/i, 'bag'], [/^bottles?$/i, 'bottle'],
+    ];
+    const unitOf = (u) => { const w = String(u || '').trim().replace(/\.$/, ''); if (!w) return ''; const f = UNIT_OF.find(([re]) => re.test(w)); return f ? f[1] : null; };
+    let stockUnit = '';
+    const stock = () => {
+      const t = cell(row, 'stock');
+      if (empty(t)) return null;
+      const m = t.match(/^\(?\s*(-?[\d,.e+]+)\s*\)?\s*([a-z]+\.?)?\s*$/i);
+      const u = m && m[2] ? unitOf(m[2]) : '';
+      let n = m && NUM.test(m[1]) && u !== null ? money(m[1]) : NaN;
+      if (Number.isFinite(n) && /^\(.*\)/.test(t.trim())) n = -Math.abs(n);   // (3): Vyapar's negative stock
       if (!Number.isFinite(n)) { unclear = true; return null; }
+      stockUnit = u;
       return Math.round(n * 1000) / 1000;
     };
     const item = {
       name: name.slice(0, 120),
-      sale: num('sale'),
-      buy: num('buy'),
-      stock: num('stock'),
+      sale: price('sale'),
+      buy: price('buy'),
+      stock: stock(),
       unit: cell(row, 'unit').slice(0, 20),
       code: cell(row, 'code').slice(0, 60),
       barcode: cell(row, 'barcode').slice(0, 60),
       hsn: cell(row, 'hsn').replace(/\s/g, '').slice(0, 12),
     };
+    // "500 ml" against a Unit of LTR: not converted, not guessed.
+    if (stockUnit) {
+      if (!item.unit) item.unit = stockUnit;
+      else if (unitOf(item.unit) !== stockUnit) unclear = true;
+    }
     if (unclear) { unsureEarly.add(name.slice(0, 120)); continue; }
     out.push(item);
   }

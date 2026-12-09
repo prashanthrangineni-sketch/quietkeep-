@@ -369,3 +369,12 @@ test('twelfth check: item price and stock must be one clear number', () => {
   const h = understand(readCsv('Item Name,Sale Price (GST 18%),Stock as on 01-04-2026\nRice,60,10\nItem Name,,Stock as on 02-04-2026'))
   assert.deepEqual([h.rows.map((x) => x.name), h.unsure.length], [['Rice'], 1])
 })
+
+test('thirteenth check: the unit in a stock cell is kept or checked; prices like Rs.150/-; no negative price', () => {
+  const r = understand(readCsv('Item Name,Sale Price,Stock,Unit\nMilk,30,500 ml,LTR\nAtta,45,2 dozen,PCS\nOil,150,5 ltr,KG\nRice,60,10 kg,KG\nSoap,Rs.150/-,(3),PCS\nTea,-45,3,PCS'))
+  assert.deepEqual(r.rows.map((x) => [x.name, x.sale, x.stock, x.unit]), [['Rice', 60, 10, 'KG'], ['Soap', 150, -3, 'PCS']])
+  assert.deepEqual(r.unsure, ['Milk', 'Atta', 'Oil', 'Tea'])
+  const n = understand(readCsv('Item Name,Sale Price,Stock\nSugar,20/-,500 g\nJuice,Rs. 150/-,500 ML\nNails,5,3 box\nGum,₹ 50/kg,5\nAmla,5,₹ 5'))
+  assert.deepEqual(n.rows.map((x) => [x.name, x.sale, x.stock, x.unit]), [['Sugar', 20, 500, 'g'], ['Juice', 150, 500, 'ml'], ['Nails', 5, 3, 'box']])
+  assert.deepEqual(n.unsure, ['Gum', 'Amla'])
+})

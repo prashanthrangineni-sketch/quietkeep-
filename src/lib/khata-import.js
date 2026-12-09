@@ -128,7 +128,16 @@ export function readCsv(text) {
   const count = (ch) => head.split(ch).length - 1;
   const SEP = [',', ';', '\t'].sort((a, b) => count(b) - count(a))[0];
   const rows = [];
+  rows.extra = 0;
   let row = [], cell = '', q = false;
+  // Past READ_LIMIT rows are only counted (same quote rules, so a line break
+  // inside a quoted address is not a row; blank and Total rows are not counted).
+  const end = () => {
+    row.push(cell.trim());
+    if (rows.length < READ_LIMIT) rows.push(row);
+    else if (row.some((x) => x) && !row.some((x) => TOTAL_ROW.test(x))) rows.extra++;
+    row = []; cell = '';
+  };
   for (let i = 0; i < s.length; i++) {
     const ch = s[i];
     if (q) {
@@ -139,11 +148,10 @@ export function readCsv(text) {
     else if (ch === SEP) { row.push(cell.trim()); cell = ''; }
     else if (ch === '\n' || ch === '\r') {
       if (ch === '\r' && s[i + 1] === '\n') i++;
-      row.push(cell.trim()); rows.push(row); row = []; cell = '';
-      if (rows.length > READ_LIMIT) { rows.extra = (s.slice(i).match(/\n\s*\S/g) || []).length; return rows; }
-    } else cell += ch;
+      end();
+    } else if (rows.length < READ_LIMIT || cell.length < 40) cell += ch;
   }
-  if (cell !== '' || row.length) { row.push(cell.trim()); rows.push(row); }
+  if (cell !== '' || row.length) end();
   return rows;
 }
 
@@ -168,7 +176,7 @@ const H = {
   // What the customer owes the shop (or a balance whose sign says which way).
   // Never a date, a type, a limit or the opening balance (that is only a
   // fallback, below, for files with no current balance).
-  get: /^(?!(?!.*\bas\s+(?:of|on)\b).*\bdate\b)(?!.*(?:type|limit|opening|\bmin(?:imum)?\b))(?:.*(?:receivable|you'?ll\s*get|you\s*will\s*get|to\s*(?:collect|receive)|lena|amount\s*due|balance|outstanding|बकाया|उधार|బాకీ|బకాయి)|^due$|^amount$)/i,
+  get: /^(?!(?!.*\bas\s+(?:of|on)\b).*\bdate\b)(?!.*(?:type|limit|opening|\bmin(?:imum)?\b))(?:.*(?:receivable|you'?ll\s*get|you\s*will\s*get|to\s*(?:collect|receive)|lena|amount\s*due|balance|\bbal\b\.?|outstanding|बकाया|उधार|బాకీ|బకాయి)|^due$|^amount$)/i,
   getOpen: /^(?!.*date).*opening\s*bal/i,
   // A separate "Type" / "Dr/Cr" column next to a balance.
   type: /^type$|^dr\s*\/\s*cr$|^cr\s*\/\s*dr$|balance\s*type/i,
@@ -187,13 +195,50 @@ const H = {
 };
 
 // A Total / Sub Total / कुल / మొత్తం row at the bottom is not a customer.
+// A row with no mobile whose name starts with a total word ("Total Amount",
+// "कुल योग", "మొత్తం బాకీ") is a total too; "Total Stores" with a mobile is a customer.
+const TOTAL_START = /^(?:grand\s*|net\s*|sub\s*-?\s*)?totals?\b|^(?:कुल|योग|మొత్తం)(?:\s|:|$)/i;
 const TOTAL_ROW = /^(?:grand\s*|net\s*|sub\s*-?\s*)?totals?\s*:?\s*(?:\(.*\))?\s*$|^(?:कुल|योग|మొత్తం)\s*:?\s*(?:\(.*\))?\s*$/i;
 
 // Words in a balance cell or a Type column that mean the SHOP owes.
-const SHOP_OWES = /\bcr\b|credit|advance|you'?ll\s*give|you\s*will\s*give|(?:^|\s)give\s*$|\bdena\b|to\s*pay\b|payable|देना|देने|देय|ఇవ్వాలి|ఇవ్వవలసిన|ఇవ్వాల్సిన/i;
-// Checked first: wording where the CUSTOMER gives ("Customer will give",
-// "will give on Friday", "Credit Given" = udhaar given, "మీకు ఇవ్వాలి" = must give you).
-const CUSTOMER_OWES = /customer\s+will\s+give|\bwill\s+give\b(?!.*\byou'?ll\b)|credit\s+given|you\s+gave|మీకు\s+ఇవ్వాలి|మీకు\s+రావాలి|आपको\s+मिलने|ग्राहक\s+देगा|ग्राहक\s+से\s+लेना/i;
+// The SIGN of a balance is read only from wording we know, in the words of
+// Khatabook, Vyapar, common ledgers and QuietKeep's own screen (en/hi/te).
+// Anything else written next to the amount or in a Type column is not
+// guessed: that customer goes on the "check by hand" list. A wrong sign tells
+// the owner a customer owes money they do not, so not guessing is the rule.
+const CUSTOMER_OWES_WORDS = [
+  'dr', 'debit', 'debit balance', 'dr balance', "you'll get", 'you will get', 'get', 'receivable', 'to receive', 'to collect',
+  'lena', 'lena hai', 'due', 'udhaar', 'udhar', 'owes you', 'customer owes', 'customer will give', 'customer will pay',
+  'customer to pay', 'customer to give', 'party to pay', 'party will pay', 'they will pay', 'they will give', 'credit given', 'you gave',
+  'आपको मिलेंगे', 'आपको मिलने हैं', 'मिलने हैं', 'मिलेंगे', 'लेना', 'लेना है', 'लेने हैं', 'ग्राहक देगा', 'ग्राहक से लेना है', 'ग्राहक को देने हैं ग्राहक से', 'उधार', 'बकाया',
+  'మీకు రావాలి', 'రావాలి', 'మీకు ఇవ్వాలి', 'వారు ఇవ్వాలి', 'కస్టమర్ ఇవ్వాలి', 'కస్టమర్ చెల్లించాలి', 'వారు చెల్లించాలి', 'బాకీ',
+];
+const SHOP_OWES_WORDS = [
+  'cr', 'credit', 'credit balance', 'cr balance', "you'll give", 'you will give', 'give', 'payable', 'to pay', 'to give', 'dena', 'dena hai',
+  'advance', 'advance received', 'shop will give', 'shop will pay', 'shop to pay', 'we will give', 'we will pay', 'you will pay', 'you owe',
+  'आपको देने हैं', 'देने हैं', 'देना', 'देना है', 'ग्राहक को देना है', 'आपको लौटाने हैं', 'लौटाने हैं', 'ग्राहक को लौटाना है', 'लौटाना है', 'एडवांस',
+  'మీరు ఇవ్వాలి', 'ఇవ్వాలి', 'మీరు చెల్లించాలి', 'చెల్లించాలి', 'మీరు తిరిగి ఇవ్వాలి', 'అడ్వాన్స్',
+];
+// Words that say nothing about the direction (a party type, an empty mark).
+const NEUTRAL_WORDS = ['', 'customer', 'customers', 'supplier', 'party', 'balance', 'bal', 'amount', 'na', 'n/a', 'nil', 'none', 'ग्राहक', 'కస్టమర్'];
+const CUSTOMER_SET = new Set(CUSTOMER_OWES_WORDS);
+const SHOP_SET = new Set(SHOP_OWES_WORDS);
+const NEUTRAL_SET = new Set(NEUTRAL_WORDS);
+/** The words around an amount, with the amount, currency and marks taken out. */
+function signWords(t) {
+  return straight(t).toLowerCase()
+    .replace(/₹|\brs\b\.?|\binr\b/g, ' ')
+    .replace(/\d[\d,.]*(?:e[+-]?\d+)?|[,.]+/gi, ' ')
+    .replace(/[()\[\]:=\-–—\u2212/|*#+]+/g, ' ')
+    .replace(/\s+/g, ' ').trim();
+}
+/** +1 customer owes, -1 shop owes, 0 no words, null: words we do not know. */
+function sideOf(words) {
+  if (NEUTRAL_SET.has(words)) return 0;
+  if (CUSTOMER_SET.has(words)) return 1;
+  if (SHOP_SET.has(words)) return -1;
+  return null;
+}
 
 const straight = (s) => String(s ?? '').replace(/[\u2018\u2019\u02bc\u0060\u00b4]/g, "'");
 
@@ -280,7 +325,7 @@ export function understand(rows) {
   const body = [];
   for (const row of rows.slice(at + 1)) {
     const name = cell(row, 'name').replace(/\s+/g, ' ');
-    if (!name || TOTAL_ROW.test(name)) { if (row.some((x) => String(x || '').trim())) skipped++; continue; }
+    if (!name || TOTAL_ROW.test(name) || (TOTAL_START.test(name) && (isItems ? !cell(row, 'sale') && !cell(row, 'buy') : !mobile(cell(row, 'phone'))))) { if (row.some((x) => String(x || '').trim())) skipped++; continue; }
     body.push({ row, name });
   }
 
@@ -291,14 +336,15 @@ export function understand(rows) {
       const phone = mobile(cell(row, 'phone'));
       let owes = 0;
       const getText = cell(row, 'get');
-      const sideText = getText + ' ' + cell(row, 'type');
       const get = money(getText);
       const badMoney = (t) => t && !/^(?:-|–|nil|na|n\/a|none|0)$/i.test(t.trim()) && /\d/.test(t) && !Number.isFinite(money(t));
       if (Number.isFinite(get)) {
         owes = get;
-        if (CUSTOMER_OWES.test(sideText) && !/you\s*will\s*give|you'?ll\s*give/i.test(sideText)) owes = Math.abs(get);
-        else if (SHOP_OWES.test(sideText)) owes = -Math.abs(get);
-        else if (/\bdr\b|debit|you'?ll\s*get|you\s*will\s*get|\blena\b|receivable/i.test(sideText)) owes = Math.abs(get);
+        const a = sideOf(signWords(getText)), b = sideOf(signWords(cell(row, 'type')));
+        // Unknown words, or the cell and the Type column disagreeing: not guessed.
+        if (a === null || b === null || (a && b && a !== b)) { unsureNames.add(name.slice(0, 120)); continue; }
+        const side = a || b;
+        if (side) owes = side * Math.abs(get);
       }
       const give = money(cell(row, 'give'));
       if (Number.isFinite(give) && give) owes -= Math.abs(give);

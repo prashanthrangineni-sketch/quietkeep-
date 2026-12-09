@@ -1169,7 +1169,7 @@ const words = {
     eNoRight: "Your role cannot add customers or items. Ask the shop owner.",
     eSignIn: "Please sign in again, then try.",
     advanceNote: "Money you owe a customer is kept in their note, not in the amount still to come.",
-    unsure: "Not sure of these (twice with different amounts, or an amount we could not read), so left out. Add them by hand: {names}",
+    unsure: "Not sure of these (twice with different amounts, an amount we could not read, or words next to the amount we do not know), so left out. Add them by hand: {names}",
     phoneTaken: "Not added, because a customer with the same mobile but another name is already here. Check and add by hand if needed: {names}",
     cut: "Only the first 2,000 rows are added. {n} more were left out: put them in a separate file and import that.",
   },

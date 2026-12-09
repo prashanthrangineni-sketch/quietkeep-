@@ -177,7 +177,8 @@ test('second check: the route keeps two names on one mobile, and a null body is 
 test('third check: who gives decides the sign; crore is not guessed; names that start with Total are kept', () => {
   const owes = (csv) => understand(readCsv(csv)).rows.map((r) => r.owes)
   assert.deepEqual(owes('Name,Phone,Amount,Type\nA,9822222219,500,మీకు ఇవ్వాలి\nB,9822222220,300,మీరు ఇవ్వాలి'), [500, -300])
-  assert.deepEqual(owes('Name,Phone,Balance\nA,9822222211,500 (will give on Friday)'), [500])
+  // Words we do not know next to an amount are not guessed: check by hand.
+  assert.deepEqual(understand(readCsv('Name,Phone,Balance\nA,9822222211,500 (will give on Friday)')).unsure, ['A'])
   assert.deepEqual(owes('Name,Phone,Amount,Type\nA,9822222212,500,Customer will give\nB,9822222213,500,Credit Given\nC,9822222214,500,Give\nD,9822222215,500,You\'ll Give'), [500, 500, -500, -500])
   assert.deepEqual(owes('Name,Phone,Receivable/(Payable)\nA,9822222216,500\nB,9822222217,(300)'), [500, -300])
   const crore = understand(readCsv('Name,Phone,Balance\nA,9822222218,₹1.2 Cr\nB,9822222221,500.00 Cr'))
@@ -206,4 +207,33 @@ test('third check: a new name on a mobile the shop already has is listed, not ad
   assert.ok(page.includes("t('phoneTaken'"))
   const hi = readFileSync(new URL('../src/lib/biz-words/hi.js', import.meta.url), 'utf8')
   assert.ok(hi.includes('owes: "आपको {amount} मिलने हैं"'))
+})
+
+test('fourth check: the sign comes only from known words; anything else is checked by hand', () => {
+  const read = (csv) => { const r = understand(readCsv(csv)); return { owes: r.rows.map((x) => x.owes), unsure: r.unsure } }
+  const typ = (t, n = 500) => read(`Name,Phone,Amount,Type\nA,9822222201,${n},${t}`)
+  for (const t of ['Shop will give', 'We will give', 'You will pay', 'आपको लौटाने हैं', 'ग्राहक को लौटाना है', 'మీరు చెల్లించాలి', "You'll Give", 'Cr', 'Dena'])
+    assert.deepEqual(typ(t).owes, [-500], t)
+  for (const t of ['Customer to pay', 'Party to pay', 'వారు ఇవ్వాలి', 'కస్టమర్ ఇవ్వాలి', 'మీకు ఇవ్వాలి', "You'll Get", 'Dr', 'Lena', 'Customer'])
+    assert.deepEqual(typ(t).owes, [500], t)
+  for (const t of ['Settled maybe', 'You Got', 'check later'])
+    assert.deepEqual(typ(t), { owes: [], unsure: ['A'] }, t)
+  const cellOf = (c) => read(`Name,Phone,Balance\nA,9822222201,"${c}"`)
+  assert.deepEqual(cellOf('₹500 - shop will give').owes, [-500])
+  assert.deepEqual(cellOf('మీకు ₹500 ఇవ్వాలి').owes, [500])
+  assert.deepEqual(cellOf('आपको ₹300 लौटाने हैं').owes, [-300])
+  assert.deepEqual(cellOf('you owe ₹300').owes, [-300])
+  assert.deepEqual(cellOf('owes you ₹300').owes, [300])
+  assert.deepEqual(read('Name,Phone,Balance,Type\nA,9822222201,300 Dr,Cr').unsure, ['A'])   // cell and Type disagree
+})
+
+test('fourth check: Total rows with words after Total, Bal. headers, honest cut count', () => {
+  const t = understand(readCsv('Name,Phone,Balance\nA,9822222201,30\nTotal Amount,,30\nTotal Customers: 2,,30\nTotal Balance,,30\nTOTAL -,,30\nTotal=,,30\nकुल योग,,10\nकुल राशि,,10\nమొత్తం బాకీ,,10\nTotal Stores,9822222231,900'))
+  assert.deepEqual(t.rows.map((r) => r.name), ['A', 'Total Stores'])
+  assert.deepEqual(understand(readCsv('Name,Bal. as on 31/03/2026\nA,120')).rows[0].owes, 120)
+  assert.deepEqual(understand(readCsv('Name,Closing Bal.\nA,130')).rows[0].owes, 130)
+  const lines = ['Name,Address,Balance']
+  for (let i = 0; i < 150000; i++) lines.push(i % 2 ? `P${i},"line one\nline two",1` : `P${i},x,1`)
+  lines.push('Total,,150000')
+  assert.equal(understand(readCsv(lines.join('\n'))).cut, 148000)
 })

@@ -335,3 +335,13 @@ test('eighth check: shifted columns, more footers, repeated headers and section 
   assert.deepEqual(it.rows.map((x) => x.name), ['Soap', 'Tap'])
   assert.deepEqual(it.unsure, ['Stock Summary'])
 })
+
+test('ninth check: a real party called "Customer" or "Name" is not taken for a repeated header', () => {
+  const r = (csv) => understand(readCsv(csv)).rows.map((x) => [x.name, x.owes])
+  assert.deepEqual(r('Customer,Phone,Balance\nA,9833300000,10\nCustomer,9833300001,500\nCustomer,Phone,Balance'), [['A', 10], ['Customer', 500]])
+  assert.deepEqual(r("Name,Mobile,Balance\nName,9833300003,300\nNAME,9833300004,You'll Give 20\nName,,Balance"), [['Name', 300], ['NAME', -20]])
+  assert.deepEqual(r('Party,Phone,Balance\nParty,9833300005,250\nParty,Phone,Balance'), [['Party', 250]])
+  // an item literally called "Item" is checked by hand (never dropped); the repeated header is skipped
+  const it = understand(readCsv('Item,Price,Stock\nSoap,30,2\nItem,50,5\nItem,Price,Stock'))
+  assert.deepEqual([it.rows.map((x) => x.name), it.unsure, it.skipped], [['Soap'], ['Item'], 1])
+})

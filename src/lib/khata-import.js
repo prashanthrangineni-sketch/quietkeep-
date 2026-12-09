@@ -380,7 +380,15 @@ export function understand(rows) {
   const body = [];
   const unsureEarly = new Set();
   const headerLen = rows[at].length;
-  const isHeaderAgain = (row) => H.name.test(straight(cell(row, 'name')).trim()) && row.filter((x, i) => x && straight(x).trim().toLowerCase() === straight(rows[at][i] || '').trim().toLowerCase()).length >= 1;
+  // The header row again: the name cell is a header word AND another column
+  // also holds a header word (so a real party called "Customer" with a
+  // mobile and a balance is kept).
+  const norm = (x) => straight(x ?? '').trim().toLowerCase();
+  const isHeaderAgain = (row) => H.name.test(norm(cell(row, 'name'))) && Object.keys(cols).some((k) => {
+    if (k === 'name' || cols[k] == null) return false;
+    const v = norm(row[cols[k]]);
+    return v && (v === norm(rows[at][cols[k]]) || (H[k] && H[k].test(v)));
+  });
   for (const row of rows.slice(at + 1)) {
     const name = cell(row, 'name').replace(/\s+/g, ' ');
     // The header row again (a page break in a PDF-to-Excel file): skipped.

@@ -205,3 +205,47 @@ test('fourth check: two people paying the same amount in two UPI apps are both l
   ])
   assert.equal(recentMoney(c, T0 + 3 * min).length, 2)
 })
+
+test('fifth check: links, invoices, splits, blocked, in progress, vouchers, scams, Hindi/Telugu words', () => {
+  const texts = [
+    'Rs.4,950.00 credited to a/c XX1234 from RAZORPAY SOFTWARE settlement batch 1234',
+    'Ramesh Kumar has sent you a payment link for ₹450',
+    'Ramesh Kumar sent you an invoice for ₹450',
+    'Ramesh Kumar sent you ₹450. Enter UPI PIN to receive the money',
+    'Ramesh Kumar sent you a bill split of ₹450',
+    'Amount ₹450 received from Ramesh Kumar has been blocked',
+    'Money received from Ramesh Kumar ₹450 is being verified',
+    'Received ₹450 from Ramesh Kumar - transaction timed out',
+    '₹450 credit from Ramesh Kumar in progress',
+    'Ramesh Kumar paid you ₹450 · Deemed approved, money may take 48 hrs',
+    'Dear Customer, Rs 450.00 credited to your A/C X1234 is on lien / frozen by cyber cell from RAMESH KUMAR',
+    'Rs 5,000.00 credited to your A/C X1234 from SHARMA SAVINGS (sweep)',
+    'Received ₹500 voucher from Swiggy',
+    'Received ₹100 incentive from Meesho',
+    'Received ₹25 कैशबैक from Swiggy',
+    'रिफंड: ₹299 received from Meesho',
+    'Received ₹25 క్యాష్‌బ్యాక్ from Zomato',
+    'Received ₹450 from Ramesh Kumar कल (कल का भुगतान)',
+    'Received ₹450 from Ramesh Kumar - रिफंड',
+    'Received ₹450 from Myself',
+    'Received ₹450 from Unknown',
+    'Received ₹1.2K from Ramesh Kumar',
+    'Received ₹2L from Ramesh Kumar',
+  ]
+  for (const t of texts) assert.deepEqual(creditsFromAlerts([alert('com.phonepe.app', t, T0)]), [], t)
+})
+
+test('fifth check: balance written after the number is not the amount; HDFC "SMS BLOCK" footer is still a payment', () => {
+  const amt = (t) => creditsFromAlerts([alert('com.bank', t, T0)])[0]?.amount
+  assert.notEqual(amt('Your A/c XXXX1234 is credited with 450.00 by UPI from Ramesh Kumar. Available Balance 12,345.00 INR'), 12345)
+  assert.equal(amt('Rs.450.00 credited to a/c XX12 from VPA ramesh@ybl. Not you? SMS BLOCK UPI to 7308080808'), 450)
+  assert.equal(creditsFromAlerts([alert('x', 'Rs.450 credited to a/c XX1234 from RAMESH KUMAR S/O SURESH KUMAR', T0)])[0]?.party, 'RAMESH KUMAR')
+})
+
+test('each line keeps the app\'s own words for the owner to read', () => {
+  const c = creditsFromAlerts([alert('com.phonepe.app', 'Received ₹450 from Ramesh Kumar', T0)])
+  assert.equal(c[0].said, 'Received ₹450 from Ramesh Kumar')
+  const jsx = readFileSync(new URL('../src/components/biz/PendingUpiOrders.jsx', import.meta.url), 'utf8')
+  assert.ok(jsx.includes('data-testid="alert-said"'))
+  assert.ok(jsx.includes("'qk_biz_payment_credits_v2'"))
+})

@@ -27,7 +27,8 @@ function perception() {
   try { return typeof window !== 'undefined' ? window.Capacitor?.Plugins?.Perception || null : null; }
   catch { return null; }
 }
-const CREDITS_KEY = 'qk_biz_payment_credits';
+// v2 (10 Dec): lines kept under older, looser rules are not shown again.
+const CREDITS_KEY = 'qk_biz_payment_credits_v2';
 function readKeptCredits() {
   try { return JSON.parse(localStorage.getItem(CREDITS_KEY) || '[]'); } catch { return []; }
 }
@@ -67,6 +68,8 @@ export default function PendingUpiOrders({ accessToken, onSettled }) {
         }
       } catch { }
       setAlertsOn(on);
+      // What the phone already kept shows even if taking new alerts fails.
+      setCredits(mergeCredits(readKeptCredits(), []));
       const res = await p.takePaymentAlerts();
       const fresh = creditsFromAlerts(res?.alerts || []);
       const all = mergeCredits(readKeptCredits(), fresh);
@@ -177,11 +180,18 @@ export default function PendingUpiOrders({ accessToken, onSettled }) {
               <div style={{ fontWeight: 700, marginBottom: 4 }}>{pw.heading}</div>
               {money.length === 0 && <div style={{ color: 'var(--text-subtle)' }}>{pw.none}</div>}
               {money.map((c) => (
-                <div key={c.key} style={{ display: 'flex', justifyContent: 'space-between', gap: 8, padding: '2px 0' }}>
-                  <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                    <b>{inr(c.amount, c.amount % 1 ? { decimals: 2 } : undefined)}</b> · {c.party}
-                  </span>
-                  <span style={{ flexShrink: 0, color: 'var(--text-subtle)' }}>{pw.line(c.appName, c.at, lang)}</span>
+                <div key={c.key} style={{ padding: '3px 0' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+                    <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      <b>{inr(c.amount, c.amount % 1 ? { decimals: 2 } : undefined)}</b> · {c.party}
+                    </span>
+                    <span style={{ flexShrink: 0, color: 'var(--text-subtle)' }}>{pw.line(c.appName, c.at, lang)}</span>
+                  </div>
+                  {c.said && (
+                    <div data-testid="alert-said" style={{ fontSize: 11, color: 'var(--text-subtle)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      “{c.said}”
+                    </div>
+                  )}
                 </div>
               ))}
               {money.length > 0 && <div style={{ color: 'var(--text-subtle)', marginTop: 4 }}>{pw.note}</div>}

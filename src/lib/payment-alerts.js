@@ -37,7 +37,16 @@ const APP_NAMES = {
 // collect request ("Ramesh sent you a request for ₹450") is the classic UPI
 // scam: it must never look like a payment. Found by the independent check,
 // 10 Dec 2026.
-const NOT_A_PAYMENT = /\b(?:request(?:ed|s)?|collect|failed|failure|declined|unsuccessful|revers(?:ed|al)|credited\s+back|will\s+not\s+be\s+credited|not\s+credited|pending|cash\s*backs?|refund(?:s|ed)?|rewards?|bonus(?:es)?|referr\w*|charge\s*back|cred\s*cash|repay\w*|postpaid|under\s+review|collection|today|others|days?\s+back|salary|subsidy|dbt\w*|claim|maturity|expir\w*|won|win|scratch|offer|instantly|bill\s+(?:of|payment|due|amount|generated|is)|(?:your|card|electricity|mobile|postpaid)\s+bill|due|statement|loan|credit\s+line|pre-?approved|instant\s+credit|credit\s+card|emi|credit\s+limit|mistake|interest|self\s+transfer|own\s+account|top-?up|add(?:ed)?\s+money|money\s+added|wallet|remind(?:er)?|last\s+(?:month|week|year)|ago|from\s+you|by\s+you|send\s+.{0,20}\bback|yesterday|tomorrow|summary|this\s+(?:month|week)|passbook|will\s+be|awaiting|processing|on\s+hold|gift\s*card|gold|debit(?:ed)?)\b/i;
+const NOT_A_PAYMENT = /\b(?:request(?:ed|s)?|collect|failed|failure|declined|unsuccessful|revers(?:ed|al)|credited\s+back|will\s+not\s+be\s+credited|not\s+credited|pending|cash\s*backs?|refund(?:s|ed)?|rewards?|bonus(?:es)?|referr\w*|charge\s*back|cred\s*cash|repay\w*|postpaid|under\s+review|collection|today|others|days?\s+back|salary|subsidy|dbt\w*|claim|maturity|expir\w*|payment\s+link|invoice|split|has\s+been\s+blocked|is\s+blocked|being\s+verified|under\s+verification|timed\s+out|in\s+progress|deemed|lien|frozen|settle\w*|voucher|coupon|incentive|commission|sweep|prize|lucky|enter\s+(?:your\s+)?(?:upi\s+)?pin|upi\s+pin|won|win|scratch|offer|instantly|bill\s+(?:of|payment|due|amount|generated|is)|(?:your|card|electricity|mobile|postpaid)\s+bill|due|statement|loan|credit\s+line|pre-?approved|instant\s+credit|credit\s+card|emi|credit\s+limit|mistake|interest|self\s+transfer|own\s+account|top-?up|add(?:ed)?\s+money|money\s+added|wallet|remind(?:er)?|last\s+(?:month|week|year)|ago|from\s+you|by\s+you|send\s+.{0,20}\bback|yesterday|tomorrow|summary|this\s+(?:month|week)|passbook|will\s+be|awaiting|processing|on\s+hold|gift\s*card|gold|debit(?:ed)?)\b/i;
+
+// The same in Hindi and Telugu (no \\b: it does not work on Indian scripts).
+const NOT_A_PAYMENT_INDIC = /कैशबैक|रिफंड|रिफ़ंड|वापसी|इनाम|ऑफ़र|ऑफर|अनुरोध|मांग|लंबित|विफल|असफल|(?:^|[\s(])कल(?=[\s)]|$)|क्याशबैक|క్యాష్‌?బ్యాక్|రీఫండ్|రివార్డ్|ఆఫర్|అభ్యర్థన|పెండింగ్|విఫల|నిన్న|రేపు/;
+
+// "₹1.2K", "₹2L", "₹3 lakh": short forms whose amount cannot be read safely.
+const SHORT_AMOUNT = /(?:₹|rs\.?|inr)\s*[\d.,]+\s*(?:k|l|lakh|lac|lakhs|crore)\b/i;
+
+// "X sent you a payment link / an invoice / a bill split / a gift": not money.
+const SENT_YOU_A_THING = /\bsent\s+you\s+(?:a|an|the)\s+(?!payment\s+of\b)/i;
 
 // WHO PAID. A customer's payment names the payer: "Received ₹450 from Ramesh",
 // "Ramesh Kumar paid you ₹450", "from VPA ramesh@ybl". Money that names no one
@@ -45,12 +54,13 @@ const NOT_A_PAYMENT = /\b(?:request(?:ed|s)?|collect|failed|failure|declined|uns
 // mistake") is not shown against any order. A bank alert with no payer name
 // is missed too - the owner checks the app, as before - because a miss is
 // safe and a wrong "seen" is not.
-const NOT_A_PAYER = /^(?:you|your|ur|my|self|own|the|a\/?c\b|acct|account|wallet|bank|upi|imps|neft|rtgs|vpa|rs|inr|mistake|cash|atm|cdm|interest|customers?|google\s*pay|gpay|phonepe|paytm|bhim|cred|amazon|flipkart|mobikwik|freecharge)\b|\b(?:a\/c|account|wallet|bank\b|customers?$)/i;
+const NOT_A_PAYER = /^(?:you|your|ur|my|myself|unknown|self|own|the|a\/?c\b|acct|account|wallet|bank|upi|imps|neft|rtgs|vpa|rs|inr|mistake|cash|atm|cdm|interest|customers?|google\s*pay|gpay|phonepe|paytm|bhim|cred|amazon|flipkart|mobikwik|freecharge)\b|\b(?:a\/c|account|wallet|bank\b|customers?$)/i;
 
 function cleanPayer(raw) {
   let p = String(raw || '')
     .replace(/\s+(?:on|via|ref\w*|dated|through|using|in|into|to|for|has|is|at|upi|towards|and|with|if)\b.*$/i, '')
-    .replace(/\s+-\s.*$/, '')                                           // "Ramesh Kumar - money is on the way"
+    .replace(/\s+-\s.*$/, '')
+    .replace(/\s+(?:a\/c|acct|account|[sdw]\/o|c\/o)\b.*$/i, '')     // "SHARMA STORE A/c XX12", "RAMESH S/O SURESH"                                           // "Ramesh Kumar - money is on the way"
     .replace(/[.,;:!|]+.*$/, '')
     .replace(/^(?:payment|money)\s+received\s+|^received\s+/i, '')     // GPay title "Payment received" + body
     .replace(/^(?:paytm|phonepe|gpay|google\s*pay|bhim)\s+user\s+/i, '')
@@ -66,7 +76,7 @@ function cleanPayer(raw) {
 
 /** The payer's UPI ID or name, or '' when the alert names no one. */
 export function payerOf(text) {
-  const t = String(text || '');
+  const t = String(text || '').replace(/\s+[sdwc]\/o\s+[^.,;|]*/gi, '');   // "RAMESH KUMAR S/O SURESH KUMAR"
   const vpa = t.match(/(?<![\w.-])([a-z0-9][a-z0-9._]{1,}@[a-z]{2,})\b/i);
   if (vpa) return vpa[1];
   const tries = [
@@ -86,7 +96,7 @@ export function payerOf(text) {
 
 // "Avl bal INR 12,345.00" is a balance, not the payment. Taken out before the
 // amount is read, wherever it sits in the text.
-const BALANCE = /(?:(?:\b(?:avl|avail|available|a\/c|acct|total|closing|clear)\.?\s*)?\bbal(?:ance)?(?:\s+of)?|\b(?:avl|avlbl|avbl|avail(?:able)?)\.?\s*(?:amt|amount)|\blimit\s*(?:left|remaining|available)?)\.?\s*(?:is\s*)?[:\-]?\s*(?:rs\.?|inr|₹)\s*[\d,]+(?:\.\d{1,2})?/gi;
+const BALANCE = /(?:(?:\b(?:avl|avail|available|a\/c|acct|total|closing|clear)\.?\s*)?\bbal(?:ance)?(?:\s+of)?|\b(?:avl|avlbl|avbl|avail(?:able)?)\.?\s*(?:amt|amount)|\blimit\s*(?:left|remaining|available)?)\.?\s*(?:is\s*)?(?:\(\s*(?:inr|rs)\s*\))?[:\-]?\s*(?:(?:rs\.?|inr|₹)\s*)?[\d,]+(?:\.\d{1,2})?(?:\s*(?:inr|cr))?/gi;
 
 // One payment often raises two or three alerts (PhonePe, then the bank app,
 // then the same alert again). Same amount within this time = one payment.
@@ -106,8 +116,9 @@ export function creditsFromAlerts(alerts) {
     const at = Number(a?.at);
     const text = String(a?.text || '');
     if (!text || !Number.isFinite(at)) continue;
-    if (NOT_A_PAYMENT.test(text)) continue;
+    if (NOT_A_PAYMENT.test(text) || NOT_A_PAYMENT_INDIC.test(text) || SENT_YOU_A_THING.test(text)) continue;
     const clean = text.replace(BALANCE, ' ');
+    if (SHORT_AMOUNT.test(clean)) continue;
     // "Total collection today ₹450. Received ₹50 from Ramesh": two figures,
     // and no safe way to know which one was paid. Left out.
     const figures = new Set((clean.match(/(?:₹|rs\.?|inr)\s*[\d,]+(?:\.\d{1,2})?/gi) || [])
@@ -124,6 +135,9 @@ export function creditsFromAlerts(alerts) {
       app: a.app || '',
       appName: appName(a.app),
       at,
+      // The app's own words, shown under the line so the owner reads what the
+      // alert really said before tapping Received. Stays on the phone.
+      said: text.replace(/\s+/g, ' ').trim().slice(0, 160),
     });
   }
   return out;

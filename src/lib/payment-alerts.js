@@ -84,7 +84,7 @@ export function payerOf(text) {
     /\b(?:sent|paid)\s+to\s+you\s+by\s+([A-Za-z][A-Za-z .'-]{1,40})/i,
     /\breceived\s+from\s+([A-Za-z][A-Za-z .'-]{1,40})/i,
     /\bfrom\s+([A-Za-z][A-Za-z .'-]{1,40})/i,
-    /\bUPI\/P2[AM]\/\d+\/([A-Za-z][A-Za-z .'-]{1,40}?)(?:\s*[-/]|$)/i,          // bank: UPI/P2M/ref/NAME
+    /\bUPI\/P2[AM]\/\d+\/([A-Za-z][A-Za-z .'-]{1,40}?)(?:\s*[-/]|\s*\r?\n|\s+not\s+you\b|\s+axis\s+bank\b|\.\s|$)/i,          // bank: UPI/P2M/ref/NAME
   ];
   for (const re of tries) {
     const m = t.match(re);

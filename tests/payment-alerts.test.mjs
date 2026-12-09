@@ -310,3 +310,14 @@ test('bank reversal codes and other-language "returned" words are not money in; 
   assert.equal(creditsFromAlerts([alert(P, 'Received ₹450 from Ramesh Kumar. Never share your UPI PIN to receive money', T0)]).length, 1)
   assert.equal(creditsFromAlerts([alert('bank', 'Dear UPI user A/C X1234 credited by Rs450.00 on date 09Dec26 trf from RAMESH KUMAR Refno 634512345678. Never share UPI PIN. -SBI', T0)]).length, 1)
 })
+
+test("Axis Bank's multi-line credit SMS names the payer", () => {
+  const multi = 'INR 450.00 credited\nA/c no. XX1234\n09-12-26, 14:02:11 IST\nUPI/P2A/634512345678/RAMESH KUMA\nNot you? SMS BLOCKUPI Cust ID to 919951860002\nAxis Bank'
+  for (const text of [multi, multi.replace(/\n/g, ' ')]) {
+    const c = creditsFromAlerts([alert('bank', text, T0)])
+    assert.equal(c.length, 1, text)
+    assert.equal(c[0].amount, 450)
+    assert.equal(c[0].party, 'RAMESH KUMA')
+  }
+  assert.equal(creditsFromAlerts([alert('bank', 'INR 450.00 credited to A/c no. XX1234 UPI/P2A/634512345678/RAMESH KUMAR - Axis Bank', T0)])[0].party, 'RAMESH KUMAR')
+})

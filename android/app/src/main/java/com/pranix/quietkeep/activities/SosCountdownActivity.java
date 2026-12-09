@@ -91,6 +91,9 @@ public class SosCountdownActivity extends Activity {
         }
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
+        // Opened from the SOS banner or by Android itself: the banner is done.
+        com.pranix.quietkeep.services.SosLauncher.clearNotification(this);
+
         buildUi();
         vibrate(new long[]{0, 300, 150, 300});
         journal("triggered", new JSONObject(), null);
@@ -266,6 +269,16 @@ public class SosCountdownActivity extends Activity {
         // Whether cancelled, fired, or closed: once this screen is gone, a new
         // trigger may start a new countdown.
         active = false;
+    }
+
+    /**
+     * Asked again while the countdown is up (the banner AND the direct start,
+     * or a second SOS): keep the countdown that is running; never restart it.
+     */
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        com.pranix.quietkeep.services.SosLauncher.clearNotification(this);
     }
 
     @Override

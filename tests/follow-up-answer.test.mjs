@@ -129,6 +129,14 @@ test('a keep created in the future is not pending', () => {
   assert.equal(isPendingQuestion(skewed, NOW), false)
 })
 
+test('a question stamped a few seconds ahead (database clock) is still pending', () => {
+  // The row's created_at is the database's clock; NOW is the server's. A
+  // spoken "yes" right after the question must not be lost to that skew.
+  assert.equal(isPendingQuestion(pending({ created_at: new Date(NOW + 3).toISOString() }), NOW), true)
+  assert.equal(isPendingQuestion(pending({ created_at: new Date(NOW + 4_000).toISOString() }), NOW), true)
+  assert.equal(isPendingQuestion(pending({ created_at: new Date(NOW + 6_000).toISOString() }), NOW), false)
+})
+
 test('a malformed created_at does not throw and does not count as pending', () => {
   assert.equal(isPendingQuestion(pending({ created_at: 'not a date' }), NOW), false)
   assert.equal(isPendingQuestion(null, NOW), false)

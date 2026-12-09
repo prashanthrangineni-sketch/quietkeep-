@@ -71,6 +71,9 @@ function isFutureInstant(value, nowMs) {
 // 30 September ran 11:03, 11:04, 11:04 — three attempts inside ninety seconds.
 export const FOLLOW_UP_WINDOW_MS = 5 * 60 * 1000
 
+// How far the database's clock may run ahead of the server's.
+const CLOCK_SKEW_MS = 5_000
+
 // An answer is SHORT. This is the main guard and it is worth stating plainly:
 // "five minutes" is an answer, "remind me to call Ramesh about the invoice
 // tomorrow" is not, even if a question happens to be open.
@@ -112,8 +115,14 @@ export function isPendingQuestion(keep, nowMs = Date.now()) {
   const createdMs = Date.parse(keep.created_at || '')
   if (!Number.isFinite(createdMs)) return false
 
+  // The row's created_at comes from the database's clock and nowMs from the
+  // server's; the two can differ by a little either way. A question stamped a
+  // few seconds "in the future" is still the question just asked. Only a few
+  // seconds: a row a minute or more ahead is skew we do not trust. (A real
+  // "yes" was being ignored when the database clock ran a little ahead; the
+  // t14 test showed it as an occasional failure.)
   const age = nowMs - createdMs
-  return age >= 0 && age <= FOLLOW_UP_WINDOW_MS
+  return age >= -CLOCK_SKEW_MS && age <= FOLLOW_UP_WINDOW_MS
 }
 
 /**

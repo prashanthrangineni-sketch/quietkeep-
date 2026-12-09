@@ -62,7 +62,8 @@ test('the app lock screen carries its own SOS (it replaces the whole app)', () =
 test('Drive Mode SOS starts at once and never reloads the page (a reload re-runs the app lock)', () => {
   const drive = read('src/app/drive/page.jsx')
   assert.ok(!/window\.location\.href\s*=\s*'\/emergency'/.test(drive))
-  assert.equal((drive.match(/(?<!function )startDriveSos\(\)/g) || []).length, 3, 'old voice "sos", the mic check and the SOS tile')
+  assert.equal((drive.match(/(?<!function )startDriveSos\(\)/g) || []).length, 2, 'the mic check and the SOS tile')
+  assert.ok(drive.includes("split(/\\s+/).length <= 3"), 'a question that only mentions SOS does not start one')
   assert.ok(drive.includes("triggerSOS('drive'"))
 })
 

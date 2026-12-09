@@ -444,7 +444,9 @@ export default function DriveModePage() {
 
   function handleVoiceCommand(cmd) {
     // SOS and emergency numbers first, before maps or contacts (safety rule).
-    if (isSosUtterance(cmd) || /\bsos\b/.test(cmd)) { startDriveSos(); return; }
+    // A short command with the word SOS ("sos", "send sos") counts; a question
+    // that only mentions it ("what does sos mean") does not.
+    if (isSosUtterance(cmd) || (/\bsos\b/.test(cmd) && cmd.trim().split(/\s+/).length <= 3)) { startDriveSos(); return; }
     const emergencyNumber = emergencyCallNumber(cmd);
     if (emergencyNumber) {
       drivespeak(`Calling ${emergencyNumber.split('').join(' ')}.`);
@@ -498,8 +500,6 @@ export default function DriveModePage() {
       recordUpkeep({ event: 'fuel', litres: litres || null, amountRupees: rupees || null });
     } else if (/(service|serviced|servicing)/.test(cmd) && /(done|finished|complete|over)/.test(cmd)) {
       recordUpkeep({ event: 'service' });
-    } else if (cmd.includes('sos')) {
-      startDriveSos();
     } else if (cmd.includes('save last 60') || cmd.includes('save 60') || cmd.includes('black box') || cmd.includes('save record')) {
       drivespeak('Saving. Recording fifteen more seconds.');
       freezeBlackbox('voice_save').then((r) => {

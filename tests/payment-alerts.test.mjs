@@ -293,3 +293,20 @@ test('cancelled, recalled, returned and redeemed money is not money in; ordinary
     [P, 'Received ₹450 from Sipra Das'], [P, 'Received ₹450 from Retail Mart'],
   ]) assert.equal(creditsFromAlerts([alert(app, text, T0)]).length, 1, text)
 })
+
+test('bank reversal codes and other-language "returned" words are not money in; a UPI PIN safety footer is not a reason to drop', () => {
+  const P = 'com.phonepe.app'
+  for (const text of [
+    'Acct XX234 credited with Rs 450.00 on 09-Dec-26 - RFND UPI 634512345678 from RAMESH KUMAR',
+    'Rs.450.00 credited to Kotak a/c XX1234 - AUTO REV UPI 634512345678 from RAMESH KUMAR',
+    'INR 450.00 CREDITED to your account XXX1234 towards CR ADJ of UPI from RAMESH KUMAR - Canara Bank',
+    'Rs.450 Credited to A/c ...1234 - Dispute resolved, UPI/634512345678 from RAMESH KUMAR - BOB',
+    'Rs 450.00 credited to A/C X1234 by TXN REV from RAMESH KUMAR',
+    'INR 450.00 credited to A/c no. XX1234 UPI/P2A/634512345678/RAMESH KUMAR/RETURN - Axis Bank',
+  ]) assert.equal(creditsFromAlerts([alert('bank', text, T0)]).length, 0, text)
+  for (const w of ['निरस्त', 'वापिस', 'लौटाया गया', 'रिवर्स', 'తిరస్కరించబడింది', 'రివర్స్', 'ফেরত', 'திரும்பப் பெறப்பட்டது', 'ಹಿಂತಿರುಗಿಸಲಾಗಿದೆ'])
+    assert.equal(creditsFromAlerts([alert(P, `Received ₹450 from Ramesh Kumar - ${w}`, T0)]).length, 0, w)
+  assert.equal(creditsFromAlerts([alert(P, 'Ramesh Kumar has sent you ₹450. Enter UPI PIN to receive', T0)]).length, 0)
+  assert.equal(creditsFromAlerts([alert(P, 'Received ₹450 from Ramesh Kumar. Never share your UPI PIN to receive money', T0)]).length, 1)
+  assert.equal(creditsFromAlerts([alert('bank', 'Dear UPI user A/C X1234 credited by Rs450.00 on date 09Dec26 trf from RAMESH KUMAR Refno 634512345678. Never share UPI PIN. -SBI', T0)]).length, 1)
+})

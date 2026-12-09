@@ -249,3 +249,24 @@ test('each line keeps the app\'s own words for the owner to read', () => {
   assert.ok(jsx.includes('data-testid="alert-said"'))
   assert.ok(jsx.includes("'qk_biz_payment_credits_v2'"))
 })
+
+test('returned transfers, loyalty coins, mandates and wallet loads are not money in; the balance is never shown', () => {
+  for (const [app, text] of [
+    ['bank', 'Rs 450.00 credited to A/C X1234 - IMPS return from RAMESH KUMAR (invalid account)'],
+    ['bank', 'NEFT returned: Rs.4,500.00 credited to a/c XX1234 from RAMESH KUMAR. Reason: Beneficiary account closed'],
+    ['bank', 'INR 450.00 has been CREDITED to your account XXX1234 towards RTN of IMPS from RAMESH KUMAR'],
+    ['com.tatadigital.tcp', 'Tata Neu: Received 450 NeuCoins (₹450) from Croma'],
+    ['com.mobikwik_new', 'MobiKwik: ₹450 SuperCash received from Ramesh Kumar'],
+    ['x', 'Ramesh Kumar has paid you ₹1? Verify your account by paying ₹1 back'],
+    ['com.dreamplug.androidapp', 'Received ₹450 on your RuPay card from RAMESH KUMAR'],
+    ['bank', 'Rs 1,500.00 received via e-NACH from RAMESH KUMAR - SIP'],
+    ['in.amazon.mShop.android.shopping', 'Amazon Pay: ₹450 received from Ramesh Kumar added to Amazon Pay balance'],
+  ]) assert.equal(creditsFromAlerts([alert(app, text, T0)]).length, 0, text)
+  const shop = creditsFromAlerts([alert('bank', 'Rs 450 credited to A/C X1234 from SHARMA KIRANA STORE A/c XX5678', T0)])
+  assert.equal(shop[0].party, 'SHARMA KIRANA STORE')
+  const bal = creditsFromAlerts([alert('bank', 'Rs.450.00 credited to A/c XX1234 by UPI from RAMESH KUMAR. Avl Bal Rs.12,345.00', T0)])
+  assert.equal(bal[0].amount, 450)
+  assert.ok(!/12,345/.test(bal[0].said), bal[0].said)
+  const jsx = readFileSync(new URL('../src/components/biz/PendingUpiOrders.jsx', import.meta.url), 'utf8')
+  assert.ok(/WebkitLineClamp: 3/.test(jsx), 'the words wrap to three lines instead of a cut-off single line')
+})

@@ -188,7 +188,7 @@ export default function PendingUpiOrders({ accessToken, onSettled }) {
                     <span style={{ flexShrink: 0, color: 'var(--text-subtle)' }}>{pw.line(c.appName, c.at, lang)}</span>
                   </div>
                   {c.said && (
-                    <div data-testid="alert-said" style={{ fontSize: 11, color: 'var(--text-subtle)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    <div data-testid="alert-said" style={{ fontSize: 11, color: 'var(--text-subtle)', overflow: 'hidden', display: '-webkit-box', WebkitLineClamp: 3, WebkitBoxOrient: 'vertical', overflowWrap: 'anywhere' }}>
                       “{c.said}”
                     </div>
                   )}

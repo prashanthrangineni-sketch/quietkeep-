@@ -13,6 +13,7 @@
 import { useEffect, useState, useCallback, useRef } from 'react';
 import { usePathname } from 'next/navigation';
 import { triggerSOS, nativeSosAvailable } from '@/lib/sos';
+import { lockLayout } from '@/lib/lock-layout';
 
 // SAFETY RULE (10 Dec 2026): SOS never waits for a fingerprint. The lock and
 // "Verifying…" screens below cover the whole app, Aaria dock and Emergency
@@ -66,18 +67,13 @@ const BACKGROUND_LOCK_MS = 5 * 60 * 1000; // 5 minutes
 
 export default function BiometricGate({ children }) {
   const [status, setStatus] = useState('checking'); // checking | unlocked | locked
-  // Once the app has been open, re-locking must not unmount it: unmounting
+  // Once the app has been shown, re-locking must not unmount it: unmounting
   // stops the Ride crash watch and Drive's ride guard (and any crash
-  // countdown) without telling anyone. So after the first unlock the app stays
-  // mounted, hidden and inert, under the lock screen.
-  const [everUnlocked, setEverUnlocked] = useState(false);
-  useEffect(() => { if (status === 'unlocked') setEverUnlocked(true); }, [status]);
-  const keepMounted = (screen) => (everUnlocked ? (
-    <>
-      <div hidden inert="" aria-hidden="true">{children}</div>
-      {screen}
-    </>
-  ) : screen);
+  // countdown) without telling anyone. So the app always sits in the SAME
+  // wrapper (React keeps it mounted only if the structure never changes),
+  // shown when unlocked and hidden + inert under the lock screen. Before the
+  // app has been shown once (cold start, locked) it is not mounted at all.
+  const shownOnce = useRef(false);
   const pathname = usePathname();
   const backgroundTimeRef = useRef(null);
 
@@ -169,10 +165,11 @@ export default function BiometricGate({ children }) {
   }, [runGate]);
 
   // Checking: render minimal loading state
+  let screen = null;
   if (status === 'checking' && !isPublicPath(pathname)) {
-    return keepMounted(
+    screen = (
       <div style={{
-        position: 'fixed', inset: 0, zIndex: 9999,
+        position: 'fixed', inset: 0, zIndex: 99990, // over app toasts (9999), under the crash alert (99999)
         background: 'var(--background, var(--bg))',
         display: 'flex', alignItems: 'center', justifyContent: 'center',
       }}>
@@ -186,10 +183,10 @@ export default function BiometricGate({ children }) {
   }
 
   // Locked: show lock screen with retry button
-  if (status === 'locked') {
-    return keepMounted(
+  else if (status === 'locked') {
+    screen = (
       <div style={{
-        position: 'fixed', inset: 0, zIndex: 9999,
+        position: 'fixed', inset: 0, zIndex: 99990, // over app toasts (9999), under the crash alert (99999)
         background: 'var(--background, var(--bg))',
         display: 'flex', alignItems: 'center', justifyContent: 'center',
         flexDirection: 'column', gap: 16,
@@ -216,6 +213,6 @@ export default function BiometricGate({ children }) {
     );
   }
 
-  // Unlocked: render children normally
-  return children;
+  if (!screen) shownOnce.current = true;
+  return lockLayout({ children, screen, shownOnce: shownOnce.current });
 }

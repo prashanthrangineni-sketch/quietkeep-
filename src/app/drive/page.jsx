@@ -14,7 +14,7 @@ import { speak, cancelSpeech } from '@/components/VoiceTalkback';
 
 import { useState, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
-import { triggerSOS } from '@/lib/sos';
+import { triggerSOS, isSosUtterance, emergencyCallNumber } from '@/lib/sos';
 import { supabase } from '@/lib/supabase';
 import { isNavigationRequest, extractDestination, navigationUrl } from '@/lib/intent-executor';
 import {
@@ -54,7 +54,7 @@ export default function DriveModePage() {
     const r = await triggerSOS('drive', { navigate: (p) => router.push(p) });
     if (r.path === 'native' && r.started) drivespeak('S O S. Ten seconds to cancel.');
     else if (r.path === 'native' && r.reason === 'already_running') drivespeak('S O S is already running.');
-    else if (r.path === 'native') router.push('/emergency?sos=1');
+    else if (r.path === 'native') { drivespeak('S O S could not start. Calling 1 1 2.'); try { window.location.href = 'tel:112'; } catch { } }
   }
   const { user, accessToken, loading: authLoading } = useAuth();
   useAndroidBack();
@@ -443,6 +443,14 @@ export default function DriveModePage() {
   }
 
   function handleVoiceCommand(cmd) {
+    // SOS and emergency numbers first, before maps or contacts (safety rule).
+    if (isSosUtterance(cmd) || /\bsos\b/.test(cmd)) { startDriveSos(); return; }
+    const emergencyNumber = emergencyCallNumber(cmd);
+    if (emergencyNumber) {
+      drivespeak(`Calling ${emergencyNumber.split('').join(' ')}.`);
+      try { window.location.href = `tel:${emergencyNumber}`; } catch { }
+      return;
+    }
     // "navigate to X" / "set location to X" / "take me to X" → start the route.
     // Previously every Maps command opened the bare map with no destination.
     const destination = isNavigationRequest(cmd) ? extractDestination(cmd) : '';

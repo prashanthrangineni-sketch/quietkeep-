@@ -62,14 +62,45 @@ test('the app lock screen carries its own SOS (it replaces the whole app)', () =
 test('Drive Mode SOS starts at once and never reloads the page (a reload re-runs the app lock)', () => {
   const drive = read('src/app/drive/page.jsx')
   assert.ok(!/window\.location\.href\s*=\s*'\/emergency'/.test(drive))
-  assert.equal((drive.match(/(?<!function )startDriveSos\(\)/g) || []).length, 2, 'voice "sos" and the SOS tile')
+  assert.equal((drive.match(/(?<!function )startDriveSos\(\)/g) || []).length, 3, 'old voice "sos", the mic check and the SOS tile')
   assert.ok(drive.includes("triggerSOS('drive'"))
 })
 
-test('re-locking keeps the app mounted (crash watch keeps running), hidden under the lock', () => {
+test('re-locking keeps the app mounted: the app is always the same <div> in the same place', async () => {
+  // React keeps a component mounted only while it stays the same element type
+  // in the same position. (Also run with a real renderer during the PR: the
+  // app mounts once and is never unmounted across lock / unlock.)
+  const { lockLayout } = await import('../src/lib/lock-layout.js')
+  const kids = 'APP'
+  const at = (o) => lockLayout({ children: kids, ...o }).props.children
+  const states = [
+    at({ screen: null, shownOnce: true }),          // unlocked
+    at({ screen: 'VERIFYING', shownOnce: true }),   // re-lock: checking
+    at({ screen: 'LOCKED', shownOnce: true }),      // locked
+  ]
+  for (const [app, screen] of states) {
+    assert.equal(app.type, 'div')
+    assert.equal(app.props.children, kids)
+    assert.ok(screen === null || typeof screen === 'string')
+  }
+  assert.equal(states[0][0].props.hidden, false)
+  assert.equal(states[1][0].props.hidden, true)
+  assert.equal(states[1][0].props.inert, '')
+  // Cold start, locked: the app is not mounted at all behind the lock.
+  assert.equal(at({ screen: 'LOCKED', shownOnce: false })[0], null)
   const gate = read('src/components/BiometricGate.jsx')
-  assert.equal((gate.match(/return keepMounted\(/g) || []).length, 2)
-  assert.ok(/<div hidden inert="" aria-hidden="true">\{children\}<\/div>/.test(gate))
+  assert.ok(gate.includes('return lockLayout({ children, screen, shownOnce: shownOnce.current })'))
+  assert.ok(!/\n  return children;/.test(gate), 'no second shape when unlocked')
+  assert.ok(gate.includes("zIndex: 99990"), 'lock screen above app toasts, below the crash alert')
+})
+
+test('Drive mic: SOS and emergency numbers come before maps and contacts', () => {
+  const drive = read('src/app/drive/page.jsx')
+  const h = drive.indexOf('function handleVoiceCommand(cmd) {')
+  const sos = drive.indexOf('startDriveSos(); return;', h)
+  const call = drive.indexOf('emergencyCallNumber(cmd)', h)
+  const maps = drive.indexOf('isNavigationRequest(cmd)', h)
+  assert.ok(h > 0 && sos > h && call > h && sos < maps && call < maps)
 })
 
 test('a failed SOS start offers 112, it is not reported as "already running"', () => {

@@ -1,4 +1,5 @@
 import { engineHeaders } from './aaria-pass.js';
+import { fingerprintCategory } from './action-levels.js';
 // src/lib/aaria-act.js
 // Aaria as the ACTION BRAIN (SOT P1).
 //
@@ -103,6 +104,14 @@ export async function aariaAssist(text, { userId, lang = 'en', scope = 'read' } 
       engine_used: understood.engine_used || 'aaria',
       reason: intent === 'unknown' ? 'unknown_intent' : 'low_confidence',
     };
+  }
+
+  // Paying, sharing location and deleting need the fingerprint (founder
+  // decision, 9 Dec 2026; src/lib/action-levels.js). This automatic path has
+  // no fingerprint, so it never asks the engine to act on one - whatever the
+  // scope. The sentence goes on through the capture route's own gate.
+  if (fingerprintCategory(String(intent))) {
+    return { handled: false, intent, confidence, engine_used: understood.engine_used || 'aaria', reason: 'needs_fingerprint' };
   }
 
   const acted = await postJSON('/api/voice/act', {

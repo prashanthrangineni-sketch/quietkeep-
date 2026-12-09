@@ -775,6 +775,38 @@ export default function Dashboard() {
         return;
       }
       const data = res.data;
+      // FINGERPRINT FIRST (founder decision, 9 Dec 2026): paying, sharing
+      // location and deleting ask for the server-checked fingerprint - the
+      // same proof the Aaria dock uses (src/lib/biometric-proof-client.js).
+      // On the website, or a phone with no fingerprint, nothing is done and
+      // the person is told why. Only those three kinds (fingerprint_category):
+      // everything else on this screen, calls included, is as before.
+      if (data?.needs_biometric && data.fingerprint_category) {
+        const { confirmWithDeviceKey, proofFailureLine } = await import('@/lib/biometric-proof-client');
+        const { getCancelledPrompt } = await import('@/lib/voice-gate');
+        if (data.tts_response) speak(data.tts_response, { lang: data.assistant?.language || voiceLang });
+        const proof = await confirmWithDeviceKey({
+          challenge: data.biometric_challenge,
+          keyIds: data.biometric_key_ids || [],
+          reason: data.prompt_reason || undefined,
+          accessToken: freshToken,
+        });
+        let line = proof.ok ? null : (proofFailureLine(proof.reason, voiceLang) || getCancelledPrompt(voiceLang));
+        if (proof.ok) {
+          const again = await safeFetch('/api/voice/capture', {
+            method: 'POST',
+            body: JSON.stringify({ transcript: commandText, source: listening ? 'voice' : 'text', workspace_id: null, language: voiceLang || 'en-IN', biometric_proof: proof.proof }),
+            token: freshToken,
+            retries: 0,   // a proof is single-use: never sent twice
+          });
+          // A proof the server refused is never retried.
+          line = (!again.error && again.data && !again.data.needs_biometric && again.data.tts_response) || getCancelledPrompt(voiceLang);
+        }
+        speak(line, { lang: voiceLang });
+        showToast(line);
+        setContent('');
+        return;
+      }
       const saved = data.keep || data.intent;
       if (saved) {
         setIntents(prev => [saved, ...prev]);

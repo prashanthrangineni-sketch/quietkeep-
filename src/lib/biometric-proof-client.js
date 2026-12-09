@@ -7,6 +7,15 @@
 // server checks it (src/lib/biometric-proof.js). No proof, no action.
 
 const LINES = {
+  // The website (or any browser): there is no fingerprint reader the server
+  // can trust there, and no server-checked passcode exists to fall back on,
+  // so a fingerprint-level action is refused, never done (founder decision,
+  // 9 Dec 2026: paying, sharing location, deleting).
+  app_only: {
+    en: 'This needs your fingerprint, which works only in the QuietKeep phone app. Nothing was done.',
+    hi: 'इसके लिए आपका फ़िंगरप्रिंट चाहिए, जो सिर्फ़ QuietKeep फ़ोन ऐप में काम करता है। कुछ नहीं किया गया।',
+    te: 'దీనికి మీ వేలిముద్ర కావాలి, అది QuietKeep ఫోన్ యాప్‌లో మాత్రమే పనిచేస్తుంది. ఏమీ చేయలేదు.',
+  },
   update_app: {
     en: 'Fingerprint confirmation needs the latest QuietKeep app. Please update it from the Play Store.',
     hi: 'फ़िंगरप्रिंट से पुष्टि के लिए QuietKeep का नया ऐप चाहिए। कृपया Play Store से अपडेट करें।',
@@ -37,6 +46,15 @@ function plugin() {
   return p && typeof p.sign === 'function' ? p : null;
 }
 
+/** Running inside the QuietKeep phone app (not a browser)? */
+function inPhoneApp() {
+  try {
+    return typeof window !== 'undefined' && window.Capacitor?.isNativePlatform?.() === true;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * @param {object} o
  *   challenge   from the server's needs_biometric reply
@@ -48,7 +66,9 @@ function plugin() {
  */
 export async function confirmWithDeviceKey({ challenge, keyIds = [], reason, accessToken, fetchImpl } = {}) {
   const P = plugin();
-  if (!P) return { ok: false, reason: 'update_app' };
+  // No plugin: a browser has no fingerprint at all; an older app build has
+  // no fingerprint proof yet. Either way nothing is done.
+  if (!P) return { ok: false, reason: inPhoneApp() ? 'update_app' : 'app_only' };
   if (!challenge) return { ok: false, reason: 'no_challenge' };
   const doFetch = fetchImpl || fetch;
   try {

@@ -31,7 +31,8 @@ for (const i of ['attendance', 'stock', 'payroll']) {
 check('an unknown word still parses to note', parse({ intent: 'gst_filing', confidence: 0.9 }).intent === 'note')
 
 // ── the level table ─────────────────────────────────────────────────────────
-check('delete -> delete_note, spoken yes', BRAIN_TYPE.delete === 'delete_note' && levelFor({ type: 'delete_note' }) === LEVEL.SPOKEN_YES)
+// Founder decision, 9 Dec 2026: deleting needs the fingerprint (was spoken yes).
+check('delete -> delete_note, fingerprint (PIN) level', BRAIN_TYPE.delete === 'delete_note' && levelFor({ type: 'delete_note' }) === LEVEL.PIN)
 check('pay -> money_transfer, PIN', BRAIN_TYPE.pay === 'money_transfer' && levelFor({ type: 'money_transfer' }) === LEVEL.PIN)
 check('none -> no action', levelFor({ type: 'none' }) === LEVEL.NO_ACTION)
 check('confirm -> no action', levelFor({ type: 'confirm' }) === LEVEL.NO_ACTION)
@@ -116,8 +117,8 @@ const items = [
   check('"last expense entry" -> the newest expense', last.match?.id === 'k6', JSON.stringify(last))
   check('empty list -> none', matchKeepForDelete([], { text: 'delete gym' }).none === true)
 
-  check('read-back question names the item, asks yes or no',
-    deleteQuestion({ match: items[0] }, 'en-IN') === "Delete 'Call Ravi tomorrow'? Yes or no?", deleteQuestion({ match: items[0] }, 'en-IN'))
+  check('read-back question names the item, asks for the fingerprint',
+    deleteQuestion({ match: items[0] }, 'en-IN') === "Delete 'Call Ravi tomorrow'? Confirm with your fingerprint.", deleteQuestion({ match: items[0] }, 'en-IN'))
   check('ambiguous -> "which one"', /Which one/.test(deleteQuestion(amb, 'en-IN')) && /rent/.test(deleteQuestion(amb, 'en-IN')))
   check('not found -> asks which item', /could not find/.test(deleteQuestion(none, 'en-IN')))
   check('Hindi read-back', /हटा दूँ/.test(deleteQuestion({ match: items[1] }, 'hi-IN')))
@@ -136,10 +137,16 @@ const items = [
   for (const t of ['no', 'vaddu', 'nahi', 'వద్దు', 'नहीं']) check(`"${t}" answers no`, readDeleteAnswer(t) === 'no')
   for (const t of ['haan aur Ravi ko call karo', 'remind me to buy milk', 'delete everything']) check(`"${t}" is not an answer`, readDeleteAnswer(t) === 'other')
 
-  check('no yes yet -> ask_yes (the read-back)', deleteDecision({ spokenYes: false, unlocked: true, doneThisHour: 0 }).decision === DECISION.ASK_YES)
-  check('yes + phone unlocked -> do', deleteDecision({ spokenYes: true, unlocked: true, doneThisHour: 0 }).decision === DECISION.DO)
-  check('yes but phone not known unlocked -> ask_unlock', deleteDecision({ spokenYes: true, unlocked: false, doneThisHour: 0 }).decision === DECISION.ASK_UNLOCK)
-  check('yes but hourly count unknown -> refuse', deleteDecision({ spokenYes: true, unlocked: true, doneThisHour: null }).decision === DECISION.REFUSE)
+  // 9 Dec 2026: only a server-verified fingerprint (pin) carries it out.
+  check('the read-back -> ask_pin (fingerprint)', deleteDecision({ spokenYes: false, unlocked: true, doneThisHour: 0 }).decision === DECISION.ASK_PIN)
+  check('yes + phone unlocked, no fingerprint -> ask_pin, not done', deleteDecision({ spokenYes: true, unlocked: true, doneThisHour: 0 }).decision === DECISION.ASK_PIN)
+  check('yes, phone not known unlocked, no fingerprint -> ask_pin, not done', deleteDecision({ spokenYes: true, unlocked: false, doneThisHour: 0 }).decision === DECISION.ASK_PIN)
+  check('verified fingerprint -> do', deleteDecision({ spokenYes: false, unlocked: true, pin: true, doneThisHour: 0 }).decision === DECISION.DO)
+  check('pin must be exactly true (a truthy string is not a proof)', deleteDecision({ spokenYes: true, unlocked: true, pin: 'yes', doneThisHour: 0 }).decision === DECISION.ASK_PIN)
+  check('fingerprint but hourly count unknown -> refuse', deleteDecision({ spokenYes: false, unlocked: true, pin: true, doneThisHour: null }).decision === DECISION.REFUSE)
+  check('fingerprint but 5 already this hour -> refuse', deleteDecision({ spokenYes: false, unlocked: true, pin: true, doneThisHour: 5 }).reason === 'hourly_limit_reached')
+  check('fingerprint while moving -> wait until stopped', deleteDecision({ spokenYes: false, unlocked: true, pin: true, doneThisHour: 0, speedKmh: 40 }).reason === 'wait_until_stopped')
+  check('the read-back remembers which sentence it was asked for', pendingDelete([{ ...asked, details: { ...asked.details, sentence_key: 'abc' } }], now)?.sentence_key === 'abc' && pendingDelete([asked], now)?.sentence_key === null)
 
   const patch = archivePatch('2026-10-15T06:00:00.000Z')
   check('carrying it out archives: status closed + archived_at', patch.status === 'closed' && patch.loop_state === 'closed' && patch.archived_at === '2026-10-15T06:00:00.000Z')
@@ -160,7 +167,8 @@ const items = [
   check('a pending delete is read before anything else is parsed', at('pendingDelete(deleteRows)') > 0 && at('pendingDelete(deleteRows)') < firstParse)
   check('the archive is gated on the level table saying do', /delSafety\.decision !== DECISION\.DO[\s\S]{0,600}return[\s\S]{0,600}update\(archivePatch\(\)\)/.test(src))
   check('the route never hard-deletes a keep', !/from\('keeps'\)\s*\.delete\(/.test(src))
-  check('only readDeleteAnswer (isSpokenYes) leads to the archive', /said === 'yes'[\s\S]{0,1500}archivePatch/.test(src))
+  check('only a server-verified fingerprint leads to the archive', /const proofForThis = biometricCheck\?\.ok === true/.test(src) && /pin: proofForThis/.test(src) && /pin: proofForThis[\s\S]{0,2500}archivePatch/.test(src))
+  check('the first delete turn never passes the proof on', /deleteDecision\(\{ spokenYes: false, unlocked: unlockedNow, pin: false,/.test(src))
   check('a brain trip never auto-opens Maps', /parsed\.type === 'trip' && llmAssist\?\.intent === 'trip'/.test(src))
 }
 

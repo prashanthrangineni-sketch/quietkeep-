@@ -36,6 +36,15 @@ export const mockDb = {
   }
 };
 
+// Rows inserted in the same millisecond still get distinct, increasing
+// created_at values, as a real database's clock gives them, so "the newest
+// row" is never decided by a tie.
+let lastCreatedMs = 0;
+function nextCreatedAt() {
+  lastCreatedMs = Math.max(Date.now(), lastCreatedMs + 1);
+  return new Date(lastCreatedMs).toISOString();
+}
+
 function createQueryBuilder(table) {
   let filters = [];
   let isSingle = false;
@@ -76,7 +85,14 @@ function createQueryBuilder(table) {
       isDelete = true;
       return builder;
     },
-    eq(col, val) { filters.push(r => r[col] === val); return builder; },
+    // 'details->>nonce' reads a key of a JSON column as text, as PostgREST does.
+    eq(col, val) {
+      const m = /^(\w+)->>(\w+)$/.exec(col);
+      filters.push(m
+        ? (r => r[m[1]] != null && r[m[1]][m[2]] != null && String(r[m[1]][m[2]]) === String(val))
+        : (r => r[col] === val));
+      return builder;
+    },
     neq(col, val) { filters.push(r => r[col] !== val); return builder; },
     gte(col, val) { filters.push(r => r[col] !== undefined && r[col] >= val); return builder; },
     lte(col, val) { filters.push(r => r[col] !== undefined && r[col] <= val); return builder; },
@@ -166,7 +182,7 @@ function createQueryBuilder(table) {
             } else {
               const created = {
                 id: row.id || `gen_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-                created_at: new Date().toISOString(),
+                created_at: nextCreatedAt(),
                 ...row
               };
               tbl.push(created);
@@ -177,7 +193,7 @@ function createQueryBuilder(table) {
         } else {
           const created = insertData.map((row, idx) => ({
             id: row.id || `gen_${Date.now()}_${idx}`,
-            created_at: new Date().toISOString(),
+            created_at: nextCreatedAt(),
             ...row
           }));
           tbl.push(...created);
@@ -200,6 +216,9 @@ function createQueryBuilder(table) {
         }
         let matched = tbl.filter(r => filters.every(f => f(r)));
         matched.forEach(r => Object.assign(r, updateData));
+        // .update().select().maybeSingle() / .single() gives one row, as PostgREST does.
+        if (isMaybeSingle) return { data: matched[0] || null, error: null };
+        if (isSingle) return matched.length ? { data: matched[0], error: null } : { data: null, error: { code: 'PGRST116', message: 'Row not found' } };
         return { data: matched, error: null };
       }
 

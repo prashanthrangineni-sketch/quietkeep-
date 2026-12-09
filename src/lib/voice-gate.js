@@ -18,7 +18,7 @@
 //      Spoken "yes" NEVER satisfies this level.
 //      Never auto-retries more than once.
 
-import { LEVEL, DECISION, levelFor, decide } from './action-levels.js';
+import { LEVEL, DECISION, levelFor, decide, fingerprintCategory, FINGERPRINT_CATEGORY } from './action-levels.js';
 import { isSosUtterance } from './sos.js';
 
 export const UNLOCK_PROMPT_EN = 'Unlock your phone to do that.';
@@ -162,6 +162,29 @@ export function formatBiometricPromptReason(action = {}, lang = 'en') {
     if (l === 'hi') return 'फ़िंगरप्रिंट से पुष्टि करें: बुकिंग की पुष्टि करें';
     if (l === 'te') return 'ఫింగర్‌ప్రింట్‌తో నిర్ధారించండి: బుకింగ్‌ను నిర్ధారించండి';
     return 'Confirm with fingerprint: confirm business booking';
+  }
+
+  // Deleting the person's own note / reminder / document (founder decision,
+  // 9 Dec 2026), and any later delete type: name the item when known.
+  const category = fingerprintCategory(action);
+  if (type === 'delete_note' || category === FINGERPRINT_CATEGORY.DELETE) {
+    const raw = String(action?.title || action?.content || '').replace(/\s+/g, ' ').trim();
+    const item = raw.length > 60 ? `${raw.slice(0, 60)}…` : raw;
+    if (l === 'hi') return item ? `फ़िंगरप्रिंट से पुष्टि करें: '${item}' हटाएँ` : 'फ़िंगरप्रिंट से पुष्टि करें: हटाएँ';
+    if (l === 'te') return item ? `ఫింగర్‌ప్రింట్‌తో నిర్ధారించండి: '${item}' తొలగించండి` : 'ఫింగర్‌ప్రింట్‌తో నిర్ధారించండి: తొలగించండి';
+    return item ? `Confirm with fingerprint: delete '${item}'` : 'Confirm with fingerprint: delete';
+  }
+
+  // A later money or location type with no line of its own above.
+  if (category === FINGERPRINT_CATEGORY.MONEY) {
+    if (l === 'hi') return 'फ़िंगरप्रिंट से पुष्टि करें: भुगतान';
+    if (l === 'te') return 'ఫింగర్‌ప్రింట్‌తో నిర్ధారించండి: చెల్లింపు';
+    return 'Confirm with fingerprint: payment';
+  }
+  if (category === FINGERPRINT_CATEGORY.LOCATION) {
+    if (l === 'hi') return 'फ़िंगरप्रिंट से पुष्टि करें: स्थान साझा करें';
+    if (l === 'te') return 'ఫింగర్‌ప్రింట్‌తో నిర్ధారించండి: లొకేషన్ షేర్ చేయండి';
+    return 'Confirm with fingerprint: share your location';
   }
 
   // Generic fallback

@@ -65,6 +65,15 @@ function sentenceHash(s) {
   return b64url(crypto.createHash('sha256').update(normalizeSentence(s), 'utf8').digest());
 }
 
+/**
+ * The same sentence hash the challenge carries, for a question that must be
+ * answered by the fingerprint for the SAME sentence (a voice delete records
+ * it with its read-back). A hash, so no extra words of the person's are kept.
+ */
+export function sentenceKey(s) {
+  return sentenceHash(s);
+}
+
 function mac(secret, data) {
   return b64url(crypto.createHmac('sha256', secret).update(data, 'utf8').digest());
 }

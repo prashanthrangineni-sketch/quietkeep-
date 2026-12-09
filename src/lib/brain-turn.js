@@ -13,10 +13,13 @@
 //   none     a short reply ("Okay."), nothing saved
 //   confirm  a yes / no with no question pending - ask what they mean
 //   pay      never by voice: "payments are done in the app with your PIN"
-//   delete   find ONE open item, read it back, and wait for a spoken yes.
-//            Only isSpokenYes (src/lib/action-levels.js) can carry it out,
-//            and "carry out" means archive - status closed + archived_at,
-//            the same thing the app already does - never a hard delete.
+//   delete   find ONE open item, read it back, and ask for the fingerprint.
+//            Since 9 Dec 2026 (founder decision) deleting is fingerprint
+//            level: only the server-checked fingerprint proof
+//            (src/lib/biometric-proof.js) carries it out - a spoken yes
+//            alone never does. "No" still keeps it. "Carry out" means
+//            archive - status closed + archived_at, the same thing the app
+//            already does - never a hard delete.
 //
 // Pure: no I/O. The capture route does the reads and writes; every rule that
 // can be got wrong lives here, where tests/brain-turn.test.mjs can reach it.
@@ -69,9 +72,15 @@ const LINES = {
     hi: 'मैं आवाज़ से पैसे नहीं भेज सकती। पेमेंट ऐप में आपके PIN से होता है।',
   },
   delete_readback: {
-    en: (c) => `Delete '${c}'? Yes or no?`,
-    te: (c) => `'${c}' తీసేయమంటారా? అవును లేదా వద్దు చెప్పండి.`,
-    hi: (c) => `'${c}' हटा दूँ? हाँ या ना बोलिए।`,
+    en: (c) => `Delete '${c}'? Confirm with your fingerprint.`,
+    te: (c) => `'${c}' తీసేయమంటారా? మీ వేలిముద్రతో నిర్ధారించండి.`,
+    hi: (c) => `'${c}' हटा दूँ? अपने फ़िंगरप्रिंट से पुष्टि कीजिए।`,
+  },
+  // A spoken yes to a delete: not enough on its own since 9 Dec 2026.
+  delete_needs_fingerprint: {
+    en: 'Deleting needs your fingerprint. Nothing is deleted yet.',
+    te: 'తీసేయడానికి మీ వేలిముద్ర కావాలి. ఇంకా ఏదీ తీసేయలేదు.',
+    hi: 'हटाने के लिए आपका फ़िंगरप्रिंट चाहिए। अभी कुछ नहीं हटाया।',
   },
   delete_which: {
     en: (list) => `Which one should I delete: ${list}?`,
@@ -98,10 +107,13 @@ const LINES = {
     te: 'ఇప్పుడు తీసేయలేకపోయాను. అది అలాగే ఉంది.',
     hi: 'अभी हटा नहीं पाई। वह अभी भी है।',
   },
+  // Held by the hourly limit (5 fingerprint actions an hour) or when it
+  // cannot be counted. (Until 9 Dec 2026 this asked to unlock and say yes
+  // again; a yes no longer deletes anything.)
   delete_held: {
-    en: 'I have not deleted it. Unlock the phone and say yes again.',
-    te: 'ఇంకా తీసేయలేదు. ఫోన్ అన్‌లాక్ చేసి మళ్ళీ అవును అనండి.',
-    hi: 'अभी नहीं हटाया। फ़ोन अनलॉक करके फिर से हाँ बोलिए।',
+    en: 'I have not deleted it just now. It is still there.',
+    te: 'ఇప్పుడు తీసేయలేదు. అది అలాగే ఉంది.',
+    hi: 'अभी नहीं हटाया। वह अभी भी है।',
   },
 }
 
@@ -239,22 +251,28 @@ export function deleteQuestion(result, language) {
 }
 
 /**
- * Is a "Delete X? Yes or no?" still waiting for its answer?
+ * Is a "Delete X? Confirm with your fingerprint." still waiting for its answer?
  * @param {Array<{action, details, created_at}>} rows  this user's latest
  *   delete_asked / delete_answered audit rows, newest first
- * @returns {{ keep_id, content, lang, asked_at } | null}
+ * @returns {{ keep_id, content, lang, asked_at, sentence_key } | null}
+ *   sentence_key: which sentence the question was asked for (a hash, see
+ *   sentenceKey in src/lib/biometric-proof.js); the fingerprint proof for
+ *   that same sentence answers it.
  */
 export function pendingDelete(rows, nowMs = Date.now()) {
   const r = Array.isArray(rows) ? rows[0] : null
   if (!r || r.action !== DELETE_ASKED || !r.details?.keep_id) return null
   const at = Date.parse(r.created_at || '')
   if (!Number.isFinite(at) || nowMs - at < 0 || nowMs - at > DELETE_WINDOW_MS) return null
-  return { keep_id: r.details.keep_id, content: r.details.content || '', lang: r.details.lang || null, asked_at: r.created_at }
+  return {
+    keep_id: r.details.keep_id, content: r.details.content || '', lang: r.details.lang || null, asked_at: r.created_at,
+    sentence_key: typeof r.details.sentence_key === 'string' ? r.details.sentence_key : null,
+  }
 }
 
 /**
  * The answer to a pending delete.
- *   'yes'   isSpokenYes - the only way it is ever carried out
+ *   'yes'   isSpokenYes - asks for the fingerprint (a yes alone deletes nothing)
  *   'no'    isSpokenNo  - keep it, say so
  *   'other' anything else - a new instruction; the question lapses
  */
@@ -265,13 +283,16 @@ export function readDeleteAnswer(text) {
 }
 
 /**
- * The safety decision for carrying out a delete the person said yes to.
- * The archive happens only when this says DO.
+ * The safety decision for carrying out a delete. The archive happens only
+ * when this says DO, and since 9 Dec 2026 that needs `pin`: true ONLY when
+ * the server itself verified a fingerprint proof for this sentence
+ * (src/lib/biometric-proof.js). Without it the answer is ask_pin, whatever
+ * else was said.
  */
-export function deleteDecision({ spokenYes, unlocked, doneThisHour, speedKmh = null }) {
+export function deleteDecision({ spokenYes, unlocked, pin = false, doneThisHour, speedKmh = null }) {
   return decide(
     { type: BRAIN_TYPE.delete },
-    { spokenYes: spokenYes === true, unlocked: unlocked === true, pin: false, ownerVoice: null },
+    { spokenYes: spokenYes === true, unlocked: unlocked === true, pin: pin === true, ownerVoice: null },
     { doneThisHour, speedKmh },   // speedKmh: DRV-02 speed gate (null = unknown, no change)
   )
 }

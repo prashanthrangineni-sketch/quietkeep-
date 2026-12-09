@@ -60,3 +60,10 @@ test('the app side treats a refused start as not started (so it can offer 112)',
   const sos = readFileSync(new URL('../src/lib/sos.js', import.meta.url), 'utf8')
   assert.match(sos, /started: !!r\?\.started/)
 })
+
+test('a real-Android check starts SOS from the background on the simulated phone', () => {
+  const t = readFileSync(new URL('../android/app/src/androidTest/java/com/pranix/quietkeep/SosLauncherTest.java', import.meta.url), 'utf8')
+  assert.match(t, /SosLauncher\.launch\(ctx, "test"\)/)
+  assert.match(t, /remove\(SosCountdownActivity\.KEY_CONTACTS\)/)   // the test can never send an SMS
+  assert.match(t, /a\.finish\(\)/)
+})

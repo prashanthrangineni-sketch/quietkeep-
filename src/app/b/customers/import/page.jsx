@@ -33,7 +33,7 @@ export default function ImportPage() {
     try {
       const rows = await readSheetFile(file.name, await file.arrayBuffer());
       const got = understand(rows);
-      if (!got.kind || !got.rows.length) setError(t('eNothing'));
+      if (!got.kind || (!got.rows.length && !got.unsure?.length)) setError(t('eNothing'));
       else setList(got);
     } catch (err) {
       setError(t(ERRORS[err?.message] || 'eRead'));
@@ -43,7 +43,8 @@ export default function ImportPage() {
   }
 
   async function save() {
-    if (!list?.rows?.length || !accessToken) return;
+    if (!list?.rows?.length) return;
+    if (!accessToken) { setError(t('eSignIn')); return; }
     setBusy(true); setError('');
     try {
       const res = await fetch('/api/business/import', {
@@ -52,6 +53,8 @@ export default function ImportPage() {
         body: JSON.stringify({ kind: list.kind, rows: list.rows }),
       });
       const json = await res.json().catch(() => ({}));
+      if (res.status === 401) { setError(t('eSignIn')); return; }
+      if (res.status === 403) { setError(t('eNoRight')); return; }
       if (!res.ok) throw new Error('save');
       setResult(json);
       setList(null);
@@ -98,6 +101,13 @@ export default function ImportPage() {
             </div>
             {list.skipped > 0 && <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 8 }}>{t('skipped', { n: list.skipped })}</div>}
             {list.kind === 'items' && <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 8 }}>{t('itemsHidden')}</div>}
+            {list.kind === 'customers' && list.rows.some((r) => r.owes < 0) && <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 8 }}>{t('advanceNote')}</div>}
+            {list.unsure?.length > 0 && (
+              <div data-testid="import-unsure" style={{ fontSize: 12, color: '#d97706', marginBottom: 8 }}>
+                {t('unsure', { names: list.unsure.slice(0, 20).join(', ') + (list.unsure.length > 20 ? '…' : '') })}
+              </div>
+            )}
+            {list.cut > 0 && <div data-testid="import-cut" style={{ fontSize: 12, color: '#d97706', marginBottom: 8 }}>{t('cut', { n: list.cut })}</div>}
 
             <div className="qk-card" style={{ padding: 0, marginBottom: 12 }}>
               {list.rows.slice(0, SHOW).map((r, i) => (
@@ -117,7 +127,7 @@ export default function ImportPage() {
               {n > SHOW && <div style={{ padding: '9px 12px', fontSize: 12, color: 'var(--text-muted)', borderTop: '1px solid var(--border)' }}>{t('more', { n: n - SHOW })}</div>}
             </div>
 
-            <button onClick={save} disabled={busy} className="qk-btn qk-btn-primary" style={{ width: '100%' }} data-testid="import-save">
+            <button onClick={save} disabled={busy || n === 0} className="qk-btn qk-btn-primary" style={{ width: '100%' }} data-testid="import-save">
               {busy ? t('saving') : t('save', { n })}
             </button>
           </div>

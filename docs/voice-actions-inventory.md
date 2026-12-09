@@ -122,6 +122,7 @@ already voice intents in `/api/voice/capture` (step 4).
 | `/b/dashboard` | shop today | Open; Brain (business voice, H3) |
 | `/b/invoices` | invoices | Open; Brain (invoice: spoken yes, screen check) |
 | `/b/customers` | customers | Open; Brain (khata by customer name) |
+| `/b/customers/import` | customers | Open only (pick a file by hand; nothing is added by voice) |
 | `/b/inventory` | stock | Open; Brain (stock: spoken yes; "how much sugar is left") |
 | `/b/ledger` | khata | Open; Brain (ledger credit / debit: spoken yes) |
 | `/b/collections` | dues | Open; Brain (app queries) |

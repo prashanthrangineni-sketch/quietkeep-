@@ -1166,6 +1166,11 @@ const words = {
     eSave: "Could not save. Check the internet and try again.",
     back: "Back to customers",
     importLink: "Import from Khatabook / Vyapar",
+    eNoRight: "Your role cannot add customers or items. Ask the shop owner.",
+    eSignIn: "Please sign in again, then try.",
+    advanceNote: "Money you owe a customer is kept in their note, not in the amount still to come.",
+    unsure: "In the file twice with different amounts, so left out. Add them by hand: {names}",
+    cut: "Only the first 2,000 rows are added. {n} more: import them as a second file.",
   },
 };
 

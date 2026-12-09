@@ -12,13 +12,15 @@ test('Vyapar party report (.xlsx, title rows above the header)', async () => {
   const rows = await readSheetFile('parties.xlsx', fx('vyapar-parties.xlsx'))
   const r = understand(rows)
   assert.equal(r.kind, 'customers')
+  // Ramesh Kumar is in the file twice with different balances: not guessed,
+  // shown to the owner to add by hand.
   assert.deepEqual(r.rows.map((x) => [x.name, x.phone, x.owes]), [
-    ['Ramesh Kumar', '9848012345', 1250.5],
     ['Sita & Sons', '9000011111', -300],
     ['Anil', '', 75],
   ])
-  assert.equal(r.rows[1].email, 'sita@x.in')
-  assert.equal(r.skipped, 2) // the repeated Ramesh (same phone) and the Total row
+  assert.deepEqual(r.unsure, ['Ramesh Kumar'])
+  assert.equal(r.rows[0].email, 'sita@x.in')
+  assert.equal(r.skipped, 1) // the Total row
 })
 
 test('Vyapar item list (.xlsx)', async () => {
@@ -67,4 +69,63 @@ test('the import screen and the save route use it', () => {
   assert.ok(!/\.upsert\(|\.update\(/.test(route))     // only adds, never changes what is there
   const list = readFileSync(new URL('../src/app/b/customers/page.jsx', import.meta.url), 'utf8')
   assert.ok(list.includes("'/b/customers/import'"))
+})
+
+// Independent check, 10 Dec: each money/sign case it found.
+test('the shop owes: Type column, curly apostrophe, Credit, Dena, trailing minus, U+2212', () => {
+  const owes = (csv) => understand(readCsv(csv)).rows.map((x) => x.owes)
+  assert.deepEqual(owes("Name,Mobile Number,Net Balance,Type\nSita,9912345679,200,You'll Give\nRavi,9912345670,300,You'll Get"), [-200, 300])
+  assert.deepEqual(owes('Name,Balance\nA,200 You\u2019ll Give\nB,200 Credit\nC,200 Dena\nD,500-\nE,\u2212500\nF,200 Dr'), [-200, -200, -200, -500, -500, 200])
+  assert.deepEqual(owes('Name,You\u2019ll Get,You\u2019ll Give\nA,500,0\nB,0,200'), [500, -200])
+  assert.deepEqual(owes('Name,To Receive,To Pay\nA,800,0\nB,0,90'), [800, -90])
+  assert.deepEqual(owes('Name,Amount,Type\nA,400,Dr\nB,400,Cr'), [400, -400])
+  for (const h of ['Balance (₹)', 'Opening Balance', 'Balance Amount']) assert.deepEqual(owes(`Name,${h}\nA,650`), [650], h)
+})
+
+test('Excel numbers: float leftovers and E-notation are read as numbers', () => {
+  assert.equal(money('1.1368683772161603E-13') < 0.001, true)
+  assert.equal(money('-5.0000000000000001E-3'), -0.005)
+  assert.equal(money('1e-05'), 0.00001)
+  assert.ok(Number.isNaN(money('1.5e20')))
+  assert.deepEqual(understand(readCsv('Name,Balance\nA,1.1368683772161603E-13')).rows[0].owes, 0)
+})
+
+test('repeats: same row twice is one; same phone, two names are two people', () => {
+  const r = understand(readCsv('Name,Mobile,Balance\nRavi,9848000001,100\nRavi,9848000001,100\nMom,9848000003,10\nDad,9848000003,20'))
+  assert.deepEqual(r.rows.map((x) => x.name), ['Ravi', 'Mom', 'Dad'])
+  assert.equal(r.skipped, 1)
+})
+
+test('stock is the quantity, not the stock value; phones written as decimals', () => {
+  const r = understand(readCsv('Item Name,Sale Price,Purchase Price,Stock Value,Stock Qty\nOil,150,130,6500,50'))
+  assert.equal(r.rows[0].stock, 50)
+  assert.equal(mobile('9848012345.0'), '9848012345')
+  assert.equal(mobile('9.848012345E9'), '9848012345')
+  assert.equal(mobile('98480123451'), '')
+})
+
+test('semicolon CSV, header far down, and the 2,000-row limit is reported', () => {
+  assert.equal(understand(readCsv('Name;Mobile;Balance\nA;9848000001;5')).rows[0].owes, 5)
+  const far = Array.from({ length: 19 }, () => 'title').join('\n') + '\nName,Balance\nA,5'
+  assert.equal(understand(readCsv(far)).rows.length, 1)
+  const big = 'Name,Balance\n' + Array.from({ length: 2005 }, (_, i) => `P${i},1`).join('\n')
+  const r = understand(readCsv(big))
+  assert.equal(r.rows.length, 2000)
+  assert.equal(r.cut, 5)
+})
+
+test('the import route only adds rows, reads every page, and checks permission', () => {
+  const src = readFileSync(new URL('../src/app/api/business/import/route.js', import.meta.url), 'utf8')
+  assert.ok(!/\.upsert\(|\.update\(|\.delete\(/.test(src), 'never changes or removes existing rows')
+  assert.match(src, /requireBizPermission\(req, kind === 'items' \? 'inventory' : 'ledger', 'edit'\)/)
+  assert.match(src, /\.range\(/, 'reads past the 1,000-row page')
+  assert.equal((src.match(/await insertAll\(db,/g) || []).length, 2, 'both kinds insert in batches')
+  assert.match(src, /typeof v === 'string' \|\| typeof v === 'number'/, 'odd values are not turned into text')
+  assert.match(src, /Number\.isFinite\(v\)/)
+})
+
+test('the import screen explains sign-in, permission, unsure rows and the cut', () => {
+  const src = readFileSync(new URL('../src/app/b/customers/import/page.jsx', import.meta.url), 'utf8')
+  for (const k of ['eSignIn', 'eNoRight', 'unsure', 'cut', 'advanceNote']) assert.ok(src.includes(`'${k}'`), k)
+  assert.match(src, /disabled=\{busy \|\| n === 0\}/)
 })

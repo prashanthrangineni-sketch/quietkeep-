@@ -17,11 +17,33 @@ import { requireBizPermission } from '@/lib/biz-rbac';
 import { createWriteClient } from '@/lib/supabase-bearer';
 import { IMPORT_MAX_ROWS, mobile } from '@/lib/khata-import';
 
-const str = (v, n) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
+// Only plain text and plain numbers are taken (the page always sends those).
+const str = (v, n) => (typeof v === 'string' || typeof v === 'number' ? String(v) : '').replace(/\s+/g, ' ').trim().slice(0, n);
 const num = (v) => {
-  const n = Number(v);
-  return Number.isFinite(n) && Math.abs(n) < 1e9 ? Math.round(n * 100) / 100 : null;
+  if (typeof v !== 'number' || !Number.isFinite(v)) return null;
+  // numeric(12,3) / (12,2) columns hold under a billion.
+  return Math.abs(v) < 999999999 ? Math.round(v * 100) / 100 : null;
 };
+
+// Every row of this shop, a page at a time (a single read stops at 1,000).
+async function allRows(db, table, cols, ws) {
+  const out = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await db.from(table).select(cols).eq('workspace_id', ws).order('id').range(from, from + 999);
+    if (error) throw new Error(error.message);
+    out.push(...(data || []));
+    if (!data || data.length < 1000) return out;
+  }
+}
+
+// Inserts in batches so one request never carries thousands of rows.
+async function insertAll(db, table, rows) {
+  for (let i = 0; i < rows.length; i += 500) {
+    const { error } = await db.from(table).insert(rows.slice(i, i + 500));
+    if (error) return error;
+  }
+  return null;
+}
 
 export async function POST(req) {
   try {
@@ -40,21 +62,25 @@ export async function POST(req) {
     const fresh = [];
 
     if (kind === 'customers') {
-      const { data: have } = await db
-        .from('business_customers').select('name, phone').eq('workspace_id', ws);
+      const have = await allRows(db, 'business_customers', 'id, name, phone', ws);
       const phones = new Set();
-      const names = new Set();
-      for (const c of have || []) {
+      const names = new Set();          // every existing name
+      const namesNoPhone = new Set();   // existing customers kept without a mobile
+      for (const c of have) {
         const p = mobile(c.phone);
+        const n = String(c.name || '').trim().toLowerCase();
         if (p) phones.add(p);
-        if (c.name) names.add(String(c.name).trim().toLowerCase());
+        if (n) { names.add(n); if (!p) namesNoPhone.add(n); }
       }
       let already = 0;
       for (const r of rows) {
         const name = str(r?.name, 120);
         if (!name) { skipped++; continue; }
         const phone = mobile(r?.phone);
-        const seen = phone ? phones.has(phone) : names.has(name.toLowerCase());
+        // Same mobile; or, without a mobile, the same name; or the same name
+        // as a customer already here who has no mobile.
+        const n = name.toLowerCase();
+        const seen = phone ? (phones.has(phone) || namesNoPhone.has(n)) : names.has(n);
         if (seen) { already++; continue; }
         if (phone) phones.add(phone);
         names.add(name.toLowerCase());
@@ -74,7 +100,7 @@ export async function POST(req) {
         });
       }
       if (fresh.length) {
-        const { error } = await db.from('business_customers').insert(fresh);
+        const error = await insertAll(db, 'business_customers', fresh);
         if (error) {
           console.error('[IMPORT customers]', error.message);
           return Response.json({ error: 'save_failed' }, { status: 500 });
@@ -84,9 +110,8 @@ export async function POST(req) {
     }
 
     // Items
-    const { data: have } = await db
-      .from('inventory_items').select('name').eq('workspace_id', ws);
-    const names = new Set((have || []).map((i) => String(i.name || '').trim().toLowerCase()));
+    const have = await allRows(db, 'inventory_items', 'id, name', ws);
+    const names = new Set(have.map((i) => String(i.name || '').trim().toLowerCase()));
     let already = 0;
     const now = new Date().toISOString();
     for (const r of rows) {
@@ -112,7 +137,7 @@ export async function POST(req) {
       });
     }
     if (fresh.length) {
-      const { error } = await db.from('inventory_items').insert(fresh);
+      const error = await insertAll(db, 'inventory_items', fresh);
       if (error) {
         console.error('[IMPORT items]', error.message);
         return Response.json({ error: 'save_failed' }, { status: 500 });

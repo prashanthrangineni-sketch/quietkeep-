@@ -290,6 +290,15 @@ export default function SettingsPage() {
     if (!user) return;
     setSaving(true);
 
+    // T34: keep every other key already in settings (Aaria's offer learning and
+    // quiet hours, the chosen voice, contacts consent). This save used to
+    // replace the whole object with only the keys this page knows about.
+    let currentSettings = {};
+    try {
+      const { data: cur } = await supabase.from('user_settings').select('settings').eq('user_id', user.id).maybeSingle();
+      if (cur?.settings && typeof cur.settings === 'object') currentSettings = cur.settings;
+    } catch {}
+
     const [p, s, b] = await Promise.all([
       supabase.from('profiles').upsert({
         user_id: user.id,
@@ -313,8 +322,10 @@ export default function SettingsPage() {
         },
         // Phase 4: automation settings stored in JSONB
         settings: {
+          ...currentSettings,
           automation: {
-            enabled:        autoEnabled,
+            ...(currentSettings.automation || {}),
+            enabled:       autoEnabled,
             types:          autoTypes,
             auto_threshold: autoThreshold,
           },

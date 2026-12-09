@@ -5,7 +5,8 @@ import {
   listenStreamWanted, setListenStreamWanted, startListenStream, streamingSupported,
   cleanListenEvidence, nemotronWanted, setNemotronWanted, engineFor,
   READY_TIMEOUT_MS, FRAME_SAMPLES, ENGINE_HOLD_MS,
-  keepEngineWarm, ENGINE_KEEP_WARM_MS, ENGINE_HEALTH_URL,
+  keepEngineWarm, ENGINE_KEEP_WARM_MS, ENGINE_WARM_URL,
+  _resetEngineDownForTests,
 } from '../src/lib/listen-stream.js';
 
 let pass = 0, fail = 0;
@@ -93,6 +94,10 @@ function makeClock() {
 }
 
 function makeWorld({ micFails = false } = {}) {
+  // Each world is a fresh app: a failure in one must not send the next one
+  // straight to the phone's recogniser (the "engine is down" memory, 7 Dec 2026;
+  // that behaviour has its own suite, tests/engine-down.test.mjs).
+  _resetEngineDownForTests();
   const clock = makeClock();
   const sent = [];
   let sock = null, proc = null;
@@ -367,7 +372,7 @@ const outcome = (p) => p.then((v) => ({ ok: true, v }), (e) => ({ ok: false, e }
   const setInt = (fn, ms) => { tick = fn; everyMs = ms; return 7; };
   const clearInt = (id) => { cleared = id === 7; };
   const stop = keepEngineWarm({ doc, fetchImpl, setInt, clearInt });
-  check('the engine is woken as soon as the assistant loads', calls.length === 1 && calls[0] === ENGINE_HEALTH_URL, JSON.stringify(calls));
+  check('the engine is woken as soon as the assistant loads', calls.length === 1 && calls[0] === ENGINE_WARM_URL, JSON.stringify(calls));
   check('…and again every ten minutes, inside free hosting\'s fifteen-minute sleep', everyMs === ENGINE_KEEP_WARM_MS && everyMs < 15 * 60 * 1000, String(everyMs));
   tick();
   check('a ten-minute tick while QuietKeep is on screen wakes it', calls.length === 2);

@@ -5,16 +5,15 @@
 import { useEffect, useState, useCallback } from 'react';
 import Link from 'next/link';
 import { supabase } from '@/lib/supabase';
+import { useBizLang } from '@/lib/hooks/useBizLang';
 
 const G = '#0e9f6e';
-const ROLES = [
-  { v: 'staff', label: 'Staff' },
-  { v: 'supervisor', label: 'Supervisor' },
-  { v: 'manager', label: 'Manager' },
-  { v: 'accountant', label: 'Accountant' },
-];
+const ROLES = ['staff', 'supervisor', 'manager', 'accountant'];
 
 export default function TeamInvitePage() {
+  const { t } = useBizLang('invite');
+  const roleName = (r) => { const k = `r_${r}`; const v = t(k); return v === k ? (r || '') : v; };
+  const statusName = (s) => { const k = `ms_${s}`; const v = t(k); return v === k ? (s || '') : v; };
   const [token, setToken] = useState(null);
   const [workspaceId, setWorkspaceId] = useState(null);
   const [members, setMembers] = useState([]);
@@ -51,7 +50,7 @@ export default function TeamInvitePage() {
   async function submit(e) {
     e.preventDefault();
     setError(''); setInvite(null); setCopied(false);
-    if (!form.name && !form.phone && !form.email) { setError('Enter a name, phone or email.'); return; }
+    if (!form.name && !form.phone && !form.email) { setError(t('needOne')); return; }
     setBusy(true);
     try {
       const res = await fetch('/api/business/team/invite', {
@@ -60,12 +59,12 @@ export default function TeamInvitePage() {
         body: JSON.stringify(form),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Could not create invite.');
+      if (!res.ok) { setError(data.error || t('createFailed')); return; }
       setInvite(data);
       setForm({ name: '', phone: '', email: '', access_role: 'staff' });
       loadMembers(workspaceId);
     } catch (e2) {
-      setError(e2.message);
+      setError(t('createFailed'));
     } finally {
       setBusy(false);
     }
@@ -79,62 +78,62 @@ export default function TeamInvitePage() {
   }
 
   const waHref = invite
-    ? `https://wa.me/?text=${encodeURIComponent(`You're invited to our QuietKeep Business workspace. Tap to join: ${invite.invite_url}`)}`
+    ? `https://wa.me/?text=${encodeURIComponent(t('waMsg', { url: invite.invite_url }))}`
     : '#';
 
   return (
-    <div style={{ maxWidth: 520, margin: '0 auto', padding: 16, fontFamily: "'Inter',-apple-system,sans-serif" }}>
+    <div style={{ maxWidth: 520, margin: '0 auto', padding: 16, fontFamily: 'inherit' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 4 }}>
-        <Link href="/b/team" style={{ color: G, textDecoration: 'none', fontWeight: 700, fontSize: 14 }}>← Team</Link>
+        <Link href="/b/team" style={{ color: G, textDecoration: 'none', fontWeight: 700, fontSize: 14 }}>{t('backTeam')}</Link>
       </div>
-      <h1 style={{ fontSize: 22, fontWeight: 800, margin: '4px 0' }}>Invite staff</h1>
+      <h1 style={{ fontSize: 22, fontWeight: 800, margin: '4px 0' }}>{t('title')}</h1>
       <p style={{ color: '#64748b', fontSize: 14, margin: '0 0 16px' }}>
-        Send a join link. When they sign in and open it, they become a real member — able to mark their own attendance, chat, and pick up tasks.
+        {t('intro')}
       </p>
 
       <form onSubmit={submit} style={card}>
-        <label style={lbl}>Name
-          <input style={inp} value={form.name} onChange={e => setForm(f => ({ ...f, name: e.target.value }))} placeholder="e.g. Ramesh" />
+        <label style={lbl}>{t('name')}
+          <input style={inp} value={form.name} onChange={e => setForm(f => ({ ...f, name: e.target.value }))} placeholder={t('namePh')} />
         </label>
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-          <label style={lbl}>Phone
-            <input style={inp} value={form.phone} onChange={e => setForm(f => ({ ...f, phone: e.target.value }))} placeholder="Optional" inputMode="tel" />
+        <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr) minmax(0,1fr)', gap: 10 }}>
+          <label style={lbl}>{t('phone')}
+            <input style={inp} value={form.phone} onChange={e => setForm(f => ({ ...f, phone: e.target.value }))} placeholder={t('optionalPh')} inputMode="tel" />
           </label>
-          <label style={lbl}>Role
+          <label style={lbl}>{t('role')}
             <select style={inp} value={form.access_role} onChange={e => setForm(f => ({ ...f, access_role: e.target.value }))}>
-              {ROLES.map(r => <option key={r.v} value={r.v}>{r.label}</option>)}
+              {ROLES.map(r => <option key={r} value={r}>{roleName(r)}</option>)}
             </select>
           </label>
         </div>
-        <label style={lbl}>Email
-          <input style={inp} value={form.email} onChange={e => setForm(f => ({ ...f, email: e.target.value }))} placeholder="Optional — locks the invite to this email" inputMode="email" />
+        <label style={lbl}>{t('email')}
+          <input style={inp} value={form.email} onChange={e => setForm(f => ({ ...f, email: e.target.value }))} placeholder={t('emailPh')} inputMode="email" />
         </label>
         {error && <p style={{ color: '#dc2626', fontSize: 13, margin: 0 }}>{error}</p>}
-        <button type="submit" disabled={busy || !token} style={btn}>{busy ? 'Creating…' : 'Create invite link'}</button>
+        <button type="submit" disabled={busy || !token} style={btn}>{busy ? t('creating') : t('create')}</button>
       </form>
 
       {invite && (
         <div style={{ ...card, borderColor: G, marginTop: 14 }}>
-          <strong style={{ fontSize: 15 }}>Invite ready 🎉</strong>
+          <strong style={{ fontSize: 15 }}>{t('ready')}</strong>
           <div style={{ background: '#f1f5f9', borderRadius: 10, padding: '10px 12px', fontSize: 13, wordBreak: 'break-all' }}>{invite.invite_url}</div>
           <div style={{ display: 'flex', gap: 10 }}>
-            <button onClick={copyLink} style={{ ...btn, flex: 1 }}>{copied ? 'Copied ✓' : 'Copy link'}</button>
+            <button onClick={copyLink} style={{ ...btn, flex: 1 }}>{copied ? t('copied') : t('copyLink')}</button>
             <a href={waHref} target="_blank" rel="noreferrer" style={{ ...btn, flex: 1, textDecoration: 'none', textAlign: 'center', background: '#25D366' }}>WhatsApp</a>
           </div>
-          <p style={{ fontSize: 12, color: '#64748b', margin: 0 }}>Single-use link. The person must be signed in to QuietKeep, then open it.</p>
+          <p style={{ fontSize: 12, color: '#64748b', margin: 0 }}>{t('singleUse')}</p>
         </div>
       )}
 
-      <h2 style={{ fontSize: 16, fontWeight: 800, margin: '22px 0 10px' }}>Team ({members.length})</h2>
+      <h2 style={{ fontSize: 16, fontWeight: 800, margin: '22px 0 10px' }}>{t('teamCount', { n: members.length })}</h2>
       <div style={{ display: 'grid', gap: 8 }}>
-        {members.length === 0 && <p style={{ color: '#94a3b8', fontSize: 14 }}>No members yet.</p>}
+        {members.length === 0 && <p style={{ color: '#94a3b8', fontSize: 14 }}>{t('noMembers')}</p>}
         {members.map(m => (
           <div key={m.id} style={{ ...card, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 12 }}>
             <div>
-              <div style={{ fontWeight: 700, fontSize: 14 }}>{m.name || m.phone || 'Member'}</div>
-              <div style={{ fontSize: 12, color: '#64748b' }}>{m.access_role || 'staff'}</div>
+              <div style={{ fontWeight: 700, fontSize: 14 }}>{m.name || m.phone || t('member')}</div>
+              <div style={{ fontSize: 12, color: '#64748b' }}>{roleName(m.access_role || 'staff')}</div>
             </div>
-            <span style={badge(m.status)}>{m.status || 'active'}</span>
+            <span style={badge(m.status)}>{statusName(m.status || 'active')}</span>
           </div>
         ))}
       </div>
@@ -143,8 +142,8 @@ export default function TeamInvitePage() {
 }
 
 const card = { display: 'flex', flexDirection: 'column', gap: 12, background: '#fff', border: '1px solid rgba(0,0,0,.09)', borderRadius: 16, padding: 16, boxShadow: '0 6px 20px rgba(80,90,160,.07)' };
-const lbl = { display: 'flex', flexDirection: 'column', gap: 6, fontSize: 13, fontWeight: 600, color: '#334155' };
-const inp = { padding: '11px 13px', border: '1.5px solid rgba(0,0,0,.12)', borderRadius: 10, fontSize: 15, outline: 'none', fontFamily: 'inherit' };
+const lbl = { display: 'flex', flexDirection: 'column', gap: 6, minWidth: 0, fontSize: 13, fontWeight: 600, color: '#334155' };
+const inp = { width: '100%', minWidth: 0, boxSizing: 'border-box', padding: '11px 13px', border: '1.5px solid rgba(0,0,0,.12)', borderRadius: 10, fontSize: 15, outline: 'none', fontFamily: 'inherit' };
 const btn = { padding: '12px 18px', border: 0, borderRadius: 12, background: G, color: '#fff', fontWeight: 700, cursor: 'pointer', fontSize: 15 };
 function badge(status) {
   const map = { active: ['#065f46', '#d1fae5'], invited: ['#92400e', '#fef3c7'] };

@@ -29,7 +29,9 @@ check('dashboard does not load the spoken-passcode file', !/voiceUnlock/.test(da
 check('dashboard never checks a spoken passcode', !/validateVoicePin|isVoicePinEnabled/.test(dash));
 check('dashboard never says a passcode was accepted', !/Voice PIN accepted/.test(dash));
 
-const users = walk('src/').filter((p) => p !== 'src/lib/voiceUnlock.ts' && /voiceUnlock|validateVoicePin/.test(read(p)));
+let exists = true; try { statSync(new URL('src/lib/voiceUnlock.ts', root)); } catch { exists = false; }
+check('the spoken-passcode file itself is deleted (3 Dec 2026)', !exists);
+const users = walk('src/').filter((p) => /voiceUnlock|validateVoicePin/.test(read(p)));
 check('nothing else in the app uses the spoken passcode (' + (users.join(', ') || 'none') + ')', users.length === 0);
 
 console.log(`\n${pass} passed, ${fail} failed`);

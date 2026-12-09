@@ -19,7 +19,7 @@ public class AudioPlayer {
         try {
             MediaPlayer mediaPlayer = new MediaPlayer();
             AudioAttributes attributes = new AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_ASSISTANT)
+                    .setUsage(AudioAttributes.USAGE_MEDIA) // V1: media (A2DP) on Bluetooth earbuds, not a call
                     .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                     .build();
             mediaPlayer.setAudioAttributes(attributes);
@@ -78,7 +78,7 @@ public class AudioPlayer {
 
                 int bufferSize = AudioTrack.getMinBufferSize(sampleRate, channelConfig, audioFormat);
                 AudioAttributes attributes = new AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_ASSISTANT)
+                        .setUsage(AudioAttributes.USAGE_MEDIA) // V1: media (A2DP) on Bluetooth earbuds, not a call
                         .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                         .build();
 

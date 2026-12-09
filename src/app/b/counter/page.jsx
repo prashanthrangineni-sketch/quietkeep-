@@ -17,6 +17,9 @@ import { useAuth } from '@/lib/context/auth';
 import { resolveWorkspace } from '@/lib/resolve-workspace';
 import { supabase } from '@/lib/supabase';
 import BizNavbar from '@/components/biz/BizNavbar';
+import PendingUpiOrders from '@/components/biz/PendingUpiOrders';
+import { useBizLang } from '@/lib/hooks/useBizLang';
+import { inr } from '@/lib/biz-lang';
 
 const G = '#10b981';
 const G_DIM = 'rgba(16, 185, 129, 0.12)';
@@ -52,6 +55,7 @@ export default function CounterPage() {
   const matchUpiAmount = searchParams.get('amount');
 
   const { user, accessToken, loading: authLoading } = useAuth();
+  const { t } = useBizLang('counter');
   const [workspace, setWorkspace] = useState(null);
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -157,9 +161,24 @@ export default function CounterPage() {
         if (navigator.onLine && accessToken) {
           syncOfflineQueue(accessToken, ws.id);
         }
+      } else {
+        // No shop yet: set one up. Before 7 Dec 2026 this screen showed its
+        // loading circle forever, because loading only ended inside the branch above.
+        router.replace('/b/onboarding');
       }
     })();
   }, [user, authLoading, accessToken]);
+
+  // After "Received" lowers stock: fetch the tiles again without the full-screen
+  // loading circle, so the counter never blanks in front of a customer.
+  const refreshItemsQuietly = async () => {
+    if (!accessToken) return;
+    try {
+      const res = await fetch('/api/business/counter', { headers: { Authorization: `Bearer ${accessToken}` } });
+      const data = await res.json();
+      if (data.ok && Array.isArray(data.items)) setItems(data.items);
+    } catch (_) {}
+  };
 
   const loadCounterData = async (token, wsId) => {
     setLoading(true);
@@ -177,7 +196,7 @@ export default function CounterPage() {
         setUnmatchedCard({
           id: matchUpiId,
           amount: matchUpiAmount || '0',
-          snippet: `₹${matchUpiAmount || '0'} received via UPI. Tap items below to match.`,
+          snippet: t('upiReceivedTap', { amount: inr(matchUpiAmount || 0) }),
         });
       } else {
         const upiRes = await fetch('/api/business/counter/unmatched-payments', {
@@ -189,7 +208,7 @@ export default function CounterPage() {
           setUnmatchedCard({
             id: first.id,
             amount: first.payload?.amount || '0',
-            snippet: first.payload?.snippet || `₹${first.payload?.amount || 0} received via UPI.`,
+            snippet: t('upiReceivedTap', { amount: inr(first.payload?.amount || 0) }),
           });
         }
       }
@@ -351,7 +370,7 @@ export default function CounterPage() {
         setDisambiguations({});
       }
     } catch (err) {
-      alert('Error parsing command: ' + err.message);
+      alert(t('parseError'));
     } finally {
       setParsing(false);
     }
@@ -384,7 +403,7 @@ export default function CounterPage() {
     }
 
     if (resolvedItems.length === 0) {
-      alert('Please pick valid items from the shop.');
+      alert(t('pickValid'));
       return;
     }
 
@@ -439,7 +458,7 @@ export default function CounterPage() {
       setMatchedSelectedItems([]);
       loadCounterData(accessToken, workspace.id);
     } catch (e) {
-      alert('Error updating UPI payment: ' + e.message);
+      alert(t('upiUpdateError'));
     }
   };
 
@@ -460,10 +479,10 @@ export default function CounterPage() {
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
           <div>
             <h1 style={{ fontSize: 20, fontWeight: 800, margin: 0, letterSpacing: '-0.5px' }}>
-              ⚡ Quick Counter
+              {t('title')}
             </h1>
             <p style={{ fontSize: 12, color: 'var(--text-subtle)', margin: '2px 0 0 0' }}>
-              One tap = one sale • Lowers stock instantly
+              {t('subtitle')}
             </p>
           </div>
 
@@ -471,7 +490,7 @@ export default function CounterPage() {
           <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
             {!isOnline ? (
               <span style={{ fontSize: 11, background: '#ef4444', color: '#fff', padding: '3px 8px', borderRadius: 12, fontWeight: 700 }}>
-                Offline
+                {t('offline')}
               </span>
             ) : offlineQueue.length > 0 ? (
               <button
@@ -479,15 +498,21 @@ export default function CounterPage() {
                 disabled={syncing}
                 className="qk-btn qk-btn-sm"
                 style={{ background: '#f59e0b', color: '#000', fontSize: 11, padding: '4px 8px', border: 'none', fontWeight: 700 }}>
-                {syncing ? 'Syncing...' : `Sync (${offlineQueue.length})`}
+                {syncing ? t('syncing') : t('sync', { n: offlineQueue.length })}
               </button>
             ) : (
               <span style={{ fontSize: 11, background: G_DIM, color: G, padding: '3px 8px', borderRadius: 12, fontWeight: 700 }}>
-                ● Online
+                {t('online')}
               </span>
             )}
           </div>
         </div>
+
+        {/* Option A: orders paid to the shop's UPI, waiting for "Received" */}
+        <PendingUpiOrders
+          accessToken={accessToken}
+          onSettled={refreshItemsQuietly}
+        />
 
         {/* Unmatched UPI Card Banner (What was this for?) */}
         {unmatchedCard && (
@@ -495,7 +520,7 @@ export default function CounterPage() {
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
               <div>
                 <div style={{ fontSize: 13, fontWeight: 800, color: '#d97706', marginBottom: 4 }}>
-                  💰 Unmatched UPI Payment ({'₹' + unmatchedCard.amount})
+                  {t('unmatchedTitle', { amount: inr(unmatchedCard.amount) })}
                 </div>
                 <div style={{ fontSize: 12, color: 'var(--text)' }}>
                   {unmatchedCard.snippet}
@@ -505,14 +530,14 @@ export default function CounterPage() {
                 onClick={() => handleResolveUnmatchedUpi('skip')}
                 className="qk-btn qk-btn-sm"
                 style={{ background: 'transparent', border: '1px solid var(--border)', fontSize: 11, padding: '2px 8px' }}>
-                Skip
+                {t('skip')}
               </button>
             </div>
 
             {matchedSelectedItems.length > 0 && (
               <div style={{ marginTop: 10, paddingTop: 8, borderTop: '1px dashed rgba(245, 158, 11, 0.3)' }}>
                 <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text)' }}>
-                  Selected Items to Lower Stock:
+                  {t('selectedItems')}
                 </div>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 4 }}>
                   {matchedSelectedItems.map((mi) => (
@@ -525,7 +550,7 @@ export default function CounterPage() {
                   onClick={() => handleResolveUnmatchedUpi('pick_items')}
                   className="qk-btn qk-btn-sm"
                   style={{ marginTop: 8, background: G, color: '#fff', border: 'none', width: '100%', fontWeight: 700 }}>
-                  ✓ Confirm Items & Lower Stock
+                  {t('confirmItems')}
                 </button>
               </div>
             )}
@@ -539,7 +564,7 @@ export default function CounterPage() {
               type="text"
               value={commandText}
               onChange={(e) => setCommandText(e.target.value)}
-              placeholder="Quick sale: '3 chai 2 samosa cash' or 'రెండు టీ ఒక కాఫీ'..."
+              placeholder={t('commandPh')}
               className="qk-input"
               style={{ fontSize: 13, flex: 1 }}
             />
@@ -548,7 +573,7 @@ export default function CounterPage() {
               disabled={parsing || !commandText.trim()}
               className="qk-btn qk-btn-sm"
               style={{ background: G, color: '#fff', border: 'none', fontWeight: 700, padding: '0 14px' }}>
-              {parsing ? '...' : 'Parse'}
+              {parsing ? '…' : t('parse')}
             </button>
           </form>
 
@@ -557,10 +582,10 @@ export default function CounterPage() {
             <div style={{ marginTop: 12, padding: 12, background: 'var(--surface)', borderRadius: 8, border: '1px solid var(--border)' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
                 <span style={{ fontSize: 13, fontWeight: 800, color: G }}>
-                  Confirm Command Sale
+                  {t('confirmSale')}
                 </span>
                 <span style={{ fontSize: 11, background: confirmCard.payment_mode === 'upi' ? '#3b82f6' : G, color: '#fff', padding: '2px 8px', borderRadius: 10, fontWeight: 700, textTransform: 'uppercase' }}>
-                  {confirmCard.payment_mode}
+                  {confirmCard.payment_mode === 'upi' ? t('upi') : t('cash')}
                 </span>
               </div>
 
@@ -569,13 +594,13 @@ export default function CounterPage() {
                   <div key={idx} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 12 }}>
                     <span>
                       {it.quantity}× {it.name}
-                      {it.is_made_on_spot && <span style={{ fontSize: 10, color: '#f59e0b', marginLeft: 4 }}>(Recipe)</span>}
+                      {it.is_made_on_spot && <span style={{ fontSize: 10, color: '#f59e0b', marginLeft: 4 }}>{t('madeFresh')}</span>}
                     </span>
                     {it.matched ? (
-                      <span style={{ fontWeight: 700 }}>₹{it.total_price}</span>
+                      <span style={{ fontWeight: 700 }}>{inr(it.total_price)}</span>
                     ) : (
                       <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                        <span style={{ color: '#ef4444', fontSize: 11 }}>Unknown</span>
+                        <span style={{ color: '#ef4444', fontSize: 11 }}>{t('unknown')}</span>
                         <select
                           className="qk-input"
                           style={{ fontSize: 11, padding: '2px 4px' }}
@@ -583,10 +608,10 @@ export default function CounterPage() {
                           onChange={(e) =>
                             setDisambiguations({ ...disambiguations, [it.raw_name]: e.target.value })
                           }>
-                          <option value="">Pick shop item...</option>
+                          <option value="">{t('pickItem')}</option>
                           {items.map((si) => (
                             <option key={si.id} value={si.id}>
-                              {si.name} (₹{si.selling_price || 0})
+                              {si.name} ({inr(si.selling_price || 0)})
                             </option>
                           ))}
                         </select>
@@ -597,9 +622,9 @@ export default function CounterPage() {
               </div>
 
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingTop: 8, borderTop: '1px solid var(--border)', marginBottom: 10 }}>
-                <span style={{ fontSize: 12, fontWeight: 700 }}>Total</span>
+                <span style={{ fontSize: 12, fontWeight: 700 }}>{t('total')}</span>
                 <span style={{ fontSize: 16, fontWeight: 800, color: G }}>
-                  ₹{confirmCard.total_amount}
+                  {inr(confirmCard.total_amount)}
                 </span>
               </div>
 
@@ -609,14 +634,14 @@ export default function CounterPage() {
                   onClick={handleConfirmTextSale}
                   className="qk-btn qk-btn-sm"
                   style={{ flex: 1, background: G, color: '#fff', border: 'none', fontWeight: 700 }}>
-                  ✓ Record Sale & Lower Stock
+                  {t('recordSale')}
                 </button>
                 <button
                   type="button"
                   onClick={() => setConfirmCard(null)}
                   className="qk-btn qk-btn-sm"
                   style={{ background: 'transparent', border: '1px solid var(--border)' }}>
-                  Cancel
+                  {t('cancel')}
                 </button>
               </div>
             </div>
@@ -640,7 +665,7 @@ export default function CounterPage() {
               color: paymentMode === 'cash' ? '#fff' : 'var(--text-subtle)',
               transition: 'all 0.15s ease',
             }}>
-            💵 Cash Mode
+            {t('cashMode')}
           </button>
           <button
             type="button"
@@ -657,9 +682,19 @@ export default function CounterPage() {
               color: paymentMode === 'upi' ? '#fff' : 'var(--text-subtle)',
               transition: 'all 0.15s ease',
             }}>
-            📱 UPI Mode
+            {t('upiMode')}
           </button>
         </div>
+
+        {/* An empty shop used to show a blank screen here. */}
+        {items.length === 0 && (
+          <div style={{ textAlign: 'center', padding: '36px 16px' }}>
+            <div style={{ fontSize: 36, marginBottom: 8 }}>📦</div>
+            <div style={{ fontSize: 15, fontWeight: 800, color: 'var(--text)', marginBottom: 4 }}>{t('noItemsTitle')}</div>
+            <div style={{ fontSize: 13, color: 'var(--text-subtle)', lineHeight: 1.6, marginBottom: 14 }}>{t('noItemsBody')}</div>
+            <a href="/b/inventory" style={{ display: 'inline-block', padding: '10px 18px', borderRadius: 10, background: G, color: '#fff', fontWeight: 700, fontSize: 13, textDecoration: 'none' }}>{t('addItems')}</a>
+          </div>
+        )}
 
         {/* Big Picture Tiles Grid */}
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(130px, 1fr))', gap: 12 }}>
@@ -709,18 +744,18 @@ export default function CounterPage() {
 
                 {/* Price */}
                 <div style={{ fontSize: 14, fontWeight: 800, color: G }}>
-                  ₹{item.selling_price || 0}
+                  {inr(item.selling_price || 0)}
                 </div>
 
                 {/* Stock or Recipe badge */}
                 <div style={{ marginTop: 4 }}>
                   {item.is_made_on_spot ? (
                     <span style={{ fontSize: 10, background: 'rgba(245, 158, 11, 0.15)', color: '#d97706', padding: '2px 6px', borderRadius: 4, fontWeight: 700 }}>
-                      Recipe
+                      {t('fresh')}
                     </span>
                   ) : (
                     <span style={{ fontSize: 10, background: isOutOfStock ? 'rgba(239,68,68,0.1)' : 'rgba(16,185,129,0.1)', color: isOutOfStock ? '#ef4444' : G, padding: '2px 6px', borderRadius: 4, fontWeight: 700 }}>
-                      {stock} left
+                      {t('left', { n: stock })}
                     </span>
                   )}
                 </div>
@@ -750,10 +785,10 @@ export default function CounterPage() {
           <div style={{ padding: '12px 16px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <div>
               <div style={{ fontSize: 13, fontWeight: 700 }}>
-                Sold 1× {activeUndo.item.name} (₹{activeUndo.price}, {activeUndo.paymentMode.toUpperCase()})
+                {t('sold', { name: activeUndo.item.name, amount: inr(activeUndo.price), mode: activeUndo.paymentMode === 'upi' ? t('upi') : t('cash') })}
               </div>
               <div style={{ fontSize: 11, color: '#94a3b8' }}>
-                Stock lowered. Tap undo within {Math.ceil(activeUndo.secondsLeft)}s to cancel.
+                {t('undoHint', { s: Math.ceil(activeUndo.secondsLeft) })}
               </div>
             </div>
 
@@ -770,7 +805,7 @@ export default function CounterPage() {
                 fontWeight: 800,
                 cursor: 'pointer',
               }}>
-              Undo ({Math.ceil(activeUndo.secondsLeft)}s)
+              {t('undo', { s: Math.ceil(activeUndo.secondsLeft) })}
             </button>
           </div>
 

@@ -47,6 +47,12 @@ export function withPass(url, pass) {
 }
 
 export const ENGINE_HEALTH_URL = 'https://pranix-aaria.onrender.com/api/health';
+// T36 part 2 (3 Dec 2026): wake with the engine's cheapest endpoint. /api/health
+// probes ffmpeg and memory on every call; /api/ping does nothing, and ?warm=1
+// also opens the engine's pooled connection to the speech provider, so the
+// turn that follows skips DNS + TCP + TLS. An older engine without /api/ping
+// answers 404 - and is woken up all the same.
+export const ENGINE_WARM_URL = 'https://pranix-aaria.onrender.com/api/ping?warm=1';
 
 export const TARGET_RATE   = 16000;
 export const FRAME_SAMPLES = 1600;   // 100 ms at 16 kHz
@@ -178,9 +184,89 @@ export function streamingSupported(win) {
 export function warmEngine(fetchImpl) {
   try {
     const f = fetchImpl || (typeof fetch !== 'undefined' ? fetch : null);
-    f?.(ENGINE_HEALTH_URL, { mode: 'no-cors', cache: 'no-store' }).catch(() => {});
+    f?.(ENGINE_WARM_URL, { mode: 'no-cors', cache: 'no-store' }).catch(() => {});
   } catch {}
 }
+
+// T36 part 2: warm the WHOLE reply path the moment a turn is coming - the wake
+// word, the mic button, a hotword - not only the engine:
+//   1. the engine itself (and its provider connection), straight from the phone;
+//   2. QuietKeep's own voice function on Vercel (GET /api/voice/tts), which
+//      starts a cold function instance and has it ping the engine, so the
+//      reply's voice fetch lands on a warm function with a warm connection.
+// At most once every 20 s, so a conversation does not ping on every turn.
+export const PREWARM_MIN_GAP_MS = 20 * 1000;
+export const VOICE_FN_WARM_URL = '/api/voice/tts';
+let lastPrewarmAt = -Infinity;
+export function prewarmVoicePath({ fetchImpl, now } = {}) {
+  try {
+    const t = (now || Date.now)();
+    if (t - lastPrewarmAt < PREWARM_MIN_GAP_MS) return false;
+    lastPrewarmAt = t;
+    warmEngine(fetchImpl);
+    const f = fetchImpl || (typeof fetch !== 'undefined' ? fetch : null);
+    // The voice function's answer says whether the engine is up, waking or
+    // refusing (see "THE ENGINE IS DOWN" below). Reading it costs nothing more.
+    f?.(VOICE_FN_WARM_URL, { method: 'GET', cache: 'no-store' })
+      ?.then?.((r) => (r && typeof r.json === 'function' ? r.json() : null))
+      ?.then?.((j) => { noteEngineHealth(j?.engine); })
+      ?.catch?.(() => {});
+    return true;
+  } catch { return false; }
+}
+export function _resetPrewarmForTests() { lastPrewarmAt = -Infinity; }
+
+// THE ENGINE IS DOWN: DO NOT MAKE THE PERSON SAY IT TWICE. (7 December 2026)
+// On 7 December the engine's hosting was switched off over an unpaid bill and
+// every address on it answered "503". QuietKeep already falls back to the
+// phone's own recogniser when the engine cannot be reached - but it found that
+// out afresh on EVERY turn: open the socket, fail, wait 0.8 s, fail, wait
+// 0.8 s, fail, and only then open the phone's recogniser. The person had
+// usually finished the sentence by then and was asked to say it again. Every
+// turn, for as long as the engine stayed down.
+//
+// Now a failed connection is remembered for a short while:
+//   - the engine refused or could not be reached   -> two minutes
+//   - the engine was only slow to wake              -> 45 seconds
+// While it is remembered, a turn does not try the engine at all: it goes
+// straight to the phone's recogniser, with no wait and nothing to repeat.
+// After that the next turn tries the engine ONCE, without the two retries, so
+// a still-dead engine costs a fraction of a second, not two and a half.
+// Anything that shows the engine alive (a socket that says "ready", or the
+// voice function reporting it up) forgets the failure at once, so the better
+// recogniser comes back by itself the turn after the engine does.
+// Kept in memory only: closing the app forgets it.
+export const ENGINE_DOWN_HOLD_MS   = 2 * 60 * 1000;
+export const ENGINE_WAKING_HOLD_MS = 45 * 1000;
+let engineDownUntil = 0;
+let engineSuspect = false;   // it failed last time and has not been seen alive since
+
+export function noteEngineDown(nowMs = Date.now(), holdMs = ENGINE_DOWN_HOLD_MS) {
+  engineSuspect = true;
+  engineDownUntil = Math.max(engineDownUntil, nowMs + holdMs);
+}
+export function noteEngineUp() { engineSuspect = false; engineDownUntil = 0; }
+/** True while a recent failure is remembered: go straight to the phone's recogniser. */
+export function engineLikelyDown(nowMs = Date.now()) { return nowMs < engineDownUntil; }
+/** True from a failure until the engine is next seen alive. */
+export function engineIsSuspect() { return engineSuspect; }
+/**
+ * What GET /api/voice/tts said about the engine: "up", "waking" or "http_503".
+ * A 5xx is the hosting saying the engine is not there. Any other HTTP answer
+ * (an older engine without /api/ping says 404) came from a live engine.
+ * "waking" and anything unrecognised change nothing.
+ */
+export function noteEngineHealth(engine, nowMs = Date.now()) {
+  const v = String(engine || '');
+  if (v === 'up' || /^http_[1-4]\d\d$/.test(v)) noteEngineUp();
+  else if (/^http_5\d\d$/.test(v)) noteEngineDown(nowMs);
+}
+export function _resetEngineDownForTests() { engineDownUntil = 0; engineSuspect = false; }
+
+// Reasons that mean "the engine could not be reached", as opposed to the
+// microphone being blocked or the person saying nothing.
+const ENGINE_UNREACHABLE = new Set(['socket error', 'socket closed', 'could not open the socket']);
+const ENGINE_SLOW = new Set(['engine not ready in time', 'not ready when the person stopped']);
 
 // KEEP THE ENGINE AWAKE WHILE QUIETKEEP IS ON SCREEN. (7 October 2026)
 // At the NVIDIA meetup one of the founder's three turns never reached the
@@ -381,7 +467,24 @@ export function startListenStream({
   const setT = deps.setTimeout || setTimeout;
   const clearT = deps.clearTimeout || clearTimeout;
   const now = deps.now || (() => (typeof performance !== 'undefined' ? performance.now() : Date.now()));
+  const wallNow = deps.wallNow || Date.now;   // for the "engine is down" memory
   const url = withPass(deps.url || LISTEN_STREAM_URL, pass);
+
+  // The engine failed moments ago: do not open a socket or the microphone
+  // here. The caller's fallback opens the phone's recogniser straight away,
+  // and nothing the person says is lost in a wait. (See "THE ENGINE IS DOWN".)
+  // Only where the phone HAS its own recogniser to go to. Where it has none,
+  // the engine is the only way to be heard, so it is tried on every turn.
+  const phoneCanListen = typeof deps.phoneCanListen === 'boolean'
+    ? deps.phoneCanListen
+    : !!(W.SpeechRecognition || W.webkitSpeechRecognition);
+  if (phoneCanListen && engineLikelyDown(wallNow())) {
+    return {
+      result: Promise.reject(new ListenStreamError('engine down', { fallback: true, lostSpeech: false })),
+      stop: () => {},
+      abort: () => {},
+    };
+  }
 
   const t0 = now();
   const terms = cleanKeyterms(keyterms);
@@ -459,6 +562,10 @@ export function startListenStream({
 
   function fail(reason, { fallback = true } = {}) {
     if (ended) return;
+    if (!ready && fallback) {
+      if (ENGINE_UNREACHABLE.has(reason)) noteEngineDown(wallNow(), ENGINE_DOWN_HOLD_MS);
+      else if (ENGINE_SLOW.has(reason)) noteEngineDown(wallNow(), ENGINE_WAKING_HOLD_MS);
+    }
     const text = heardText();
     if (text) { succeed(text); return; }         // keep what was heard
     ended = true;
@@ -560,7 +667,8 @@ export function startListenStream({
   }
 
   // ── socket (with pre-ready warm + retry) ──
-  const maxConnectRetries = Number.isFinite(deps.maxConnectRetries) ? deps.maxConnectRetries : 2;
+  // After a failure, the first turn back tries the engine once, not three times.
+  const maxConnectRetries = Number.isFinite(deps.maxConnectRetries) ? deps.maxConnectRetries : (engineIsSuspect() ? 0 : 2);
   const retryDelayMs = Number.isFinite(deps.retryDelayMs) ? deps.retryDelayMs : RETRY_DELAY_MS;
   let connectRetries = 0;
 
@@ -626,6 +734,7 @@ export function startListenStream({
       const ev = msg?.event;
       if (ev === 'ready') {
         ready = true;
+        noteEngineUp();
         engineUsed = msg.engine === 'nemotron' ? 'nemotron' : 'sarvam';
         clear('ready');
         clear('retry');

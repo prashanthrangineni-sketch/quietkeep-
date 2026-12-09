@@ -4,6 +4,7 @@ import { useAuth } from '@/lib/context/auth';
 import { useEffect, useState, useRef } from 'react';
 import { createBrowserClient } from '@supabase/ssr';
 import NavbarClient from '@/components/NavbarClient';
+import { useScreenVoiceAction } from '@/lib/hooks/useScreenVoiceAction';
 import KidsLockOverlay, { PinSetupModal, setKidsLock, isKidsLocked, getStoredPin } from '@/components/KidsLockOverlay';
 
 const supabase = createBrowserClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY);
@@ -84,6 +85,25 @@ export default function KidsPage() {
     if (!softLockEnabled || !getStoredPin()) { setKidsMode(false); return; }
     setShowLock(true);
   }
+
+  // Voice actions on this screen (master plan H1, src/lib/screen-actions.js).
+  // Turning Kids mode OFF never happens by voice: only the PIN prompt opens.
+  useScreenVoiceAction('/kids', {
+    kids_mode_on: async () => {
+      if (kidsMode) return 'Kids mode is already on.';
+      enableKidsMode();
+      return softLockEnabled && !getStoredPin() ? 'Set a parent PIN on the screen to lock Kids mode.' : 'Kids mode is on.';
+    },
+    kids_mode_off: async () => {
+      if (!kidsMode) return 'Kids mode is already off.';
+      if (softLockEnabled && getStoredPin()) { setShowLock(true); return 'Enter your parent PIN on the screen.'; }
+      return 'Tap Exit Kids mode on the screen.';
+    },
+    kid_add: async ({ name: kidName }) => {
+      resetForm(); setName(kidName); setShowForm(true);
+      return `Add ${kidName}'s details and tap Save.`;
+    },
+  }, { ready: !loading });
 
   async function loadContent(kidId) {
     setLoadingContent(true);

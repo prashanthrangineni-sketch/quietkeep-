@@ -55,7 +55,15 @@ check('Hindi line', /कर दिया/.test(C.changedLine(ist('2026-11-30T18:
   const res = await call({ reminder_id: 'r1', text: 'make it tomorrow', lang: 'te' });
   const j = await res.json();
   const r1 = mockDb.tables.reminders.find((r) => r.id === 'r1');
-  check('route: moved by a day', res.status === 200 && j.ok && Math.round((Date.parse(r1.scheduled_for) - later.getTime()) / 3600e3) >= 20, JSON.stringify(j));
+  // "Tomorrow" is a calendar day. When now + 3 h is already past midnight in
+  // India (tests run 9 pm - midnight IST), "tomorrow" is the reminder's own
+  // day, so the move is not a full day. Compare with what the rule itself says.
+  const istDay = (d) => new Date(d.getTime() + 330 * 60000).toISOString().slice(0, 10);
+  const sameDay = istDay(later) === istDay(new Date());
+  const want = C.applyChange(later, C.detectChange('make it tomorrow'), new Date());
+  check('route: moved by a day', res.status === 200 && j.ok && (sameDay
+    ? Math.round((Date.parse(r1.scheduled_for) - later.getTime()) / 3600e3) >= 20
+    : Math.abs(Date.parse(r1.scheduled_for) - want.getTime()) < 120000), JSON.stringify(j));
   check('route: keep and nudge follow', mockDb.tables.keeps[0].reminder_at === r1.scheduled_for && mockDb.tables.nudge_queue[0].scheduled_for === r1.scheduled_for);
   check('route: answers in Telugu', /మార్చాను/.test(j.line || ''));
   check('route: someone else\'s reminder = 404', (await call({ reminder_id: 'r2', text: 'make it tomorrow' })).status === 404);

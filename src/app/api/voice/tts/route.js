@@ -9,7 +9,10 @@ import { NextResponse } from 'next/server';
 import { extractAudio } from '@/lib/aaria-audio';
 import { engineHeaders } from '@/lib/aaria-pass';
 import { decideTtsVoice, hasAllClonedVoiceConsents } from '@/lib/cloned-voice-safeguards';
-import { buildAariaSpeakPayload, normalizeTtsLang } from '@/lib/tts-request';
+import {
+  buildAariaSpeakPayload, normalizeTtsLang,
+  callEngine, engineIsAway, retryAllowanceMs, parseJsonOrNull, ENGINE_SPEAK_TIMEOUT_MS,
+} from '@/lib/tts-request';
 import { getSpeakerForChoice } from '@/lib/speaker-map';
 
 export const dynamic = 'force-dynamic';
@@ -97,41 +100,50 @@ export async function POST(req) {
       speaker: chosenSpeaker,
     });
 
-    let res = await fetch(`${AARIA_BASE_URL}/api/voice/speak`, {
+    // Every request to the engine has a time limit (src/lib/tts-request.js):
+    // an engine that is asleep or stuck must not hold the reply in silence.
+    const startedAt = Date.now();
+    let res = await callEngine(`${AARIA_BASE_URL}/api/voice/speak`, {
       method: 'POST',
       headers: engineHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify(payload),
-    });
+    }, ENGINE_SPEAK_TIMEOUT_MS);
 
     let speakerFallback = false;
     // CARD T13b: If the engine call fails (non-ok) AND a speaker was sent, retry ONCE without the speaker before giving up.
     if (!res.ok && chosenSpeaker) {
-      const fallbackPayload = buildAariaSpeakPayload({
-        text,
-        lang,
-        qualityTier: body.quality_tier || 'standard',
-        purpose,
-        userId: user.id,
-        voiceId,
-        speaker: null,
-      });
+      // 502 / 503 / 504 is the hosting saying the engine is not there at all:
+      // the same request without a speaker would get the same answer, so the
+      // phone's voice takes over straight away instead of after a second wait.
+      const allowance = engineIsAway(res.status) ? 0 : retryAllowanceMs(Date.now() - startedAt);
+      if (allowance > 0) {
+        const fallbackPayload = buildAariaSpeakPayload({
+          text,
+          lang,
+          qualityTier: body.quality_tier || 'standard',
+          purpose,
+          userId: user.id,
+          voiceId,
+          speaker: null,
+        });
 
-      const retryRes = await fetch(`${AARIA_BASE_URL}/api/voice/speak`, {
-        method: 'POST',
-        headers: engineHeaders({ 'Content-Type': 'application/json' }),
-        body: JSON.stringify(fallbackPayload),
-      });
+        const retryRes = await callEngine(`${AARIA_BASE_URL}/api/voice/speak`, {
+          method: 'POST',
+          headers: engineHeaders({ 'Content-Type': 'application/json' }),
+          body: JSON.stringify(fallbackPayload),
+        }, allowance);
 
-      if (retryRes.ok) {
-        res = retryRes;
-        speakerFallback = true;
-      } else {
-        res = retryRes;
+        if (retryRes.ok) {
+          res = retryRes;
+          speakerFallback = true;
+        } else {
+          res = retryRes;
+        }
       }
     }
 
     if (!res.ok) {
-      const detail = (await res.text().catch(() => '')).slice(0, 200);
+      const detail = String(res.bodyText || '').slice(0, 200);
       return NextResponse.json({
         audio: null,
         reason: `aaria_${res.status}`,
@@ -140,7 +152,7 @@ export async function POST(req) {
       });
     }
 
-    const data = await res.json().catch(() => null);
+    const data = parseJsonOrNull(res.bodyText);
     const { audio, audio_url } = extractAudio(data);
 
     // No audio yet (e.g. Aaria returned metadata only) → client uses browser voice.
@@ -170,10 +182,30 @@ export async function POST(req) {
       ...(speakerFallback ? { speaker_fallback: true } : {}),
     });
   } catch (e) {
+    // audio: null tells the app to speak with the phone's own voice.
     return NextResponse.json({
       audio: null,
-      reason: 'aaria_unreachable',
+      reason: e?.code === 'engine_timeout' ? 'aaria_timeout' : 'aaria_unreachable',
       detail: String(e?.message || e).slice(0, 200),
     });
   }
+}
+
+// T36 part 2 (3 Dec 2026): GET warms the reply's voice path before the reply.
+// The app calls this when the wake word is heard or the mic is pressed
+// (src/lib/listen-stream.js prewarmVoicePath). It starts this function if it
+// was cold, and pings the engine's cheapest endpoint so the engine is awake and
+// has its provider connection open. No sign-in needed: nothing is read, written
+// or spent, and the answer carries no data. Waits at most 2.5 s for the engine.
+export async function GET() {
+  const t0 = Date.now();
+  let engine = 'waking';
+  try {
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), 2500);
+    const r = await fetch(`${AARIA_BASE_URL}/api/ping?warm=1`, { cache: 'no-store', signal: ctl.signal });
+    clearTimeout(timer);
+    engine = r.ok ? 'up' : `http_${r.status}`;
+  } catch { /* asleep and waking, or offline: the ping itself wakes it */ }
+  return NextResponse.json({ ok: true, engine, ms: Date.now() - t0 }, { headers: { 'Cache-Control': 'no-store' } });
 }

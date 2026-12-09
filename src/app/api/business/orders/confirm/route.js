@@ -1,19 +1,26 @@
 // src/app/api/business/orders/confirm/route.js
 // ─────────────────────────────────────────────────────────────────────────────
-// Shop order confirmation route.
+// Shop payments, option A: the shopkeeper's tap on an order.
 //
-// When a customer pays via UPI at /s/[shop] and taps "I have paid", the order
-// is stored as 'paid - awaiting shop confirmation'.
+// A customer pays the shop's own UPI ID at /s/[shop] and taps "I have paid".
+// The order waits as 'paid - awaiting shop confirmation' until someone in the
+// shop looks at their payment app and taps one of two buttons:
 //
-// Stock is decremented ONLY when this confirmation route is called:
-// - One tap in the shopkeeper dashboard/counter, OR
-// - Automatically when matching UPI payment is received.
+//   action 'received'      (default) the money arrived: order completed,
+//                          stock lowered once.
+//   action 'not_received'  the money did not arrive: order closed, stock
+//                          untouched.
+//
+// Two taps at the same moment cannot lower stock twice: the order is taken out
+// of "waiting" first, in one database step, and only the tap that took it goes
+// on to lower stock (src/lib/shop-orders.js).
 // ─────────────────────────────────────────────────────────────────────────────
 
 export const dynamic = 'force-dynamic';
 import { requireBizPermission } from '@/lib/biz-rbac';
 import { createWriteClient } from '@/lib/supabase-bearer';
 import { decrementStockForSale } from '@/lib/inventory-stock';
+import { settleShopOrder } from '@/lib/shop-orders';
 
 export async function POST(req) {
   try {
@@ -22,6 +29,7 @@ export async function POST(req) {
 
     const body = await req.json().catch(() => ({}));
     const { sale_id, client_sale_id } = body;
+    const action = body.action === 'not_received' ? 'not_received' : 'received';
 
     if (!sale_id && !client_sale_id) {
       return Response.json({ error: 'Missing sale_id or client_sale_id' }, { status: 400 });
@@ -29,17 +37,11 @@ export async function POST(req) {
 
     const db = createWriteClient();
 
-    // Query the sale record
     let query = db
       .from('business_sales')
       .select('*')
       .eq('workspace_id', ctx.workspace.id);
-
-    if (sale_id) {
-      query = query.eq('id', sale_id);
-    } else {
-      query = query.eq('client_sale_id', client_sale_id);
-    }
+    query = sale_id ? query.eq('id', sale_id) : query.eq('client_sale_id', client_sale_id);
 
     const { data: sale, error: findErr } = await query.maybeSingle();
 
@@ -47,60 +49,40 @@ export async function POST(req) {
       console.error('[ORDERS CONFIRM] Query error:', findErr.message);
       return Response.json({ error: 'Failed to find order' }, { status: 500 });
     }
-
     if (!sale) {
       return Response.json({ error: 'Order not found in this workspace' }, { status: 404 });
     }
 
-    // Idempotency: If already confirmed, do not lower stock a second time
-    if (sale.status === 'completed' || sale.status === 'confirmed') {
+    const result = await settleShopOrder(db, {
+      workspaceId: ctx.workspace.id,
+      sale,
+      action,
+      userId: ctx.user.id,
+      lowerStock: decrementStockForSale,
+    });
+
+    if (!result.ok) {
+      return Response.json({ error: 'Could not update the order' }, { status: 400 });
+    }
+
+    if (result.already) {
       return Response.json({
         ok: true,
         already_confirmed: true,
-        status: sale.status,
+        status: result.status,
+        outcome: result.outcome,
         sale_id: sale.id,
       });
     }
 
-    // 1. Lower inventory stock for each sold line item
-    const lineItems = Array.isArray(sale.items) ? sale.items : [];
-    const stockResult = await decrementStockForSale(db, ctx.workspace.id, lineItems, {
-      referenceId: sale.id,
-      reason: 'shop_upi_sale',
-      paymentMode: 'upi',
-    });
-
-    // 2. Update sale record status to completed
-    const updatedMetadata = {
-      ...(typeof sale.metadata === 'object' && sale.metadata !== null ? sale.metadata : {}),
-      confirmed_at: new Date().toISOString(),
-      confirmed_by: ctx.user.id,
-      stock_lowered: true,
-      stock_updated_count: stockResult.updated,
-    };
-
-    const { data: updatedSale, error: updateErr } = await db
-      .from('business_sales')
-      .update({
-        status: 'completed',
-        metadata: updatedMetadata,
-      })
-      .eq('id', sale.id)
-      .select()
-      .single();
-
-    if (updateErr) {
-      console.error('[ORDERS CONFIRM] Update error:', updateErr.message);
-      return Response.json({ error: 'Failed to update order status' }, { status: 500 });
-    }
-
     return Response.json({
       ok: true,
-      status: 'completed',
-      stock_lowered: true,
-      updated_items: stockResult.updated,
-      missed_items: stockResult.missed,
-      sale: updatedSale,
+      status: result.status,
+      outcome: result.outcome,
+      stock_lowered: Boolean(result.stock_lowered),
+      updated_items: result.updated_items || 0,
+      missed_items: result.missed_items || 0,
+      sale: result.sale,
     });
   } catch (err) {
     console.error('[ORDERS CONFIRM] Error:', err.message);

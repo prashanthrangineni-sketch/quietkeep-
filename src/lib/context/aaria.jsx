@@ -37,11 +37,12 @@ import { usePathname, useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/context/auth';
 import { useLanguage } from '@/lib/context/language';
 import { routeUtterance, helpText, DESTINATIONS } from '@/lib/aaria-router';
+import { matchScreenAction, queueScreenAction, SCREEN_ACTION_DONE_EVENT } from '@/lib/screen-actions'; // H1/H2: each screen's main actions
 import { speak, cancelSpeech, setSpeechAuthToken, isVoiceTalkbackOn } from '@/components/VoiceTalkback';
 import { createFillerPlayer } from '@/lib/fillers';
 import { endpointSilenceMsFor, MAX_LISTEN_MS } from '@/lib/endpointing';
 import {
-  startListenStream, listenStreamWanted, streamingSupported, keepEngineWarm, recordLastListen,
+  startListenStream, listenStreamWanted, streamingSupported, keepEngineWarm, prewarmVoicePath, recordLastListen,
   nemotronWanted, engineFor, resolveFallbackListenLang,
 } from '@/lib/listen-stream';
 import { onWake, initWakeEngine, getWakeWord } from '@/lib/wake-word-engine';
@@ -61,6 +62,7 @@ import { reportOutcome, outcomeFromCapture, outcomeFromClientAction } from '@/li
 import { handleFaceCommand } from '@/lib/avatar/face-command'; // "change your face" by voice (Thread 4)
 
 import { offerAnswer } from '@/lib/habit-offers'; // T31: spoken yes / no to an offered habit
+import { prepareReplyAudio } from '@/lib/audio-route'; // V1: replies as media on Bluetooth earbuds
 import { tellEdgeLanguage } from '@/lib/edge-language'; // T17: wake check in the person's language
 import { detectNearby } from '@/lib/nearby-intent'; // Nearby step 3: "Dolo 650 near me" by voice
 import { say as phrase } from '@/lib/reply-phrases';
@@ -450,6 +452,9 @@ export function AariaProvider({ children }) {
         // Registered as the active audio, so anything that interrupts speech
         // (a tap, the real reply) stops the filler too.
         window.__qkActiveAudio = audio;
+        // V1: the call channel was already left when thinking began
+        // (prepareReplyAudio in askBrain); asking again costs nothing and never waits.
+        prepareReplyAudio();
         audio.play().catch(() => { });
         return {
           stop: () => {
@@ -582,6 +587,18 @@ export function AariaProvider({ children }) {
     }, 150);
   }, [checkPhoneLocked]);
 
+  // H1/H2 (4 Dec 2026): a screen finished a voice action - say what it did.
+  useEffect(() => {
+    const onDone = (e) => {
+      const spoken = e?.detail?.spoken;
+      if (!spoken) return;
+      say(spoken);
+      scheduleConversationReopen(spoken);
+    };
+    window.addEventListener(SCREEN_ACTION_DONE_EVENT, onDone);
+    return () => window.removeEventListener(SCREEN_ACTION_DONE_EVENT, onDone);
+  }, [say, scheduleConversationReopen]);
+
   // T32 (30 Nov 2026): the last person a reply was about, for five minutes,
   // on this phone only - so "call him" right after "call Ravi Kumar" works.
   const lastPersonRef = useRef(null);
@@ -608,31 +625,48 @@ export function AariaProvider({ children }) {
   // T31 (23 Nov 2026): once after the app opens, if Aaria is sure of a habit
   // and it is the right moment, she asks ONCE (hybrid). Then she listens for
   // the answer; a spoken yes / no within two minutes is handled in askBrain.
+  // T34 (3 Dec 2026): any help she is sure about (habits, bills due, documents
+  // expiring), checked when the app opens AND when it comes back on screen
+  // (at most every 20 minutes). The server decides: it learns from yes / no,
+  // backs off after repeated no's, keeps quiet hours and a 45-minute gap.
   const pendingOfferRef = useRef(null);
+  const lastOfferCheckRef = useRef(0);
   useEffect(() => {
     if (!user?.id || !accessToken) return;
     let cancelled = false;
     let poll = null;
-    const timer = setTimeout(async () => {
+    const OFFER_RECHECK_MS = 20 * 60 * 1000;
+    const check = async () => {
       try {
-        if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+        if (cancelled || typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+        if (listeningRef.current || conversationActiveRef.current || isSpeaking()) return;
+        if (pendingOfferRef.current && Date.now() - pendingOfferRef.current.at < 120000) return;
+        if (Date.now() - lastOfferCheckRef.current < OFFER_RECHECK_MS) return;
+        lastOfferCheckRef.current = Date.now();
         const lang = voiceLang || 'en-IN';
         const r = await fetch(`/api/aaria/offer?lang=${encodeURIComponent(lang)}`, { headers: { Authorization: `Bearer ${accessToken}` } });
         const j = await r.json().catch(() => ({}));
         if (cancelled || !j?.offer?.question || listeningRef.current) return;
-        pendingOfferRef.current = { id: j.offer.id, at: Date.now(), lang };
+        pendingOfferRef.current = { id: j.offer.id, type: j.offer.type || null, at: Date.now(), lang };
         say(j.offer.question, { lang });
         const startedAt = Date.now();
+        if (poll) clearInterval(poll);
         poll = setInterval(() => {
           const waited = Date.now() - startedAt;
-          if (cancelled || waited > 30000) { clearInterval(poll); return; }
+          if (cancelled || waited > 30000) { clearInterval(poll); poll = null; return; }
           if (waited < 1500 || isSpeaking()) return;
-          clearInterval(poll);
+          clearInterval(poll); poll = null;
           if (!listeningRef.current) { autoTurnRef.current = true; startListenRef.current?.(); }
         }, 200);
       } catch { }
-    }, 12000);
-    return () => { cancelled = true; clearTimeout(timer); if (poll) clearInterval(poll); };
+    };
+    const timer = setTimeout(check, 12000);
+    const onVisible = () => { if (document.visibilityState === 'visible') setTimeout(check, 4000); };
+    try { document.addEventListener('visibilitychange', onVisible); } catch { }
+    return () => {
+      cancelled = true; clearTimeout(timer); if (poll) clearInterval(poll);
+      try { document.removeEventListener('visibilitychange', onVisible); } catch { }
+    };
   }, [user?.id, accessToken]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleSilence = useCallback(async () => {
@@ -702,10 +736,19 @@ export function AariaProvider({ children }) {
       // Could not add it: the sentence goes to the brain as before.
     }
     // T31: the answer to the habit Aaria just offered.
+    // T34: anything else said instead is counted as "ignored" (she learns from
+    // that too), and the sentence then goes on to the brain as usual.
     const offer = pendingOfferRef.current;
     if (offer && Date.now() - offer.at < 120000) {
       const yn = offerAnswer(text);
       pendingOfferRef.current = null;
+      if (!yn) {
+        fetch('/api/aaria/offer', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${fillerTokenRef.current}` },
+          body: JSON.stringify({ id: offer.id, answer: 'ignored', lang: offer.lang }),
+        }).catch(() => { });
+      }
       if (yn) {
         setTranscript('');
         try {
@@ -733,6 +776,9 @@ export function AariaProvider({ children }) {
       return;
     }
     setStatus('thinking');
+    // V1: the microphone has closed and a reply is coming. On Bluetooth earbuds,
+    // leave the call channel now so they switch to media before the first word.
+    prepareReplyAudio();
     brainBusyRef.current += 1;   // the turn is not over while this is in flight
     // Thinking sound for this turn (fillers.js): silent unless the wait passes
     // 700 ms; stopped the moment the reply arrives, before it is spoken.
@@ -1158,6 +1204,25 @@ export function AariaProvider({ children }) {
         return;
       }
 
+      // LAYER 1b — a screen's main action (master plan H1/H2,
+      // src/lib/screen-actions.js): "log 3 glasses of water", "which bills are
+      // due", "read the news". The screen does it with its own button code and
+      // reports back (the listener above says it). Risky actions are not in
+      // that table and go on to the brain and its fingerprint gate. Never in
+      // Drive Mode: nothing there may invite a tap.
+      const onRoad = /^\/(drive|driving|ride)(\/|$)/.test(String(pathname || ''));
+      const screenAction = onRoad ? null : matchScreenAction(text);
+      if (screenAction) {
+        setTranscript('');
+        queueScreenAction(screenAction);
+        if (pathname !== screenAction.path) {
+          say(screenAction.spoken);
+          router.push(screenAction.path);
+          setOpen(false);
+        }
+        return;
+      }
+
       // LAYER 2 — the brain.
       // A turn Aaria opened to hear an ANSWER says so, and the server then
       // never files a short non-answer as a brand-new keep (3 October 2026:
@@ -1397,6 +1462,9 @@ export function AariaProvider({ children }) {
   const startListening = useCallback(({ conversation = false } = {}) => {
     if (typeof window === 'undefined') return;
     if (listeningRef.current) return;
+    // T36 part 2: a turn is coming (wake word, mic button, hotword): warm the
+    // engine and the voice function now, while the person is still speaking.
+    prewarmVoicePath();
     if (conversation || conversationSettingRef.current) {
       silentTurnsRef.current = 0;
       conversationActiveRef.current = true;
@@ -1530,6 +1598,7 @@ export function AariaProvider({ children }) {
     const off = onWake((wake) => {
       const text = typeof wake?.text === 'string' ? wake.text.trim() : '';
       if (text) {
+        prewarmVoicePath();   // T36 part 2: the reply is seconds away
         // No microphone is opened for this turn, but she is about to think
         // and speak: the phone-side listener steps aside from the start.
         if (!hotwordRef.current) micHold.hold();

@@ -13,6 +13,17 @@ const MODES = [
   { v: 'let_act', t: 'Let her act', d: 'Aaria uses habits she is sure about straight away. She still asks when she is not sure.' },
 ];
 const card = { background: 'var(--surface, #fff)', border: '1px solid var(--border, #e5e7eb)', borderRadius: 14, padding: 16, marginBottom: 12 };
+const HOURS = Array.from({ length: 24 }, (_, h) => h);
+const hourLabel = (h) => `${h % 12 === 0 ? 12 : h % 12}${h < 12 ? ' am' : ' pm'}`;
+const shortDay = (iso) => { try { return new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' }); } catch { return ''; } };
+/** One plain line per kind of offer: what she has learned and what she does now. */
+function offerStatusLine(t) {
+  const answered = (t.yes || 0) + (t.no || 0) + (t.ignored || 0);
+  const said = answered ? `You said yes ${t.yes} of ${answered} times. ` : 'Not offered yet. ';
+  if (t.state === 'off') return said + (t.reason === 'said_no' ? 'Stopped after you said no several times.' : 'Turned off.');
+  if (t.state === 'resting') return `${said}Asking less - next offer after ${shortDay(t.until)}.`;
+  return `${said}On.`;
+}
 const btn = (bg, fg = '#fff') => ({ background: bg, color: fg, border: 'none', borderRadius: 10, padding: '8px 12px', fontSize: 13, fontWeight: 600, cursor: 'pointer' });
 
 export default function LearningPage() {
@@ -21,6 +32,26 @@ export default function LearningPage() {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [teach, setTeach] = useState('');
+  const [offers, setOffers] = useState(null);   // T34: when Aaria offers help
+
+  const offerCall = useCallback(async (method, body) => {
+    if (!accessToken) return;
+    setBusy(true); setError('');
+    try {
+      const r = await fetch('/api/aaria/offer-prefs', {
+        method,
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${accessToken}` },
+        body: body ? JSON.stringify(body) : undefined,
+      });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) setError(j.error || 'Something went wrong. Please try again.');
+      else setOffers(j);
+    } catch {
+      setError('No connection. Please try again.');
+    } finally {
+      setBusy(false);
+    }
+  }, [accessToken]);
 
   const call = useCallback(async (method, body) => {
     if (!accessToken) return;
@@ -42,6 +73,7 @@ export default function LearningPage() {
   }, [accessToken]);
 
   useEffect(() => { call('GET'); }, [call]);
+  useEffect(() => { offerCall('GET'); }, [offerCall]);
 
   const habits = data?.habits || [];
   const waiting = habits.filter((h) => h.status === 'learned');
@@ -92,6 +124,49 @@ export default function LearningPage() {
               </div>
             ))}
           </section>
+
+          {offers ? (
+            <section style={card}>
+              <h2 style={{ fontSize: 16, margin: '0 0 4px' }}>When Aaria offers help</h2>
+              <p style={{ color: 'var(--text-muted, #6b7280)', fontSize: 13, margin: '0 0 10px' }}>
+                Aaria offers help when she is sure it is useful. She learns from your answers: if you keep saying no to one
+                kind of help, she asks less, and after five no&apos;s in a row she stops. She never offers during quiet hours.
+              </p>
+              <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 14, marginBottom: 8 }}>
+                <input type="checkbox" checked={!!offers.quiet?.on} disabled={busy}
+                  onChange={(e) => offerCall('POST', { quiet: { on: e.target.checked } })} />
+                Quiet hours
+              </label>
+              {offers.quiet?.on ? (
+                <div style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 14, marginBottom: 12, flexWrap: 'wrap' }}>
+                  <span>From</span>
+                  <select aria-label="Quiet hours start" value={offers.quiet.start} disabled={busy}
+                    onChange={(e) => offerCall('POST', { quiet: { start: Number(e.target.value) } })}>
+                    {HOURS.map((h) => <option key={h} value={h}>{hourLabel(h)}</option>)}
+                  </select>
+                  <span>to</span>
+                  <select aria-label="Quiet hours end" value={offers.quiet.end} disabled={busy}
+                    onChange={(e) => offerCall('POST', { quiet: { end: Number(e.target.value) } })}>
+                    {HOURS.map((h) => <option key={h} value={h}>{hourLabel(h)}</option>)}
+                  </select>
+                </div>
+              ) : null}
+              {(offers.types || []).map((t) => (
+                <div key={t.type} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, borderTop: '1px solid var(--border, #e5e7eb)', padding: '8px 0' }}>
+                  <span style={{ fontSize: 14 }}>
+                    {t.label}
+                    <span style={{ display: 'block', color: 'var(--text-muted, #6b7280)', fontSize: 12 }}>
+                      {offerStatusLine(t)}
+                    </span>
+                  </span>
+                  <button style={t.state === 'off' ? btn(P) : btn('#e5e7eb', '#111827')} disabled={busy}
+                    onClick={() => offerCall('POST', { type: t.type, on: t.state === 'off' })}>
+                    {t.state === 'off' ? 'Turn on' : 'Turn off'}
+                  </button>
+                </div>
+              ))}
+            </section>
+          ) : null}
 
           <section style={card}>
             <h2 style={{ fontSize: 16, margin: '0 0 8px' }}>Teach Aaria something</h2>

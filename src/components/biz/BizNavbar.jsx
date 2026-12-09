@@ -10,39 +10,41 @@ import { usePathname, useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import AariaMark from '@/components/AariaMark';
 import QkIcon from '@/components/QkIcon';
+import { useBizLang } from '@/lib/hooks/useBizLang';
 
 // `icon` is a rendered element, not a string, so the JSX below is unchanged.
 const BIZ_BOTTOM_TABS = [
-  { href: '/b/dashboard', icon: <QkIcon name="dashboard" size={22} />,  label: 'Dashboard' },
-  { href: '/b/ledger',    icon: <QkIcon name="ledger" size={22} />,     label: 'Ledger' },
-  { href: '/b/attendance',icon: <QkIcon name="attendance" size={22} />, label: 'Attend' },
-  { href: '/b/invoices',  icon: <QkIcon name="invoice" size={22} />,    label: 'Invoice' },
-  { href: '/b/more',      icon: <QkIcon name="more" size={22} />,       label: 'More' },
+  { href: '/b/dashboard', icon: <QkIcon name="dashboard" size={22} />,  k: 'dashboard' },
+  { href: '/b/ledger',    icon: <QkIcon name="ledger" size={22} />,     k: 'ledger' },
+  { href: '/b/attendance',icon: <QkIcon name="attendance" size={22} />, k: 'attend' },
+  { href: '/b/invoices',  icon: <QkIcon name="invoice" size={22} />,    k: 'invoice' },
+  { href: '/b/more',      icon: <QkIcon name="more" size={22} />,       k: 'more' },
 ];
 
 const BIZ_NAV_LINKS = [
-  { href: '/b/dashboard',   icon: <QkIcon name="dashboard" size={20} />,  label: 'Dashboard' },
-  { href: '/b/counter',     icon: <QkIcon name="invoice" size={20} />,    label: 'Counter' },
-  { href: '/b/closing',     icon: <QkIcon name="tasks" size={20} />,      label: 'Closing Check' },
-  { href: '/b/ledger',      icon: <QkIcon name="ledger" size={20} />,     label: 'Ledger' },
-  { href: '/b/scan',        icon: <QkIcon name="scan" size={20} />,       label: 'Scan & Pay' },
-  { href: '/b/team',        icon: <QkIcon name="team" size={20} />,       label: 'Team' },
-  { href: '/b/team/invite', icon: <QkIcon name="invite" size={20} />,     label: 'Invite' },
-  { href: '/b/attendance',  icon: <QkIcon name="attendance" size={20} />, label: 'Attendance' },
-  { href: '/b/payroll',     icon: <QkIcon name="payroll" size={20} />,    label: 'Payroll' },
-  { href: '/b/invoices',    icon: <QkIcon name="invoice" size={20} />,    label: 'Invoices' },
-  { href: '/b/inventory',   icon: <QkIcon name="inventory" size={20} />,  label: 'Inventory' },
-  { href: '/b/compliance',  icon: <QkIcon name="compliance" size={20} />, label: 'Compliance' },
-  { href: '/b/reports',     icon: <QkIcon name="reports" size={20} />,    label: 'Reports' },
-  { href: '/b/customers',   icon: <QkIcon name="customers" size={20} />,  label: 'Customers' },
-  { href: '/b/collections', icon: <QkIcon name="collections" size={20} />,label: 'Collections' },
-  { href: '/b/tasks',       icon: <QkIcon name="tasks" size={20} />,      label: 'Tasks' },
-  { href: '/b/geo',         icon: <QkIcon name="geo" size={20} />,        label: 'Field' },
-  { href: '/b/chat',        icon: <QkIcon name="chat" size={20} />,       label: 'Team Chat' },
+  { href: '/b/dashboard',   icon: <QkIcon name="dashboard" size={20} />,  k: 'dashboard' },
+  { href: '/b/counter',     icon: <QkIcon name="invoice" size={20} />,    k: 'counter' },
+  { href: '/b/closing',     icon: <QkIcon name="tasks" size={20} />,      k: 'closing' },
+  { href: '/b/ledger',      icon: <QkIcon name="ledger" size={20} />,     k: 'ledger' },
+  { href: '/b/scan',        icon: <QkIcon name="scan" size={20} />,       k: 'scan' },
+  { href: '/b/team',        icon: <QkIcon name="team" size={20} />,       k: 'team' },
+  { href: '/b/team/invite', icon: <QkIcon name="invite" size={20} />,     k: 'invite' },
+  { href: '/b/attendance',  icon: <QkIcon name="attendance" size={20} />, k: 'attendance' },
+  { href: '/b/payroll',     icon: <QkIcon name="payroll" size={20} />,    k: 'payroll' },
+  { href: '/b/invoices',    icon: <QkIcon name="invoice" size={20} />,    k: 'invoices' },
+  { href: '/b/inventory',   icon: <QkIcon name="inventory" size={20} />,  k: 'inventory' },
+  { href: '/b/compliance',  icon: <QkIcon name="compliance" size={20} />, k: 'compliance' },
+  { href: '/b/reports',     icon: <QkIcon name="reports" size={20} />,    k: 'reports' },
+  { href: '/b/customers',   icon: <QkIcon name="customers" size={20} />,  k: 'customers' },
+  { href: '/b/collections', icon: <QkIcon name="collections" size={20} />,k: 'collections' },
+  { href: '/b/tasks',       icon: <QkIcon name="tasks" size={20} />,      k: 'tasks' },
+  { href: '/b/geo',         icon: <QkIcon name="geo" size={20} />,        k: 'field' },
+  { href: '/b/chat',        icon: <QkIcon name="chat" size={20} />,       k: 'chat' },
 ];
 
 export default function BizNavbar() {
   const pathname = usePathname();
+  const { t } = useBizLang('nav');
   const router = useRouter();
   const [user, setUser] = useState(null);
   const [workspace, setWorkspace] = useState(null);
@@ -163,7 +165,7 @@ export default function BizNavbar() {
           <AariaMark size={28} variant="business" />
           <div style={{ minWidth: 0 }}>
             <div style={{ fontSize: 13, fontWeight: 800, color: 'var(--text)', lineHeight: 1.2, letterSpacing: '-0.3px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-              {workspace?.name || 'My Business'}
+              {workspace?.name || t('myBusiness')}
             </div>
             <div style={{ fontSize: 10, color: BIZ_GREEN, fontWeight: 600, lineHeight: 1 }}>QuietKeep Business</div>
           </div>
@@ -171,11 +173,11 @@ export default function BizNavbar() {
 
         {/* Switch to personal */}
         <Link href="/dashboard" style={{ fontSize: 11, color: 'var(--text-subtle)', textDecoration: 'none', background: 'var(--surface)', border: '1px solid var(--border)', padding: '5px 10px', borderRadius: 8, whiteSpace: 'nowrap', fontWeight: 600 }}>
-          Personal ↗
+          {t('personal')}
         </Link>
 
         <button onClick={handleSignOut} style={{ background: 'none', border: 'none', cursor: 'pointer', padding: '6px 10px', borderRadius: 8, fontSize: 11, color: 'var(--text-subtle)', fontFamily: 'inherit', fontWeight: 600 }}>
-          Sign out
+          {t('signOut')}
         </button>
       </header>
 
@@ -196,15 +198,15 @@ export default function BizNavbar() {
                 <span style={{ fontSize: 13, fontWeight: 900, color: '#fff' }}>QB</span>
               </div>
               <div>
-                <div style={{ fontSize: 13, fontWeight: 800, color: 'var(--text)' }}>{workspace?.name || 'My Business'}</div>
-                <div style={{ fontSize: 10, color: BIZ_GREEN, fontWeight: 600 }}>Business Workspace</div>
+                <div style={{ fontSize: 13, fontWeight: 800, color: 'var(--text)' }}>{workspace?.name || t('myBusiness')}</div>
+                <div style={{ fontSize: 10, color: BIZ_GREEN, fontWeight: 600 }}>{t('workspace')}</div>
               </div>
               <button onClick={() => setShowNav(false)} style={{ marginLeft: 'auto', background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-subtle)', fontSize: 18, padding: 4 }}>✕</button>
             </div>
 
             {/* Nav items */}
             <div style={{ flex: 1, padding: '8px 0' }}>
-              {BIZ_NAV_LINKS.map(({ href, icon, label }) => {
+              {BIZ_NAV_LINKS.map(({ href, icon, k }) => {
                 const active = isActive(href);
                 return (
                   <Link key={href} href={href} onClick={() => setShowNav(false)} style={{
@@ -215,7 +217,7 @@ export default function BizNavbar() {
                     transition: 'all 0.15s',
                   }}>
                     <span style={{ fontSize: 16, width: 20, textAlign: 'center' }}>{icon}</span>
-                    <span style={{ fontSize: 13, fontWeight: active ? 700 : 500, color: active ? BIZ_GREEN : 'var(--text-muted)' }}>{label}</span>
+                    <span style={{ fontSize: 13, fontWeight: active ? 700 : 500, color: active ? BIZ_GREEN : 'var(--text-muted)' }}>{t(k)}</span>
                   </Link>
                 );
               })}
@@ -224,10 +226,10 @@ export default function BizNavbar() {
             {/* Footer links */}
             <div style={{ padding: '12px 16px', borderTop: '1px solid var(--border)' }}>
               <Link href="/b/onboarding" onClick={() => setShowNav(false)} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '9px 0', textDecoration: 'none', color: 'var(--text-muted)', fontSize: 13 }}>
-                ⚙️ Workspace Settings
+                ⚙️ {t('workspaceSettings')}
               </Link>
               <Link href="/dashboard" onClick={() => setShowNav(false)} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '9px 0', textDecoration: 'none', color: 'var(--text-muted)', fontSize: 13 }}>
-                👤 Switch to Personal
+                👤 {t('switchPersonal')}
               </Link>
             </div>
           </nav>
@@ -243,7 +245,7 @@ export default function BizNavbar() {
         height: `calc(52px + env(safe-area-inset-bottom, 0px))`,
         paddingBottom: 'env(safe-area-inset-bottom, 0px)',
       }}>
-        {BIZ_BOTTOM_TABS.map(({ href, icon, label }) => {
+        {BIZ_BOTTOM_TABS.map(({ href, icon, k }) => {
           const active = href === '/b/more' ? pathname === '/b/more' : isActive(href);
           return (
             <Link key={href} href={href} style={{
@@ -255,7 +257,7 @@ export default function BizNavbar() {
               transition: 'all 0.15s',
             }}>
               <span style={{ fontSize: 18 }}>{icon}</span>
-              <span style={{ fontSize: 9, fontWeight: active ? 700 : 500, letterSpacing: '0.02em' }}>{label}</span>
+              <span style={{ fontSize: 10, fontWeight: active ? 700 : 500, lineHeight: 1.3, whiteSpace: 'nowrap' }}>{t(k)}</span>
             </Link>
           );
         })}

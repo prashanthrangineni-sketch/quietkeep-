@@ -6,6 +6,8 @@ import { useState, useEffect, useCallback } from 'react';
 import { supabase } from '@/lib/supabase';
 import BizNavbar from '@/components/biz/BizNavbar';
 import { normalizePhoneNumber } from '@/lib/business-limits';
+import { useBizLang, useCustomerLang } from '@/lib/hooks/useBizLang';
+import { inr, bizDate, bizT } from '@/lib/biz-lang';
 const G = '#10b981';
 
 const EMPTY = { name:'', phone:'', email:'', gstin:'', address:'', notes:'', credit_limit:'0' };
@@ -13,7 +15,10 @@ const EMPTY = { name:'', phone:'', email:'', gstin:'', address:'', notes:'', cre
 export default function CustomersPage() {
   const router = useRouter();
   const { user, accessToken, loading: authLoading } = useAuth();
+  const { t, lang } = useBizLang('customers');
   const [workspace, setWorkspace] = useState(null);
+  // Messages to customers go out in the shop's customer language.
+  const tCust = bizT(useCustomerLang(workspace?.id), 'custmsg');
   const [customers, setCustomers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
@@ -29,6 +34,11 @@ export default function CustomersPage() {
     (async () => {
             const ws = await resolveWorkspace(supabase, user?.id, 'id,name');
             if (ws) { setWorkspace(ws); loadCustomers(ws.id); }
+        else {
+          // No shop yet: set one up (this screen used to show its loading circle forever).
+          setLoading(false);
+          router.replace('/b/onboarding');
+        }
     })();
   }, [user, authLoading]);
 
@@ -78,7 +88,7 @@ export default function CustomersPage() {
   }
 
   async function deleteCustomer(id, name) {
-    if (!window.confirm('Delete customer "' + name + '"? Their invoice history will be retained.')) return;
+    if (!window.confirm(t('confirmDelete', { name }))) return;
     await fetch(`/api/business/customers?id=${id}`, {
       method: 'DELETE',
       headers: { Authorization: `Bearer ${accessToken}` },
@@ -99,15 +109,15 @@ export default function CustomersPage() {
 
         {/* Header */}
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 14 }}>
-          <div><h1 className="qk-h1">Customers</h1><p className="qk-desc">CRM with credit tracking and WhatsApp reminders</p></div>
-          <button onClick={openAdd} className="qk-btn qk-btn-primary qk-btn-sm">+ Add</button>
+          <div style={{ minWidth: 0 }}><h1 className="qk-h1">{t('title')}</h1><p className="qk-desc">{t('subtitle')}</p></div>
+          <button onClick={openAdd} className="qk-btn qk-btn-primary qk-btn-sm">{t('addBtn')}</button>
         </div>
 
         {/* Outstanding banner */}
         {totalOutstanding > 0 && (
           <div className="qk-card" style={{ padding: '12px 14px', marginBottom: 12, background: 'rgba(245,158,11,0.08)', border: '1px solid rgba(245,158,11,0.2)' }}>
             <span style={{ fontSize: 13, fontWeight: 700, color: '#f59e0b' }}>
-              Total Outstanding: Rs.{totalOutstanding.toLocaleString('en-IN')}
+              {t('totalOutstanding', { amount: inr(totalOutstanding) })}
             </span>
           </div>
         )}
@@ -116,7 +126,7 @@ export default function CustomersPage() {
         <input
           value={search}
           onChange={e => setSearch(e.target.value)}
-          placeholder="Search customers..."
+          placeholder={t('searchPh')}
           className="qk-input"
           style={{ marginBottom: 12 }}
         />
@@ -125,17 +135,17 @@ export default function CustomersPage() {
         {showForm && (
           <div className="qk-card" style={{ padding: 16, marginBottom: 12, borderColor: G }}>
             <h3 style={{ fontSize: 13, fontWeight: 700, color: 'var(--text)', marginBottom: 12 }}>
-              {editCustomer ? 'Edit Customer' : 'New Customer'}
+              {editCustomer ? t('editCustomer') : t('newCustomer')}
             </h3>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
               {[
-                { label: 'Name *',            key: 'name',         type: 'text',   ph: 'Customer name',    full: true },
-                { label: 'Phone',             key: 'phone',        type: 'tel',    ph: '98765...' },
-                { label: 'Email',             key: 'email',        type: 'email',  ph: 'email@example.com' },
-                { label: 'GSTIN',             key: 'gstin',        type: 'text',   ph: '29AABCU...' },
-                { label: 'Credit limit (Rs)', key: 'credit_limit', type: 'number', ph: '0' },
-                { label: 'Address',           key: 'address',      type: 'text',   ph: 'Address',          full: true },
-                { label: 'Notes',             key: 'notes',        type: 'text',   ph: 'Any notes',        full: true },
+                { label: t('fName'),   key: 'name',         type: 'text',   ph: t('fNamePh'),    full: true },
+                { label: t('fPhone'),             key: 'phone',        type: 'tel',    ph: '98765...' },
+                { label: t('fEmail'),             key: 'email',        type: 'email',  ph: 'email@example.com' },
+                { label: t('fGstin'),             key: 'gstin',        type: 'text',   ph: '29AABCU...' },
+                { label: t('fCredit'), key: 'credit_limit', type: 'number', ph: '0' },
+                { label: t('fAddress'), key: 'address',      type: 'text',   ph: t('fAddress'),          full: true },
+                { label: t('fNotes'),   key: 'notes',        type: 'text',   ph: t('fNotesPh'),        full: true },
               ].map(f => (
                 <div key={f.key} style={{ gridColumn: f.full ? '1/-1' : undefined }}>
                   <label className="qk-lbl">{f.label}</label>
@@ -152,10 +162,10 @@ export default function CustomersPage() {
             </div>
             <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
               <button onClick={saveCustomer} disabled={saving} className="qk-btn qk-btn-primary" style={{ flex: 1, justifyContent: 'center' }}>
-                {saving ? 'Saving...' : editCustomer ? 'Update Customer' : '+ Add Customer'}
+                {saving ? t('saving') : editCustomer ? t('update') : t('addCustomer')}
               </button>
               <button onClick={() => { setShowForm(false); setEditCustomer(null); setForm(EMPTY); }} className="qk-btn qk-btn-ghost">
-                Cancel
+                {t('cancel')}
               </button>
             </div>
           </div>
@@ -167,8 +177,8 @@ export default function CustomersPage() {
         ) : filtered.length === 0 ? (
           <div className="qk-empty">
             <div className="qk-empty-icon">🤝</div>
-            <div className="qk-empty-title">No customers yet</div>
-            <div className="qk-empty-sub">Add customers to track credit and send WhatsApp reminders</div>
+            <div className="qk-empty-title">{t('noneTitle')}</div>
+            <div className="qk-empty-sub">{t('noneBody')}</div>
           </div>
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -188,16 +198,16 @@ export default function CustomersPage() {
                     </div>
                     <div style={{ flex: 1, minWidth: 0 }}>
                       <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text)' }}>{c.name}</div>
-                      <div style={{ fontSize: 11, color: 'var(--text-subtle)' }}>{c.phone || c.email || 'No contact'}</div>
+                      <div style={{ fontSize: 11, color: 'var(--text-subtle)' }}>{c.phone || c.email || t('noContact')}</div>
                     </div>
                     <div style={{ textAlign: 'right', flexShrink: 0 }}>
                       {outstanding > 0 ? (
                         <>
-                          <div style={{ fontSize: 13, fontWeight: 800, color: '#f59e0b' }}>Rs.{outstanding.toLocaleString('en-IN')}</div>
-                          <div style={{ fontSize: 9, color: '#f59e0b' }}>OUTSTANDING</div>
+                          <div style={{ fontSize: 13, fontWeight: 800, color: '#f59e0b' }}>{inr(outstanding)}</div>
+                          <div style={{ fontSize: 10, color: '#f59e0b' }}>{t('outstanding')}</div>
                         </>
                       ) : (
-                        <span className="qk-badge qk-badge-accent" style={{ fontSize: 9 }}>Clear</span>
+                        <span className="qk-badge qk-badge-accent" style={{ fontSize: 10 }}>{t('clear')}</span>
                       )}
                     </div>
                   </div>
@@ -209,10 +219,10 @@ export default function CustomersPage() {
                       {/* Stats grid */}
                       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, margin: '10px 0', fontSize: 12 }}>
                         {[
-                          ['Total business', 'Rs.' + parseFloat(c.total_business || 0).toLocaleString('en-IN')],
-                          ['Credit limit',   'Rs.' + parseFloat(c.credit_limit || 0).toLocaleString('en-IN')],
+                          [t('totalBusiness'), inr(parseFloat(c.total_business || 0))],
+                          [t('creditLimit'),   inr(parseFloat(c.credit_limit || 0))],
                           ['GSTIN',          c.gstin || '-'],
-                          ['Last txn',       c.last_transaction_date ? new Date(c.last_transaction_date).toLocaleDateString('en-IN') : '-'],
+                          [t('lastTxn'),       c.last_transaction_date ? bizDate(c.last_transaction_date, lang) : '-'],
                         ].map(([k, v]) => (
                           <div key={k} style={{ background: 'var(--surface-hover)', padding: '6px 10px', borderRadius: 6 }}>
                             <div style={{ color: 'var(--text-subtle)', fontSize: 10 }}>{k}</div>
@@ -234,12 +244,12 @@ export default function CustomersPage() {
                         {/* WhatsApp reminder — only when phone + outstanding */}
                         {c.phone && outstanding > 0 && (
                           <a
-                            href={'https://wa.me/' + c.phone.replace(/[^0-9]/g, '') + '?text=' + encodeURIComponent('Dear ' + c.name + ',\n\nThis is a friendly reminder that your outstanding balance is Rs.' + outstanding.toLocaleString('en-IN') + '.\n\nPlease settle at your earliest convenience.\n\nThank you!\n' + (workspace ? workspace.name : ''))}
+                            href={'https://wa.me/' + c.phone.replace(/[^0-9]/g, '') + '?text=' + encodeURIComponent(tCust('reminder', { name: c.name, amount: inr(outstanding), shop: workspace ? workspace.name : '' }))}
                             target="_blank"
                             rel="noopener noreferrer"
                             style={{ display: 'block', textAlign: 'center', padding: '10px', borderRadius: 10, background: 'rgba(37,211,102,0.1)', border: '1px solid rgba(37,211,102,0.3)', color: '#25D366', fontSize: 13, fontWeight: 700, textDecoration: 'none' }}
                           >
-                            WhatsApp payment reminder
+                            {t('waReminder')}
                           </a>
                         )}
 
@@ -250,14 +260,14 @@ export default function CustomersPage() {
                             className="qk-btn qk-btn-ghost qk-btn-sm"
                             style={{ flex: 1, justifyContent: 'center' }}
                           >
-                            Edit
+                            {t('edit')}
                           </button>
                           <button
                             onClick={() => deleteCustomer(c.id, c.name)}
                             className="qk-btn qk-btn-sm"
                             style={{ flex: 1, justifyContent: 'center', background: 'var(--red-dim)', border: '1px solid rgba(220,38,38,0.2)', color: 'var(--red)' }}
                           >
-                            Delete
+                            {t('delete')}
                           </button>
                         </div>
 

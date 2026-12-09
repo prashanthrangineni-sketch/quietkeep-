@@ -14,23 +14,30 @@ import { supabase } from '@/lib/supabase';
 import BizNavbar from '@/components/biz/BizNavbar';
 import { validateUpiId, parseUpiUri } from '@/lib/upi';
 import { decodeQrFromImageFile } from '@/lib/qr-decoder';
+import BizLanguageSettings from '@/components/biz/BizLanguageSettings';
+import { useBizLang } from '@/lib/hooks/useBizLang';
+import { readCustomerLangs, saveCustomerLangs, customerLangsColumnExists } from '@/lib/biz-lang';
 
 const BIZ_TYPES = [
-  { value: 'retail',        emoji: '🏪', label: 'Retail / Kirana',       desc: 'Shop, store, supermarket' },
-  { value: 'restaurant',    emoji: '🍽️', label: 'Restaurant / Food',     desc: 'Restaurant, cloud kitchen, cafe' },
-  { value: 'services',      emoji: '✂️', label: 'Services',               desc: 'Salon, repair, consultancy' },
-  { value: 'construction',  emoji: '🏗️', label: 'Construction',           desc: 'Builder, contractor, real estate' },
-  { value: 'education',     emoji: '📚', label: 'Education / Coaching',   desc: 'Coaching, school, tutor' },
-  { value: 'healthcare',    emoji: '🏥', label: 'Healthcare',             desc: 'Clinic, pharmacy, diagnostic' },
-  { value: 'logistics',     emoji: '🚚', label: 'Logistics / Transport',  desc: 'Fleet, delivery, courier' },
-  { value: 'manufacturing', emoji: '🧵', label: 'Manufacturing',          desc: 'Factory, workshop, production' },
-  { value: 'other',         emoji: '🏢', label: 'Other Business',         desc: 'Any other type' },
+  { value: 'retail',        emoji: '🏪' },
+  { value: 'restaurant',    emoji: '🍽️' },
+  { value: 'services',      emoji: '✂️' },
+  { value: 'construction',  emoji: '🏗️' },
+  { value: 'education',     emoji: '📚' },
+  { value: 'healthcare',    emoji: '🏥' },
+  { value: 'logistics',     emoji: '🚚' },
+  { value: 'manufacturing', emoji: '🧵' },
+  { value: 'other',         emoji: '🏢' },
 ];
 const G = '#10b981';
 
 export default function BizOnboardingPage() {
   const { user, accessToken, loading: authLoading } = useAuth();
   const router  = useRouter();
+  const { t } = useBizLang('onboarding');
+  // Languages the shop's customers see (first one = language of bills and messages).
+  const [custLangs, setCustLangs] = useState(['en']);
+  const [custLangsAvailable, setCustLangsAvailable] = useState(false);
   const [step, setStep]         = useState(0);
   const [editMode, setEditMode] = useState(false);
   const [wsId, setWsId]         = useState(null);
@@ -84,6 +91,14 @@ export default function BizOnboardingPage() {
           setShowOnCart2Save(Boolean(data.show_on_cart2save));
           setUpiId(data.upi_id || '');
           setStep(1);
+          // Asked for separately, so this screen still opens on a database
+          // that does not have the customer-languages column yet.
+          readCustomerLangs(supabase, data.id).then((res) => {
+            setCustLangs(res.langs);
+            setCustLangsAvailable(res.available);
+          });
+        } else {
+          customerLangsColumnExists(supabase).then(setCustLangsAvailable);
         }
       });
   }, [user, router, authLoading]);
@@ -91,11 +106,11 @@ export default function BizOnboardingPage() {
   // ── Shop Location Handlers ────────────────────────────────────────────────
   function handleUseCurrentLocation() {
     if (typeof window === 'undefined' || !navigator?.geolocation) {
-      setGeoMessage('Geolocation is not supported by your browser.');
+      setGeoMessage(t('geoNotSupported'));
       return;
     }
     setLocating(true);
-    setGeoMessage('Detecting your shop location...');
+    setGeoMessage(t('geoDetecting'));
     navigator.geolocation.getCurrentPosition(
       async (pos) => {
         const latitude = Number(pos.coords.latitude.toFixed(6));
@@ -105,7 +120,7 @@ export default function BizOnboardingPage() {
         const nowIso = new Date().toISOString();
         setLocationSetAt(nowIso);
         setLocating(false);
-        setGeoMessage(`Location pinned: ${latitude}, ${longitude}`);
+        setGeoMessage(t('geoPinned', { where: `${latitude}, ${longitude}` }));
 
         // Reverse-geocode to auto-populate address if blank
         try {
@@ -120,7 +135,7 @@ export default function BizOnboardingPage() {
       },
       (err) => {
         setLocating(false);
-        setGeoMessage(`Could not detect location: ${err.message || 'Permission denied'}`);
+        setGeoMessage(t('geoDenied'));
       },
       { enableHighAccuracy: true, timeout: 10000 }
     );
@@ -128,11 +143,11 @@ export default function BizOnboardingPage() {
 
   async function handleGeocodeAddress() {
     if (!address || !address.trim()) {
-      setGeoMessage('Please type an address or landmark first.');
+      setGeoMessage(t('geoTypeFirst'));
       return;
     }
     setGeocoding(true);
-    setGeoMessage('Searching address on map...');
+    setGeoMessage(t('geoSearching'));
     try {
       const q = encodeURIComponent(address.trim());
       const res = await fetch(`https://nominatim.openstreetmap.org/search?format=json&q=${q}&countrycodes=in&limit=1`);
@@ -144,15 +159,15 @@ export default function BizOnboardingPage() {
           setLat(latitude);
           setLng(longitude);
           setLocationSetAt(new Date().toISOString());
-          setGeoMessage(`Pinned: ${results[0].display_name.split(',').slice(0, 3).join(', ')}`);
+          setGeoMessage(t('geoPinned', { where: results[0].display_name.split(',').slice(0, 3).join(', ') }));
         } else {
-          setGeoMessage('No exact location found. You can adjust the pin on the map or enter coordinates.');
+          setGeoMessage(t('geoNotFound'));
         }
       } else {
-        setGeoMessage('Address search service unavailable. Please drag or set coordinates.');
+        setGeoMessage(t('geoSearchDown'));
       }
     } catch (e) {
-      setGeoMessage('Address search failed. Please use current location or drag pin.');
+      setGeoMessage(t('geoSearchDown'));
     } finally {
       setGeocoding(false);
     }
@@ -166,7 +181,7 @@ export default function BizOnboardingPage() {
     setLat(newLat);
     setLng(newLng);
     setLocationSetAt(new Date().toISOString());
-    setGeoMessage(`Pin moved to: ${newLat}, ${newLng}`);
+    setGeoMessage(t('geoMoved', { where: `${newLat}, ${newLng}` }));
   }
 
   // Clean up camera on unmount
@@ -193,25 +208,25 @@ export default function BizOnboardingPage() {
     const file = e.target.files?.[0];
     if (!file) return;
     setQrScanning(true);
-    setQrMessage('Reading QR image...');
+    setQrMessage(t('qrReading'));
     setError('');
 
     try {
       const result = await decodeQrFromImageFile(file);
       if (!result.ok) {
-        setQrMessage(`⚠️ ${result.error}`);
+        setQrMessage(t('qrFailed'));
         return;
       }
 
       const parsed = parseUpiUri(result.text);
       if (parsed.valid && parsed.pa) {
         setUpiId(parsed.pa);
-        setQrMessage(`✓ Read UPI ID: ${parsed.pa} from your shop QR!`);
+        setQrMessage(t('qrFound', { upi: parsed.pa }));
       } else {
-        setQrMessage(`⚠️ Found QR with text "${result.text.slice(0, 30)}..." but it does not contain a valid UPI ID.`);
+        setQrMessage(t('qrNoUpi'));
       }
     } catch (err) {
-      setQrMessage(`⚠️ Failed to scan QR image: ${err.message}`);
+      setQrMessage(t('qrFailed'));
     } finally {
       setQrScanning(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
@@ -221,11 +236,11 @@ export default function BizOnboardingPage() {
   // ── Live Camera QR Scan ─────────────────────────────────────────────────────
   async function startCameraScan() {
     if (typeof window === 'undefined' || !('BarcodeDetector' in window)) {
-      setQrMessage('Live camera QR detector not supported in this browser. Please use "Upload QR photo".');
+      setQrMessage(t('cameraNotSupported'));
       return;
     }
 
-    setQrMessage('Starting camera...');
+    setQrMessage(t('cameraStarting'));
     setCameraActive(true);
     setError('');
 
@@ -239,7 +254,7 @@ export default function BizOnboardingPage() {
         await videoRef.current.play();
       }
 
-      setQrMessage('Point your camera at your printed shop QR card...');
+      setQrMessage(t('cameraPoint'));
 
       const tick = async () => {
         if (!videoRef.current) return;
@@ -250,7 +265,7 @@ export default function BizOnboardingPage() {
             const parsed = parseUpiUri(raw);
             if (parsed.valid && parsed.pa) {
               setUpiId(parsed.pa);
-              setQrMessage(`✓ Detected UPI ID: ${parsed.pa} from your shop QR!`);
+              setQrMessage(t('qrFound', { upi: parsed.pa }));
               stopCamera();
               return;
             }
@@ -261,18 +276,18 @@ export default function BizOnboardingPage() {
       rafRef.current = requestAnimationFrame(tick);
     } catch (err) {
       stopCamera();
-      setQrMessage(`Camera unavailable: ${err.message}`);
+      setQrMessage(t('cameraUnavailable'));
     }
   }
 
   async function finish() {
-    if (!bizName.trim()) { setError('Business name is required'); return; }
+    if (!bizName.trim()) { setError(t('nameRequired')); return; }
 
     const cleanUpi = upiId.trim().toLowerCase();
     if (cleanUpi) {
       const check = validateUpiId(cleanUpi);
       if (!check.valid) {
-        setError(`Shop UPI ID error: ${check.error}`);
+        setError(t('upiError'));
         return;
       }
     }
@@ -328,7 +343,7 @@ export default function BizOnboardingPage() {
         }, { onConflict: 'user_id' });
 
         document.cookie = 'qk_app_mode=business; path=/; max-age=86400; SameSite=Lax';
-        setSaved('Workspace updated ✓');
+        setSaved(t('updated'));
         setTimeout(() => router.replace('/b/dashboard'), 1200);
       } else {
         // INSERT new workspace
@@ -362,6 +377,11 @@ export default function BizOnboardingPage() {
             date_of_joining: new Date().toISOString().slice(0, 10),
           });
           if (memberErr) console.error('[b/onboarding] owner member insert failed', memberErr);
+          // Customer languages picked during set-up. Saved on their own so a
+          // database without that column yet can never stop a shop being created.
+          if (custLangsAvailable && custLangs.join() !== 'en') {
+            await saveCustomerLangs(supabase, ws.id, custLangs);
+          }
         }
 
         await supabase.from('profiles').upsert({
@@ -375,11 +395,12 @@ export default function BizOnboardingPage() {
         }, { onConflict: 'user_id' });
 
         document.cookie = 'qk_app_mode=business; path=/; max-age=86400; SameSite=Lax';
-        setSaved('Workspace created ✓');
+        setSaved(t('created'));
         setTimeout(() => router.replace('/b/dashboard'), 1200);
       }
     } catch (e) {
-      setError(e.message || 'Failed to save');
+      console.error('[b/onboarding] save failed', e);
+      setError(t('failed'));
     } finally {
       setSaving(false);
     }
@@ -394,16 +415,27 @@ export default function BizOnboardingPage() {
 
   return (
     <div style={{ minHeight: '100vh', background: 'var(--bg)', color: 'var(--text)', fontFamily: 'system-ui, -apple-system, sans-serif' }}>
-      <BizNavbar title={editMode ? 'Workspace Settings' : 'Setup Business'} />
+      <BizNavbar />
       <div style={{ maxWidth: 520, margin: '0 auto', padding: '24px 16px 80px' }}>
 
         <div style={{ marginBottom: 24, textAlign: 'center' }}>
           <h1 style={{ fontSize: 22, fontWeight: 800, margin: 0, color: 'var(--text)' }}>
-            {editMode ? 'Workspace Settings' : 'Setup Your Business'}
+            {editMode ? t('titleEdit') : t('titleNew')}
           </h1>
           <p style={{ fontSize: 13, color: 'var(--text-subtle)', margin: '6px 0 0' }}>
-            {editMode ? 'Manage your business details, phone, and shop UPI ID' : 'Tell us about your business in 60 seconds'}
+            {editMode ? t('subEdit') : t('subNew')}
           </p>
+        </div>
+
+        {/* Language first: the owner should be able to read the rest of set-up. */}
+        <div style={{ marginBottom: 20 }}>
+          <BizLanguageSettings
+            workspaceId={wsId}
+            customerLangs={custLangs}
+            customerLangsAvailable={custLangsAvailable}
+            canEditCustomer
+            onCustomerLangs={setCustLangs}
+          />
         </div>
 
         {/* Step 0: Pick type */}
@@ -411,7 +443,7 @@ export default function BizOnboardingPage() {
           <>
             <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-subtle)',
               textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 12 }}>
-              What type of business do you run?
+              {t('whatType')}
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: 24 }}>
               {BIZ_TYPES.map(bt => (
@@ -421,8 +453,8 @@ export default function BizOnboardingPage() {
                     background: bizType === bt.value ? `${G}14` : 'var(--surface)',
                     cursor: 'pointer', textAlign: 'left', fontFamily: 'inherit' }}>
                   <span style={{ fontSize: 24, marginBottom: 6 }}>{bt.emoji}</span>
-                  <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--text)' }}>{bt.label}</span>
-                  <span style={{ fontSize: 11, color: 'var(--text-subtle)', marginTop: 2 }}>{bt.desc}</span>
+                  <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--text)' }}>{t(`type_${bt.value}`)}</span>
+                  <span style={{ fontSize: 11, color: 'var(--text-subtle)', marginTop: 2 }}>{t(`type_${bt.value}_desc`)}</span>
                 </button>
               ))}
             </div>
@@ -430,7 +462,7 @@ export default function BizOnboardingPage() {
               style={{ width: '100%', padding: '14px', borderRadius: 12, border: 'none',
                 background: `linear-gradient(135deg,${G},#059669)`, color: '#fff',
                 fontSize: 15, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit' }}>
-              Continue →
+              {t('continue')}
             </button>
           </>
         )}
@@ -443,7 +475,7 @@ export default function BizOnboardingPage() {
               <div>
                 <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-subtle)',
                   textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 6 }}>
-                  Business Type
+                  {t('bizType')}
                 </div>
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 6, marginBottom: 4 }}>
                   {BIZ_TYPES.map(bt => (
@@ -452,7 +484,7 @@ export default function BizOnboardingPage() {
                         border: `1px solid ${bizType === bt.value ? G : 'var(--border)'}`,
                         background: bizType === bt.value ? `${G}18` : 'var(--surface)',
                         color: 'var(--text)', fontFamily: 'inherit' }}>
-                      {bt.emoji} {bt.label.split('/')[0].trim()}
+                      {bt.emoji} {t(`short_${bt.value}`)}
                     </button>
                   ))}
                 </div>
@@ -463,18 +495,18 @@ export default function BizOnboardingPage() {
             <div>
               <label style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-subtle)',
                 display: 'block', marginBottom: 5, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                Business Name *
+                {t('bizName')}
               </label>
               <input type="text" value={bizName}
                 onChange={e => setBizName(e.target.value)}
-                placeholder="e.g. Ramu Kirana Store" style={inp} />
+                placeholder={t('bizNamePh')} style={inp} />
             </div>
 
             {/* Phone */}
             <div>
               <label style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-subtle)',
                 display: 'block', marginBottom: 5, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                Business Phone
+                {t('bizPhone')}
               </label>
               <input type="tel" value={phone}
                 onChange={e => setPhone(e.target.value)}
@@ -485,7 +517,7 @@ export default function BizOnboardingPage() {
             <div>
               <label style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-subtle)',
                 display: 'block', marginBottom: 5, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                GSTIN (optional)
+                {t('gstin')}
               </label>
               <input type="text" value={gstin}
                 onChange={e => setGstin(e.target.value.toUpperCase())}
@@ -505,22 +537,22 @@ export default function BizOnboardingPage() {
               <div>
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                   <label style={{ fontSize: 12, fontWeight: 700, color: 'var(--text)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                    Your shop's UPI ID
+                    {t('upiLabel')}
                   </label>
                   {upiValidation && (
                     <span style={{ fontSize: 11, fontWeight: 600, color: upiValidation.valid ? G : '#f87171' }}>
-                      {upiValidation.valid ? '✓ Valid UPI format' : '⚠️ Invalid format'}
+                      {upiValidation.valid ? t('upiValid') : t('upiInvalidBadge')}
                     </span>
                   )}
                 </div>
                 <div style={{ fontSize: 11, color: 'var(--text-subtle)', marginTop: 2, marginBottom: 8 }}>
-                  Customer payments go directly to your shop bank account. Pranix never touches shop money.
+                  {t('upiHint')}
                 </div>
                 <input
                   type="text"
                   value={upiId}
                   onChange={e => setUpiId(e.target.value)}
-                  placeholder="e.g. shopname@okhdfcbank or 9876543210@paytm"
+                  placeholder={t('upiPh')}
                   style={{
                     ...inp,
                     borderColor: upiId.trim() ? (upiValidation?.valid ? G : '#ef4444') : 'var(--border)',
@@ -528,7 +560,7 @@ export default function BizOnboardingPage() {
                 />
                 {upiId.trim() && !upiValidation?.valid && (
                   <div style={{ fontSize: 11, color: '#f87171', marginTop: 4 }}>
-                    {upiValidation?.error || 'Invalid format: must be username@bank'}
+                    {t('upiInvalid')}
                   </div>
                 )}
               </div>
@@ -565,7 +597,7 @@ export default function BizOnboardingPage() {
                     }}
                   >
                     <span>📷</span>
-                    <span>{qrScanning ? 'Scanning...' : 'Scan your existing shop QR'}</span>
+                    <span>{qrScanning ? t('scanning') : t('scanShopQr')}</span>
                   </button>
 
                   <button
@@ -582,7 +614,7 @@ export default function BizOnboardingPage() {
                       cursor: 'pointer',
                     }}
                   >
-                    {cameraActive ? 'Close Camera' : 'Live Camera'}
+                    {cameraActive ? t('closeCamera') : t('liveCamera')}
                   </button>
                 </div>
 
@@ -600,7 +632,7 @@ export default function BizOnboardingPage() {
                       background: 'rgba(0,0,0,0.65)', color: '#fff', fontSize: 11,
                       padding: '4px 8px', borderRadius: 6, textAlign: 'center',
                     }}>
-                      Point camera at your printed shop UPI QR
+                      {t('pointCamera')}
                     </div>
                   </div>
                 )}
@@ -630,18 +662,18 @@ export default function BizOnboardingPage() {
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                 <div>
                   <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text)' }}>
-                    📍 Pin my shop on the map
+                    {t('pinTitle')}
                   </div>
                   <div style={{ fontSize: 11, color: 'var(--text-subtle)', marginTop: 2 }}>
-                    Exact location for customer discovery & delivery on Cart2Save
+                    {t('pinSub')}
                   </div>
                 </div>
                 {lat && lng && (
                   <span style={{
                     fontSize: 10, fontWeight: 700, background: `${G}20`, color: G,
-                    padding: '3px 8px', borderRadius: 6,
+                    padding: '3px 8px', borderRadius: 6, whiteSpace: 'nowrap', flexShrink: 0,
                   }}>
-                    ✓ Pinned
+                    {t('pinned')}
                   </span>
                 )}
               </div>
@@ -661,20 +693,20 @@ export default function BizOnboardingPage() {
                   display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8,
                 }}
               >
-                {locating ? '⏳ Detecting Location...' : '📍 Use Browser Current Location'}
+                {locating ? t('detecting') : t('useLocation')}
               </button>
 
               {/* 2. Typed Address Fallback */}
               <div>
                 <label style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-subtle)', display: 'block', marginBottom: 4 }}>
-                  Shop Address / Landmark (typed fallback)
+                  {t('addressLabel')}
                 </label>
                 <div style={{ display: 'flex', gap: 6 }}>
                   <input
                     type="text"
                     value={address}
                     onChange={e => setAddress(e.target.value)}
-                    placeholder="e.g. Shop 4, Near Rythu Bazar, Kondapur"
+                    placeholder={t('addressPh')}
                     style={{ ...inp, flex: 1, padding: '10px 12px' }}
                   />
                   <button
@@ -691,7 +723,7 @@ export default function BizOnboardingPage() {
                       whiteSpace: 'nowrap',
                     }}
                   >
-                    {geocoding ? 'Searching...' : 'Find on Map'}
+                    {geocoding ? t('searching') : t('findOnMap')}
                   </button>
                 </div>
               </div>
@@ -699,7 +731,7 @@ export default function BizOnboardingPage() {
               {/* 3. Drag Pin & Map Box */}
               <div>
                 <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-subtle)', marginBottom: 6 }}>
-                  Drag Pin / Tap Map to adjust location
+                  {t('dragHint')}
                 </div>
                 <div
                   onClick={(e) => {
@@ -779,24 +811,24 @@ export default function BizOnboardingPage() {
                       borderRadius: 4,
                       whiteSpace: 'nowrap',
                     }}>
-                      {lat && lng ? `${lat.toFixed(4)}, ${lng.toFixed(4)}` : 'Drag to Pin Shop'}
+                      {lat && lng ? `${lat.toFixed(4)}, ${lng.toFixed(4)}` : t('dragToPin')}
                     </span>
                   </div>
                 </div>
 
                 {/* Fine nudge buttons for drag-pin precision */}
                 <div style={{ display: 'flex', gap: 6, marginTop: 8, justifyContent: 'center' }}>
-                  <button type="button" onClick={() => handleMapNudge(0.001, 0)} style={{ padding: '4px 10px', fontSize: 11, borderRadius: 6, border: '1px solid var(--border)', background: 'var(--surface-hover)', color: 'var(--text)', cursor: 'pointer' }}>↑ Nudge North</button>
-                  <button type="button" onClick={() => handleMapNudge(-0.001, 0)} style={{ padding: '4px 10px', fontSize: 11, borderRadius: 6, border: '1px solid var(--border)', background: 'var(--surface-hover)', color: 'var(--text)', cursor: 'pointer' }}>↓ Nudge South</button>
-                  <button type="button" onClick={() => handleMapNudge(0, -0.001)} style={{ padding: '4px 10px', fontSize: 11, borderRadius: 6, border: '1px solid var(--border)', background: 'var(--surface-hover)', color: 'var(--text)', cursor: 'pointer' }}>← Nudge West</button>
-                  <button type="button" onClick={() => handleMapNudge(0, 0.001)} style={{ padding: '4px 10px', fontSize: 11, borderRadius: 6, border: '1px solid var(--border)', background: 'var(--surface-hover)', color: 'var(--text)', cursor: 'pointer' }}>→ Nudge East</button>
+                  <button type="button" onClick={() => handleMapNudge(0.001, 0)} style={{ padding: '4px 10px', fontSize: 11, borderRadius: 6, border: '1px solid var(--border)', background: 'var(--surface-hover)', color: 'var(--text)', cursor: 'pointer' }}>{t('north')}</button>
+                  <button type="button" onClick={() => handleMapNudge(-0.001, 0)} style={{ padding: '4px 10px', fontSize: 11, borderRadius: 6, border: '1px solid var(--border)', background: 'var(--surface-hover)', color: 'var(--text)', cursor: 'pointer' }}>{t('south')}</button>
+                  <button type="button" onClick={() => handleMapNudge(0, -0.001)} style={{ padding: '4px 10px', fontSize: 11, borderRadius: 6, border: '1px solid var(--border)', background: 'var(--surface-hover)', color: 'var(--text)', cursor: 'pointer' }}>{t('west')}</button>
+                  <button type="button" onClick={() => handleMapNudge(0, 0.001)} style={{ padding: '4px 10px', fontSize: 11, borderRadius: 6, border: '1px solid var(--border)', background: 'var(--surface-hover)', color: 'var(--text)', cursor: 'pointer' }}>{t('east')}</button>
                 </div>
               </div>
 
               {/* Direct Coordinate Inputs */}
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
                 <div>
-                  <label style={{ fontSize: 10, fontWeight: 600, color: 'var(--text-subtle)' }}>Latitude</label>
+                  <label style={{ fontSize: 10, fontWeight: 600, color: 'var(--text-subtle)' }}>{t('latitude')}</label>
                   <input
                     type="number"
                     step="0.000001"
@@ -811,7 +843,7 @@ export default function BizOnboardingPage() {
                   />
                 </div>
                 <div>
-                  <label style={{ fontSize: 10, fontWeight: 600, color: 'var(--text-subtle)' }}>Longitude</label>
+                  <label style={{ fontSize: 10, fontWeight: 600, color: 'var(--text-subtle)' }}>{t('longitude')}</label>
                   <input
                     type="number"
                     step="0.000001"
@@ -847,10 +879,10 @@ export default function BizOnboardingPage() {
             }}>
               <div>
                 <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text)' }}>
-                  🛒 Show my shop on Cart2Save
+                  {t('c2sTitle')}
                 </div>
                 <div style={{ fontSize: 11, color: 'var(--text-subtle)', marginTop: 2 }}>
-                  Default: OFF. Enable to publish your shop and public items on Cart2Save. Switching off automatically unpublishes your feed.
+                  {t('c2sSub')}
                 </div>
               </div>
               <label style={{ position: 'relative', display: 'inline-block', width: 46, height: 26, flexShrink: 0, cursor: 'pointer' }}>
@@ -892,7 +924,7 @@ export default function BizOnboardingPage() {
                   style={{ padding: '12px 18px', borderRadius: 12, background: 'transparent',
                     border: '1px solid rgba(255,255,255,0.15)', color: 'var(--text-subtle)',
                     fontFamily: 'inherit', cursor: 'pointer', fontSize: 14 }}>
-                  ← Back
+                  {t('back')}
                 </button>
               )}
               <button onClick={finish} disabled={saving || !bizName.trim()}
@@ -903,7 +935,7 @@ export default function BizOnboardingPage() {
                   color: bizName.trim() ? '#fff' : '#475569',
                   fontSize: 15, fontWeight: 700,
                   cursor: bizName.trim() ? 'pointer' : 'not-allowed', fontFamily: 'inherit' }}>
-                {saving ? 'Saving…' : editMode ? 'Save Changes ✓' : 'Launch Business ✓'}
+                {saving ? t('saving') : editMode ? t('saveChanges') : t('launch')}
               </button>
             </div>
 
@@ -912,7 +944,7 @@ export default function BizOnboardingPage() {
                 style={{ width: '100%', padding: '10px', borderRadius: 10, background: 'transparent',
                   border: '1px solid var(--border)', color: '#64748b',
                   fontFamily: 'inherit', cursor: 'pointer', fontSize: 13 }}>
-                Cancel — back to Dashboard
+                {t('cancelBack')}
               </button>
             )}
           </div>

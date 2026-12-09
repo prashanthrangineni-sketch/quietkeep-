@@ -1,5 +1,6 @@
 Repository: https://github.com/PranixQuick/aaria-edge
-Commit: 1c16eae32a8d0a218033e5545992b351d8ec8ecf (main line of aaria-edge, after PR #20: wake W1/W2 — one log line per speech segment, Battery Saver does not pause, listener survives the page closing, the name alone wakes)
-Date: 2026-11-25
-Copied: android/src/main/** (the module's build.gradle keeps QuietKeep's own trimmed copy: no buildscript block, no unit-test options)
-Tests: live and run in PranixQuick/aaria-edge (not vendored); 300/300 x2 + assembleRelease on the laptop (C:\PranixEvidence\W12\RESULT.md)
+Commit: ae8d57a041014af4e4edd587cae2fd2bb4318d01 (main line of aaria-edge, after PR #23: offline Telugu recogniser, base Koyal te-120M, off by default)
+Date: 2026-12-04
+Copied: android/src/main/** (the module's build.gradle keeps QuietKeep's own trimmed copy: no buildscript block, no unit-test options; PR #23 did not change it)
+Tests: live and run in PranixQuick/aaria-edge (not vendored): OfflineRecognizerGuardTest 17/17, AariaEdgePluginOfflineRecognizerTest in its CI.
+Earlier local change (3 Dec 2026, V1, AudioPlayer.java USAGE_MEDIA) is now upstream (aaria-edge PR #22), so this copy equals aaria-edge main at the commit above, byte for byte.

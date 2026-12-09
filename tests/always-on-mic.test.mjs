@@ -19,8 +19,12 @@ const dash = read('src/app/dashboard/page.jsx');
 const voice = read('src/lib/capacitor/voice.ts');
 const aaria = read('src/lib/context/aaria.jsx');
 
-check('Always-On starts the service in wake-word mode', /startNativeVoice\(\{[^}]*alwaysOn: true[^}]*\}\)/.test(dash));
-check('no startNativeVoice call without the wake-word flag', !/startNativeVoice\(\{(?![^}]*alwaysOn)[^}]*\}\)/.test(dash));
+// 3 Dec 2026 (Android cleanup 1.2): the dashboard's old "Always-On" button is
+// gone. Hands-free "Aaria" comes only from the Aaria Edge listener; the
+// dashboard never starts the old service, it only stops one left running.
+check('dashboard never starts the old voice service', !/startNativeVoice\(/.test(dash));
+check('dashboard has no Always-On button', !/toggleNativeVoice|Always-On: Stop/.test(dash));
+check('dashboard stops an old service left running', /retireOldAlwaysOnService[^]*stopNativeVoice\(\)/.test(dash));
 
 for (const name of ['nativeVoiceMayHoldMic', 'pauseNativeVoiceForTurn', 'resumeNativeVoiceSoon', 'keepNativeVoicePaused']) {
   check('voice.ts exports ' + name, new RegExp('export (async )?function ' + name + '\\(').test(voice));

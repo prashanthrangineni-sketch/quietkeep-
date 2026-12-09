@@ -108,6 +108,11 @@ export function answerLine(answer, lang = 'en') {
  * reminder is still useful today. Sure enough = decideHabitUse() says 'offer'.
  */
 export function pickOffer(habits, mode, now = new Date()) {
+  return habitOfferCandidates(habits, mode, now)[0] || null;
+}
+
+/** T34: every habit worth offering right now, surest first (pickOffer is the first of these). */
+export function habitOfferCandidates(habits, mode, now = new Date()) {
   const localHour = new Date(now.getTime() + TZ_OFFSET_MIN * 60000).getUTCHours();
   const localDow = new Date(now.getTime() + TZ_OFFSET_MIN * 60000).getUTCDay();
   const cutoff = now.getTime() - ASK_AGAIN_AFTER_DAYS * 864e5;
@@ -125,7 +130,7 @@ export function pickOffer(habits, mode, now = new Date()) {
     return plan.dow === null || plan.dow === dayOfHabit;
   });
   candidates.sort((a, b) => (b.confidence || 0) - (a.confidence || 0));
-  return candidates[0] || null;
+  return candidates;
 }
 
 /** Habits Aaria may set up straight away ("Let her act", or already confirmed but not yet set up). */

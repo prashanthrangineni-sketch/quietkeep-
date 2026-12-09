@@ -2,6 +2,7 @@
 // src/app/smart-home/page.jsx — Smart IoT Hub with voice-guided setup
 import { useState } from 'react';
 import NavbarClient from '@/components/NavbarClient';
+import { useScreenVoiceAction } from '@/lib/hooks/useScreenVoiceAction';
 import Link from 'next/link';
 
 const INTEGRATIONS = [
@@ -122,6 +123,19 @@ export default function SmartHomePage() {
     const d = INTEGRATIONS.find(d => d.name === device);
     if (d?.guide[prev]) speak(`Step ${prev + 1}: ${d.guide[prev]}`);
   }
+
+  // Voice actions on this screen (master plan H2, src/lib/screen-actions.js).
+  // Opens the guide and Aaria reads step 1 (not this page's own voice, so the
+  // two never talk over each other). "Next" works with the buttons as before.
+  useScreenVoiceAction('/smart-home', {
+    smart_home_guide: async ({ device }) => {
+      const d = INTEGRATIONS.find(x => x.name === device);
+      if (!d) return 'I could not find that device guide.';
+      setExpanded(d.name);
+      setGuideStep(prev => ({ ...prev, [d.name]: 0 }));
+      return d.guide?.length ? `Setting up ${d.name}. Step 1: ${d.guide[0]}` : `${d.name}: ${d.voiceHint || 'see the screen for setup.'}`;
+    },
+  });
 
   function readAllSteps(device) {
     const d = INTEGRATIONS.find(d => d.name === device);

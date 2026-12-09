@@ -16,8 +16,11 @@ import { supabase } from '@/lib/supabase';
 // FIX BUG-2: Import push registration — was missing, causing 0 business device tokens
 import { registerNativePush } from '@/lib/capacitor/voice';
 import BizNavbar from '@/components/biz/BizNavbar';
+import PendingUpiOrders from '@/components/biz/PendingUpiOrders';
 import Link from 'next/link';
 import { apiPost } from '@/lib/safeFetch';
+import { useBizLang } from '@/lib/hooks/useBizLang';
+import { inr, bizDate } from '@/lib/biz-lang';
 
 const G      = '#10b981';
 const G_DIM  = 'rgba(16,185,129,0.1)';
@@ -26,6 +29,7 @@ const G_GLOW = 'rgba(16,185,129,0.25)';
 export default function BizDashboardPage() {
   const { user, accessToken, loading: authLoading } = useAuth();
   const router = useRouter();
+  const { t, lang } = useBizLang('dashboard');
   const [workspace, setWorkspace]     = useState(null);
   const [loading, setLoading]         = useState(true);
   const [stats, setStats]             = useState({
@@ -112,7 +116,7 @@ export default function BizDashboardPage() {
 
   function startVoice() {
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SR) { alert('Voice not supported on this browser'); return; }
+    if (!SR) { alert(t('voiceNotSupported')); return; }
     const rec = new SR();
     rec.lang = 'en-IN'; rec.continuous = false; rec.interimResults = false;
     rec.onresult = e => { setVoiceText(e.results[0][0].transcript); };
@@ -149,7 +153,7 @@ export default function BizDashboardPage() {
           }).catch(() => {}); // fire and forget — don't block navigation
 
           bizAction(); // navigate to relevant business page
-          setVoiceMsg(bizIntent.response || 'Opening…');
+          setVoiceMsg(lang === 'en' ? (bizIntent.response || t('opening')) : t('opening'));
           setVoiceText('');
           setSavingVoice(false);
           setTimeout(() => setVoiceMsg(''), 3000);
@@ -166,13 +170,13 @@ export default function BizDashboardPage() {
       }, accessToken);
       if (!error && data) {
         const biz  = data.biz_entry;
-        let msg    = data.tts_response || '✓ Entry saved';
+        let msg    = (lang === 'en' && data.tts_response) || t('entrySaved');
         if (biz?.amount) {
-          msg = `${biz.entry_type === 'credit' ? '✓ Income' : '✓ Expense'} \u20b9${biz.amount.toLocaleString('en-IN')} recorded`;
+          msg = t(biz.entry_type === 'credit' ? 'incomeRecorded' : 'expenseRecorded', { amount: inr(biz.amount) });
         }
         setVoiceMsg(msg); setVoiceText(''); loadStats(workspace.id);
       } else {
-        setVoiceMsg('⚠ ' + (error || 'Could not save. Try again.'));
+        setVoiceMsg(t('couldNotSave'));
       }
     } catch (e) {
       // P0 urgency fix (May 23, 2026): the previous offline fallback silently
@@ -186,9 +190,9 @@ export default function BizDashboardPage() {
       const amtM   = voiceText.match(/[₹]?\s*(\d+[\d,]*)/);
       const amount = amtM ? parseFloat(amtM[1].replace(',', '')) : 0;
       if (!amount) {
-        setVoiceMsg('⚠ Could not save (no amount detected). Try again or check connection.');
+        setVoiceMsg(t('noAmount'));
       } else {
-        setVoiceMsg('⚠ Could not reach server. Tap Save again when connection returns.');
+        setVoiceMsg(t('noServer'));
       }
       // Transcript intentionally kept in voiceText so the user can retry.
     } finally {
@@ -204,21 +208,21 @@ export default function BizDashboardPage() {
     </div>
   );
 
-  const today = new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'short' });
+  const today = bizDate(new Date(), lang, { weekday: 'long', day: 'numeric', month: 'short' });
 
   // CHANGE: added /b/chat and /b/team, now 9 items in 3×3 grid
   const QUICK_ACTIONS = [
-    { href: '/b/counter',    icon: '⚡', label: 'Counter' },  // Quick counter screen
-    { href: '/b/closing',    icon: '🏁', label: 'Closing' },  // Closing check
-    { href: '/b/attendance', icon: '👥', label: 'Attend' },
-    { href: '/b/invoices',   icon: '🧾', label: 'Invoice' },
-    { href: '/b/chat',       icon: '💬', label: 'Chat' },
-    { href: '/b/payroll',    icon: '💳', label: 'Payroll' },
-    { href: '/b/inventory',  icon: '📦', label: 'Stock' },
-    { href: '/b/team',       icon: '👨‍💼', label: 'Team' },
-    { href: '/b/customers',  icon: '🤝', label: 'Clients' },
-    { href: '/b/tasks',      icon: '✅', label: 'Tasks' },
-    { href: '/b/compliance', icon: '⚖️', label: 'Comply' },
+    { href: '/b/counter',    icon: '⚡', label: t('qaCounter') },  // Quick counter screen
+    { href: '/b/closing',    icon: '🏁', label: t('qaClosing') },  // Closing check
+    { href: '/b/attendance', icon: '👥', label: t('qaAttend') },
+    { href: '/b/invoices',   icon: '🧾', label: t('qaInvoice') },
+    { href: '/b/chat',       icon: '💬', label: t('qaChat') },
+    { href: '/b/payroll',    icon: '💳', label: t('qaPayroll') },
+    { href: '/b/inventory',  icon: '📦', label: t('qaStock') },
+    { href: '/b/team',       icon: '👨‍💼', label: t('qaTeam') },
+    { href: '/b/customers',  icon: '🤝', label: t('qaClients') },
+    { href: '/b/tasks',      icon: '✅', label: t('qaTasks') },
+    { href: '/b/compliance', icon: '⚖️', label: t('qaComply') },
   ];
 
   return (
@@ -242,7 +246,7 @@ export default function BizDashboardPage() {
               <Link href="/b/invoices" className="qk-btn qk-btn-sm"
                 style={{ background: G_DIM, border: `1px solid ${G_GLOW}`, color: G,
                   textDecoration: 'none', fontSize: 11, padding: '6px 12px' }}>
-                + Invoice
+                {t('newInvoice')}
               </Link>
             </div>
           </div>
@@ -254,18 +258,18 @@ export default function BizDashboardPage() {
             borderRadius: 8, padding: '8px 12px', marginBottom: 14,
             fontSize: 13, color: '#d97706' }}>
             <span style={{ fontWeight: 700 }}>⚠ {openLoopCount}</span>
-            <span>open {openLoopCount === 1 ? 'loop' : 'loops'} — unresolved</span>
+            <span>{t('openLoops')}</span>
           </div>
         )}
 
         {/* Today P&L */}
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: 16 }}>
           {[
-            { label: "Today's Income",  value: ('₹' + (stats.todayCredit.toLocaleString('en-IN'))),  icon: '📈', color: G,        bg: G_DIM },
-            { label: "Today's Expense", value: ('₹' + (stats.todayDebit.toLocaleString('en-IN'))),   icon: '📉', color: '#ef4444', bg: 'rgba(239,68,68,0.08)' },
-            { label: 'Pending Dues',    value: ('₹' + (stats.pendingDues.toLocaleString('en-IN'))),  icon: '⏳', color: '#f59e0b', bg: 'rgba(245,158,11,0.1)' },
-            { label: 'Net Today',
-              value: ('₹' + ((stats.todayCredit - stats.todayDebit).toLocaleString('en-IN'))),
+            { label: t('todayIncome'),  value: inr(stats.todayCredit),  icon: '📈', color: G,        bg: G_DIM },
+            { label: t('todayExpense'), value: inr(stats.todayDebit),   icon: '📉', color: '#ef4444', bg: 'rgba(239,68,68,0.08)' },
+            { label: t('pendingDues'),    value: inr(stats.pendingDues),  icon: '⏳', color: '#f59e0b', bg: 'rgba(245,158,11,0.1)' },
+            { label: t('netToday'),
+              value: inr(stats.todayCredit - stats.todayDebit),
               icon: '💰',
               color: stats.todayCredit >= stats.todayDebit ? G : '#ef4444',
               bg: 'var(--surface)' },
@@ -286,9 +290,9 @@ export default function BizDashboardPage() {
         {/* Staff + alerts */}
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3,1fr)', gap: 8, marginBottom: 20 }}>
           {[
-            { icon: '👥', label: 'Present',   value: `${stats.presentToday}/${stats.totalStaff}`, href: '/b/attendance', color: G },
-            { icon: '📦', label: 'Low Stock',  value: stats.lowStockCount, href: '/b/inventory', color: stats.lowStockCount > 0 ? '#f59e0b' : 'var(--text-subtle)' },
-            { icon: '⚖️', label: 'Due Soon',   value: stats.complianceUrgent, href: '/b/compliance', color: stats.complianceUrgent > 0 ? '#ef4444' : 'var(--text-subtle)' },
+            { icon: '👥', label: t('present'),   value: `${stats.presentToday}/${stats.totalStaff}`, href: '/b/attendance', color: G },
+            { icon: '📦', label: t('lowStock'),  value: stats.lowStockCount, href: '/b/inventory', color: stats.lowStockCount > 0 ? '#f59e0b' : 'var(--text-subtle)' },
+            { icon: '⚖️', label: t('dueSoon'),   value: stats.complianceUrgent, href: '/b/compliance', color: stats.complianceUrgent > 0 ? '#ef4444' : 'var(--text-subtle)' },
           ].map(s => (
             <Link key={s.label} href={s.href} style={{ textDecoration: 'none' }}>
               <div className="qk-card" style={{ padding: '12px 10px', textAlign: 'center' }}>
@@ -305,10 +309,10 @@ export default function BizDashboardPage() {
         <div className="qk-card"
           style={{ padding: 16, marginBottom: 20, border: `1px solid ${G_GLOW}`, background: G_DIM }}>
           <div style={{ fontSize: 13, fontWeight: 700, color: G, marginBottom: 10 }}>
-            🎙️ Voice Ledger Entry
+            {t('voiceTitle')}
           </div>
           <div style={{ fontSize: 12, color: 'var(--text-subtle)', marginBottom: 10 }}>
-            Say: "Raju paid ₹500" or "Paid electricity ₹2000"
+            {t('voiceHint')}
           </div>
           {voiceText && (
             <div style={{ background: 'var(--bg)', border: '1px solid var(--border)',
@@ -327,26 +331,29 @@ export default function BizDashboardPage() {
               style={{ flex: 1, justifyContent: 'center',
                 background: listening ? G : 'transparent',
                 border: `1.5px solid ${G}`, color: listening ? '#fff' : G }}>
-              {listening ? '🔴 Listening...' : '🎙️ Speak'}
+              {listening ? t('listening') : t('speak')}
             </button>
             {voiceText && (
               <button onClick={saveLedgerEntry} disabled={savingVoice} className="qk-btn qk-btn-sm"
                 style={{ flex: 1, justifyContent: 'center', background: G, color: '#fff', border: 'none' }}>
-                {savingVoice ? 'Saving...' : '✓ Save'}
+                {savingVoice ? t('saving') : t('saveEntry')}
               </button>
             )}
           </div>
           <div style={{ marginTop: 10 }}>
             <input value={voiceText} onChange={e => setVoiceText(e.target.value)}
-              placeholder="Or type here..." className="qk-input" style={{ fontSize: 13 }} />
+              placeholder={t('typeHere')} className="qk-input" style={{ fontSize: 13 }} />
           </div>
         </div>
+
+        {/* Option A: orders paid to the shop's UPI, waiting for "Received" */}
+        <PendingUpiOrders accessToken={accessToken} />
 
         {/* Pending Inbound Approvals (One-tap Send / Edit / Ignore, Rule 1 & 2) */}
         {approvals.length > 0 && (
           <div style={{ marginBottom: 20 }}>
             <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text)', marginBottom: 8, display: 'flex', alignItems: 'center', gap: 6 }}>
-              <span>🔔 Pending Inquiries & Orders</span>
+              <span>{t('pendingInquiries')}</span>
               <span style={{ background: '#ef4444', color: '#fff', borderRadius: 10, padding: '1px 7px', fontSize: 11, fontWeight: 800 }}>
                 {approvals.length}
               </span>
@@ -355,14 +362,14 @@ export default function BizDashboardPage() {
               <div key={a.id} className="qk-card" style={{ padding: '12px 14px', marginBottom: 8, border: '1px solid var(--border)' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
                   <span style={{ fontSize: 12, fontWeight: 700, color: G }}>
-                    {a.action_type === 'upi_unmatched_payment' ? '💰 UPI Payment (No Items)' : (a.action_type === 'business_order_confirm' || a.action_type === 'business_booking_confirm' || a.payload?.what === 'order_request' || a.payload?.what === 'order' || a.payload?.what === 'booking_request' || a.payload?.what === 'booking' ? '📦 Order Request' : '💬 Customer Inquiry')}
+                    {a.action_type === 'upi_unmatched_payment' ? t('upiNoItems') : (a.action_type === 'business_order_confirm' || a.action_type === 'business_booking_confirm' || a.payload?.what === 'order_request' || a.payload?.what === 'order' || a.payload?.what === 'booking_request' || a.payload?.what === 'booking' ? t('orderRequest') : t('customerInquiry'))}
                   </span>
                   <span style={{ fontSize: 11, color: 'var(--text-subtle)' }}>
-                    {a.payload?.who || a.payload?.customerPhone || 'Customer'}
+                    {a.payload?.who || a.payload?.customerPhone || t('customer')}
                   </span>
                 </div>
                 <div style={{ fontSize: 13, color: 'var(--text)', marginBottom: 8 }}>
-                  {a.payload?.snippet || a.payload?.rawMessage || 'Inbound message'}
+                  {a.payload?.snippet || a.payload?.rawMessage || t('inboundMessage')}
                 </div>
                 <div style={{ display: 'flex', gap: 8 }}>
                   {(() => {
@@ -373,13 +380,13 @@ export default function BizDashboardPage() {
                             href={`/b/counter?match_upi=${a.id}&amount=${a.payload?.amount || 0}`}
                             className="qk-btn qk-btn-sm"
                             style={{ background: G, color: '#fff', border: 'none', padding: '4px 10px', fontSize: 12, textDecoration: 'none' }}>
-                            🏷️ Pick Items
+                            {t('pickItems')}
                           </Link>
                           <button
                             onClick={() => handleApprovalAction(a.id, 'skip')}
                             className="qk-btn qk-btn-sm"
                             style={{ background: 'transparent', border: '1px solid var(--border)', color: 'var(--text-subtle)', padding: '4px 10px', fontSize: 12 }}>
-                            Skip
+                            {t('skip')}
                           </button>
                         </>
                       );
@@ -399,7 +406,7 @@ export default function BizDashboardPage() {
                           onClick={() => handleApprovalAction(a.id, 'confirm')}
                           className="qk-btn qk-btn-sm"
                           style={{ background: G, color: '#fff', border: 'none', padding: '4px 10px', fontSize: 12 }}>
-                          ✓ Confirm Order
+                          {t('confirmOrder')}
                         </button>
                       );
                     }
@@ -410,7 +417,7 @@ export default function BizDashboardPage() {
                           onClick={() => handleApprovalAction(a.id, 'send')}
                           className="qk-btn qk-btn-sm"
                           style={{ background: G, color: '#fff', border: 'none', padding: '4px 10px', fontSize: 12 }}>
-                          ✓ Send Reply
+                          {t('sendReply')}
                         </button>
                       );
                     }
@@ -418,12 +425,12 @@ export default function BizDashboardPage() {
                     return (
                       <button
                         onClick={() => {
-                          const edit = prompt('Enter reply to customer:', '');
+                          const edit = prompt(t('promptReply'), '');
                           if (edit) handleApprovalAction(a.id, 'edit', edit);
                         }}
                         className="qk-btn qk-btn-sm"
                         style={{ background: G, color: '#fff', border: 'none', padding: '4px 10px', fontSize: 12 }}>
-                        ✏️ Edit Reply
+                        {t('editReply')}
                       </button>
                     );
                   })()}
@@ -431,18 +438,18 @@ export default function BizDashboardPage() {
                     <>
                       <button
                         onClick={() => {
-                          const edit = prompt('Edit reply to customer:', a.payload?.suggested_reply || '');
+                          const edit = prompt(t('promptReply'), a.payload?.suggested_reply || '');
                           if (edit !== null) handleApprovalAction(a.id, 'edit', edit);
                         }}
                         className="qk-btn qk-btn-sm"
                         style={{ background: 'transparent', border: '1px solid var(--border)', color: 'var(--text)', padding: '4px 10px', fontSize: 12 }}>
-                        ✏️ Edit
+                        {t('editShort')}
                       </button>
                       <button
                         onClick={() => handleApprovalAction(a.id, 'ignore')}
                         className="qk-btn qk-btn-sm"
                         style={{ background: 'transparent', border: '1px solid rgba(239,68,68,0.3)', color: '#ef4444', padding: '4px 10px', fontSize: 12 }}>
-                        ✕ Ignore
+                        {t('ignore')}
                       </button>
                     </>
                   )}
@@ -458,10 +465,10 @@ export default function BizDashboardPage() {
             <div style={{ display: 'flex', justifyContent: 'space-between',
               alignItems: 'center', marginBottom: 10 }}>
               <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text)' }}>
-                Recent Transactions
+                {t('recent')}
               </div>
               <Link href="/b/ledger" style={{ fontSize: 12, color: G, textDecoration: 'none' }}>
-                View all →
+                {t('viewAll')}
               </Link>
             </div>
             {recentLedger.map((l, i) => (
@@ -474,15 +481,15 @@ export default function BizDashboardPage() {
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text)',
                     overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                    {l.party_name || l.description || 'Entry'}
+                    {l.party_name || l.description || t('entry')}
                   </div>
                   <div style={{ fontSize: 11, color: 'var(--text-subtle)' }}>
-                    {l.payment_method} · {l.transaction_date}
+                    {l.payment_method ? t(`pm_${l.payment_method}`) : ''} · {bizDate(l.transaction_date, lang)}
                   </div>
                 </div>
                 <div style={{ fontSize: 15, fontWeight: 800, flexShrink: 0,
                   color: l.entry_type === 'credit' ? G : '#ef4444' }}>
-                  {l.entry_type === 'credit' ? '+' : '-'}₹{parseFloat(l.amount).toLocaleString('en-IN')}
+                  {l.entry_type === 'credit' ? '+' : '-'}{inr(parseFloat(l.amount))}
                 </div>
               </div>
             ))}

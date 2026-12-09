@@ -287,15 +287,24 @@ test('fifth check: common real wordings are read, not sent to check by hand', ()
 
 test('sixth check: footers in other words, item totals with a price, unclosed quotes', () => {
   const names = (csv) => { const r = understand(readCsv(csv)); return { rows: r.rows.map((x) => x.name), unsure: r.unsure } }
-  const foot = ['Closing Balance (₹)', 'Balance as on 31-03-2026', 'Net Amount', 'Overall Balance', 'Balance Due', 'Amount Due', 'Net Balance Dr', 'Grand Balance', 'बकाया राशि', 'నికర బాకీ', 'शेष राशि', 'कुल बकाया', 'మొత్తం బాకీ:']
+  const foot = ['Closing Balance (₹)', 'Balance as on 31-03-2026', 'Net Amount', 'Overall Balance', 'Balance Due', 'Amount Due', 'Net Balance Dr', 'Grand Balance', 'बकाया राशि', 'నికర బాకీ', 'कुल बकाया', 'మొత్తం బాకీ:', 'Balance till date', 'Net Outstanding Amount']
   assert.deepEqual(names('Name,Phone,Balance\nA,9822222201,30\n' + foot.map((f) => `"${f}",,100`).join('\n')), { rows: ['A'], unsure: [] })
+  // only weaker words: could be a person (राशि = Rashi, Bal): checked by hand, never dropped
+  assert.deepEqual(names('Name,Phone,Balance\nराशि,,100\nBal,,120\nబాకీ,,220\nशेष राशि,,100\nDues,,5').unsure.sort(), ['Bal', 'Dues', 'राशि', 'शेष राशि', 'బాకీ'].sort())
   // "शेष" alone could be a person (Shesh): checked by hand, not dropped; names with a phone are kept
   assert.deepEqual(names('Name,Phone,Balance\nशेष,,100\nBalance Fitness,,50\nNet Amount,9822222202,10'), { rows: ['Balance Fitness', 'Net Amount'], unsure: ['शेष'] })
   assert.deepEqual(names('Item Name,Sale Price,Stock\nSoap,30,5\nTotal Value,600,10\nTotal Stock Value,600,\nTotal Items: 1,60,10\nSum,60,10\nTotal Wash Plus,90,2').rows, ['Soap', 'Total Wash Plus'])
+  // items named only with balance words are real things (a weighing scale, a net): checked by hand
+  assert.deepEqual(names('Item Name,Sale Price,Stock\nBalance,450,3\nNet,30,10\nGrand,20,4\nDigital Balance,900,1'), { rows: ['Digital Balance'], unsure: ['Balance', 'Net', 'Grand'] })
   const r = understand(readCsv('Name,Phone,Balance\n"Unclosed,9899911117,100\nA,9899911118,200\nB,9899911119,300'))
   assert.deepEqual(r.rows.map((x) => [x.name, x.owes]), [['"Unclosed', 100], ['A', 200], ['B', 300]])
   const late = understand(readCsv('Name,Phone,Balance\n"Open,9899911117,100\nA,9899911118,200\nB "x",9899911119,300'))
   assert.deepEqual(late.rows.map((x) => x.name), ['"Open', 'A', 'B "x"'])
+  // quoted addresses over several lines stay whole, even with many commas
+  const multi = understand(readCsv('Name,Phone,Address,Balance\nRavi,9811100010,"Flat 2,\nRoad 5, Banjara Hills, Hyd",500\nSita,9811100011,"H.No 7\nMG Road, Secunderabad, TS, 500003",700\nRam,9811100013,"Line 1, A\nLine 2, B, C\nLine 3, D, E, F",800\nNext,9811100012,plain,900'))
+  assert.deepEqual(multi.rows.map((x) => [x.name, x.owes]), [['Ravi', 500], ['Sita', 700], ['Ram', 800], ['Next', 900]])
+  // an amount split over two lines is not guessed
+  assert.deepEqual(understand(readCsv('Name,Phone,Balance\nRavi,9811100015,"1,\n500"')).unsure, ['Ravi'])
   // a real quoted address over two lines is still one field
   const addr = understand(readCsv('Name,Address,Balance\nA,"12 MG Road\nHyderabad",40\nB,x,50'))
   assert.deepEqual(addr.rows.map((x) => [x.name, x.owes]), [['A', 40], ['B', 50]])

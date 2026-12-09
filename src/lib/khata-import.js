@@ -127,19 +127,19 @@ export function readCsv(text) {
   const head = s.split(/\r?\n/).filter((l) => l.trim()).slice(0, 10).join('\n');
   const count = (ch) => head.split(ch).length - 1;
   const SEP = [',', ';', '\t'].sort((a, b) => count(b) - count(a))[0];
-  const headSeps = (head.split(/\n/)[0] || '').split(SEP).length - 1;
-  // A quote that never closes, or that closes only after swallowing whole
-  // rows (a line with as many separators as the header), was not a real
-  // quote: read again with that quote mark as an ordinary character.
+  // A quote that never closes, or whose closing mark is not followed by a
+  // separator or the end of the line (so it was really an opening quote of a
+  // later field), was not a real quote: read again with that quote mark as
+  // an ordinary character. A quoted address over several lines stays whole.
   const literal = new Set();
   for (;;) {
-    const bad = parseCsv(s, SEP, headSeps, literal);
+    const bad = parseCsv(s, SEP, literal);
     if (typeof bad !== 'number') return bad;
     literal.add(bad);
   }
 }
 
-function parseCsv(s, SEP, headSeps, literal) {
+function parseCsv(s, SEP, literal) {
   const rows = [];
   rows.extra = 0;
   let row = [], cell = '', q = false, qAt = -1;
@@ -157,7 +157,9 @@ function parseCsv(s, SEP, headSeps, literal) {
       if (ch === '"' && s[i + 1] === '"') { cell += '"'; i++; }
       else if (ch === '"') {
         q = false;
-        if (headSeps > 0 && cell.includes('\n') && cell.split('\n').slice(1).some((l) => l.split(SEP).length - 1 >= headSeps)) return qAt;
+        let k = i + 1;
+        while (s[k] === ' ' || (s[k] === '\t' && SEP !== '\t')) k++;
+        if (k < s.length && s[k] !== SEP && s[k] !== '\n' && s[k] !== '\r') return qAt;
       } else cell += ch;
     } else if (ch === '"' && !cell.trim() && !literal.has(i)) { q = true; qAt = i; }
     else if (ch === SEP) { row.push(cell.trim()); cell = ''; }
@@ -220,16 +222,21 @@ const H = {
 // "Balance as on 31-03-2026", "Net Amount", "शेष राशि", "నికర బాకీ", "Sum").
 const LABEL_WORDS = new Set(('total totals grand net sub closing opening overall final balance bal amount amt due dues ' +
   'receivable payable outstanding sum value stock items item customers customer parties party qty quantity count ' +
-  'dr cr as on of at till upto rs inr कुल योग शेष बकाया राशि रकम ग्राहक మొత్తం నికర బాకీ కస్టమర్లు మొత్తము').split(' '));
-// At least one of these must be there; "शेष" alone could be a person (Shesh).
-const STRONG_LABEL = new Set('total totals grand net sub closing opening overall balance bal amount amt due dues receivable payable outstanding sum कुल योग बकाया राशि रकम మొత్తం నికర బాకీ'.split(' '));
+  'dr cr as on of at till upto to date rs inr कुल योग शेष बकाया राशि रकम ग्राहक మొత్తం నికర బాకీ కస్టమర్లు మొత్తము').split(' '));
+// At least one of these must be there for a customer row to be a footer;
+// a name of only weaker words ("शेष", "राशि" = Rashi, "Bal", "Due") could be a
+// person, so it is checked by hand instead.
+const STRONG_LABEL = new Set('total totals balance amount amt outstanding receivable payable sum कुल योग बकाया మొత్తం నికర'.split(' '));
+// For an item with a price, only a real total word makes it a total row
+// ("Balance" is a weighing scale, "Net" a fishing net).
+const TOTAL_WORD = new Set('total totals sum कुल योग మొత్తం మొత్తము'.split(' '));
 function labelOnly(name) {
   const w = straight(name).toLowerCase().replace(/[₹]/g, ' ').replace(/\d[\d\/.\-]*/g, ' ').replace(/[()\[\]:=\-–—.,/|*#+]/g, ' ').split(/\s+/).filter(Boolean);
   if (!w.length || !w.every((x) => LABEL_WORDS.has(x))) return 0;
-  return w.some((x) => STRONG_LABEL.has(x)) ? 2 : 1;   // 2: a label; 1: maybe a name
+  if (w.some((x) => TOTAL_WORD.has(x))) return 3;      // a total
+  return w.some((x) => STRONG_LABEL.has(x)) ? 2 : 1;   // 2: a footer label; 1: maybe a name
 }
 const TOTAL_LABEL = /^(?:(?:grand|net|sub)\s*-?\s*)?totals?\s*(?:amount|balance|bal\.?|customers?|parties|party|items?|receivable|payable|due|dues|stock|value|qty|quantity|count|outstanding)?\s*[:=\-]*\s*\d*\s*(?:\(.*\))?\s*$|^(?:कुल|योग)\s*(?:योग|राशि|रकम|बकाया|ग्राहक)?\s*:?\s*$|^మొత్తం\s*(?:బాకీ|మొత్తం|కస్టమర్లు)?\s*:?\s*$/i;
-const FOOTER = /^(?:net|closing|opening|total)?\s*(?:balance|bal\.?|receivable|payable|outstanding)\s*:?\s*$/i;
 const TOTAL_START = /^(?:grand\s*|net\s*|sub\s*-?\s*)?totals?\b|^(?:कुल|योग|మొత్తం)(?:\s|:|$)/i;
 const TOTAL_ROW = /^(?:grand\s*|net\s*|sub\s*-?\s*)?totals?\s*:?\s*(?:\(.*\))?\s*$|^(?:कुल|योग|మొత్తం)\s*:?\s*(?:\(.*\))?\s*$/i;
 
@@ -304,7 +311,7 @@ function findHeader(rows) {
 export function money(v) {
   let s = String(v ?? '').trim().replace(/\u2212/g, '-')
     .replace(/^(?:₹|rs\.?|inr)\s*/i, '').replace(/\s*(?:₹|rs\.?|inr)\s*/gi, ' ').trim();
-  if (!s) return NaN;
+  if (!s || /[\r\n]/.test(s)) return NaN;   // an amount over two lines is not guessed
   // A plain number as Excel stores it, E-notation included ("1.1368683772161603E-13").
   if (/^-?\d*\.?\d+(?:e[+-]?\d+)?$/i.test(s)) {
     const n = Number(s);
@@ -364,9 +371,11 @@ export function understand(rows) {
     const label = labelOnly(name);
     // Items: a name made only of total words ("Total Value", "Sum") is a total
     // even with a price. Customers: only when there is no mobile.
-    const isLabel = label === 2 && (isItems || noKey);
-    if (!name || TOTAL_ROW.test(name) || isLabel || (noKey && (TOTAL_LABEL.test(name) || FOOTER.test(name)))) { if (row.some((x) => String(x || '').trim())) skipped++; continue; }
-    if (noKey && label === 1) { unsureEarly.add(name.slice(0, 120)); continue; }
+    const isLabel = label === 3 || (label === 2 && noKey);
+    if (!name || TOTAL_ROW.test(name) || isLabel || (noKey && TOTAL_LABEL.test(name))) { if (row.some((x) => String(x || '').trim())) skipped++; continue; }
+    // Only label words but not clearly a total: maybe a name ("राशि", "Bal",
+    // an item called "Balance"): checked by hand, never dropped.
+    if (label && (noKey || isItems)) { unsureEarly.add(name.slice(0, 120)); continue; }
     // "Total Traders" with no mobile might be a real customer or a total: not guessed.
     if (noKey && TOTAL_START.test(name)) { unsureEarly.add(name.slice(0, 120)); continue; }
     body.push({ row, name });

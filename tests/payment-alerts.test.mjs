@@ -330,3 +330,11 @@ test('a title with a dot (Dr., Mr., Smt.) stays part of the payer name', () => {
   assert.equal(party('com.google.android.apps.nbu.paisa.user', 'Dr. Ramesh Kumar paid you ₹450'), 'Dr Ramesh Kumar')
   assert.equal(party('bank', 'A/C X1234 credited by Rs450.00 trf from SMT. LAKSHMI DEVI Refno 634512345678 -SBI'), 'SMT LAKSHMI DEVI')
 })
+
+test('Union Bank writes "Rs:450.00"; the amount is read and the balance is not shown', () => {
+  const c = creditsFromAlerts([alert('bank', 'A/c *1234 Credited for Rs:450.00 on 09-12-2026 14:02:11 by UPI ref 634512345678 from RAMESH KUMAR. Avl Bal Rs:12345.00.Never Share OTP/PIN/CVV-Union Bank of India', T0)])
+  assert.equal(c.length, 1)
+  assert.equal(c[0].amount, 450)
+  assert.equal(c[0].party, 'RAMESH KUMAR')
+  assert.ok(!/12345\.00/.test(c[0].said), c[0].said)
+})

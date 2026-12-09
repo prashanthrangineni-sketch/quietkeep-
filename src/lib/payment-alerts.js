@@ -115,7 +115,8 @@ export function creditsFromAlerts(alerts) {
   const out = [];
   for (const a of Array.isArray(alerts) ? alerts : []) {
     const at = Number(a?.at);
-    const text = String(a?.text || '');
+    // "Rs:450.00" (Union Bank) is "Rs 450.00".
+    const text = String(a?.text || '').replace(/\b(rs|inr)\s*:\s*(?=\d)/gi, '$1 ');
     if (!text || !Number.isFinite(at)) continue;
     if (NOT_A_PAYMENT.test(text) || NOT_A_PAYMENT_INDIC.test(text) || SENT_YOU_A_THING.test(text)) continue;
     const clean = text.replace(BALANCE, ' ');

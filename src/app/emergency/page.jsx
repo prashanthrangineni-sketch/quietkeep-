@@ -5,6 +5,7 @@ import { useAuth } from '@/lib/context/auth';
 import { useEffect, useState, useRef, useCallback } from 'react';
 import { supabase } from '@/lib/supabase';
 import NavbarClient from '@/components/NavbarClient';
+import { shareLinks, openedForSos, EMERGENCY_NUMBER } from '@/lib/emergency-share';
 import { triggerSOS as phoneSOS, nativeSosAvailable, syncEmergencyContactsToPhone, requestSmsPermission, sosStatus } from '@/lib/sos';
 
 const RELATIONS = ['spouse', 'parent', 'sibling', 'child', 'friend', 'doctor', 'neighbour', 'other'];
@@ -34,11 +35,24 @@ export default function EmergencyPage() {
   const sosHoldRef = useRef(null);
   const [sosHoldProgress, setSosHoldProgress] = useState(0);
 
+  // Help never sits behind a sign-in: signed out, this screen still offers
+  // SOS, a call to 112 and sharing the location. Only the saved contacts
+  // need an account.
+  const signedOut = !authLoading && !user;
   useEffect(() => {
     if (authLoading) return;
-    if (!user) { router.replace('/login'); return; }
-            loadContacts(user?.id);
+    if (!user) { setContacts([]); setLoading(false); return; }
+    loadContacts(user.id);
   }, [user, authLoading]);
+
+  // Opened from an SOS elsewhere (…/emergency?sos=1, the web fallback):
+  // start finding the location at once, so sharing it is one tap away.
+  useEffect(() => {
+    if (typeof window !== 'undefined' && openedForSos(window.location.search)) {
+      setSosTrigger(true);
+      getLocation();
+    }
+  }, []);
 
   async function loadContacts(uid) {
     setLoading(true);
@@ -87,6 +101,7 @@ export default function EmergencyPage() {
   }
 
   async function saveContact() {
+    if (!user) return setError('Sign in to save emergency contacts.');
     if (!form.name.trim()) return setError('Name is required');
     if (!form.phone.trim()) return setError('Phone is required');
     setSaving(true);
@@ -123,6 +138,7 @@ export default function EmergencyPage() {
   }
 
   async function deleteContact(id) {
+    if (!user) return;
     if (!confirm('Remove this emergency contact?')) return;
     await supabase.from('emergency_contacts').delete().eq('id', id);
     loadContacts(user.id);
@@ -269,6 +285,13 @@ export default function EmergencyPage() {
           padding: '20px',
           textAlign: 'center'
         }}>
+          <a
+            href={`tel:${EMERGENCY_NUMBER}`}
+            data-testid="call-112"
+            style={{ display: 'block', margin: '0 0 16px', padding: '14px', borderRadius: '12px', background: '#dc2626', color: '#fff', fontSize: '17px', fontWeight: 700, textDecoration: 'none' }}
+          >
+            📞 Call {EMERGENCY_NUMBER} (police, ambulance, fire)
+          </a>
           <p style={{ margin: '0 0 14px', fontSize: '12px', color: 'var(--text-muted)', letterSpacing: '0.5px', textTransform: 'uppercase' }}>
             Hold 3 seconds to trigger emergency
           </p>
@@ -369,6 +392,20 @@ export default function EmergencyPage() {
             </div>
           )}
 
+          {/* Send the location to anyone: works signed out and with no saved contacts. */}
+          {(gpsState === 'ready' || (gpsState === 'error' && sosTrigger)) && (
+            <div data-testid="share-anyone" style={{ display: 'flex', gap: '8px', justifyContent: 'center', marginTop: '12px', flexWrap: 'wrap' }}>
+              <a href={shareLinks(location).whatsapp} target="_blank" rel="noopener noreferrer"
+                style={{ padding: '10px 14px', borderRadius: '10px', background: '#16a34a', color: '#fff', fontSize: '13px', fontWeight: 600, textDecoration: 'none' }}>
+                Send location on WhatsApp
+              </a>
+              <a href={shareLinks(location).sms}
+                style={{ padding: '10px 14px', borderRadius: '10px', background: 'var(--surface)', border: '1px solid var(--border)', color: 'var(--text)', fontSize: '13px', fontWeight: 600, textDecoration: 'none' }}>
+                Send location by SMS
+              </a>
+            </div>
+          )}
+
           {/* Manual location button */}
           {gpsState === 'idle' && (
             <button
@@ -443,7 +480,19 @@ export default function EmergencyPage() {
           </div>
         )}
 
-        {!loading && contacts.length === 0 && (
+        {signedOut && (
+          <div data-testid="signed-out-contacts" style={{
+            textAlign: 'center', padding: '24px 20px',
+            background: 'var(--surface)', border: '1px dashed var(--border)',
+            borderRadius: '16px', marginTop: '16px'
+          }}>
+            <p style={{ margin: '0 0 6px', fontSize: '14px', color: 'var(--text)', fontWeight: 500 }}>You are not signed in</p>
+            <p style={{ margin: '0 0 12px', fontSize: '12px', color: 'var(--text-muted)' }}>SOS, the call to {EMERGENCY_NUMBER} and sharing your location work without signing in. Sign in to save emergency contacts.</p>
+            <a href="/login" style={{ fontSize: '13px', color: '#60a5fa' }}>Sign in</a>
+          </div>
+        )}
+
+        {!signedOut && !loading && contacts.length === 0 && (
           <div style={{
             textAlign: 'center', padding: '40px 20px',
             background: 'var(--surface)', border: '1px dashed var(--border)',
@@ -462,8 +511,8 @@ export default function EmergencyPage() {
         )}
       </div>
 
-      {/* ADD BUTTON */}
-      <div style={{ padding: '12px 16px' }}>
+      {/* ADD BUTTON (saved contacts need an account) */}
+      {!signedOut && <div style={{ padding: '12px 16px' }}>
         <button
           onClick={openAdd}
           style={{
@@ -477,7 +526,7 @@ export default function EmergencyPage() {
         >
           <span style={{ fontSize: '18px' }}>+</span> Add Emergency Contact
         </button>
-      </div>
+      </div>}
 
       {/* FORM MODAL */}
       {showForm && (

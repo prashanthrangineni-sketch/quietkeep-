@@ -109,7 +109,7 @@ export default function ImportPage() {
             {list.kind === 'customers' && list.rows.some((r) => r.owes < 0) && <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 8 }}>{t('advanceNote')}</div>}
             {list.unsure?.length > 0 && (
               <div data-testid="import-unsure" style={{ fontSize: 12, color: '#d97706', marginBottom: 8 }}>
-                {t('unsure', { names: list.unsure.slice(0, 20).join(', ') + (list.unsure.length > 20 ? '…' : '') })}
+                {t('unsure', { names: list.unsure.slice(0, 20).join(', ') + (list.unsure.length > 20 ? ` … +${list.unsure.length - 20}` : '') })}
               </div>
             )}
             {list.cut > 0 && <div data-testid="import-cut" style={{ fontSize: 12, color: '#d97706', marginBottom: 8 }}>{t('cut', { n: list.cut })}</div>}

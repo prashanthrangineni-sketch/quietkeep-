@@ -127,9 +127,22 @@ export function readCsv(text) {
   const head = s.split(/\r?\n/).filter((l) => l.trim()).slice(0, 10).join('\n');
   const count = (ch) => head.split(ch).length - 1;
   const SEP = [',', ';', '\t'].sort((a, b) => count(b) - count(a))[0];
+  const headSeps = (head.split(/\n/)[0] || '').split(SEP).length - 1;
+  // A quote that never closes, or that closes only after swallowing whole
+  // rows (a line with as many separators as the header), was not a real
+  // quote: read again with that quote mark as an ordinary character.
+  const literal = new Set();
+  for (;;) {
+    const bad = parseCsv(s, SEP, headSeps, literal);
+    if (typeof bad !== 'number') return bad;
+    literal.add(bad);
+  }
+}
+
+function parseCsv(s, SEP, headSeps, literal) {
   const rows = [];
   rows.extra = 0;
-  let row = [], cell = '', q = false;
+  let row = [], cell = '', q = false, qAt = -1;
   // Past READ_LIMIT rows are only counted (same quote rules, so a line break
   // inside a quoted address is not a row; blank and Total rows are not counted).
   const end = () => {
@@ -142,15 +155,18 @@ export function readCsv(text) {
     const ch = s[i];
     if (q) {
       if (ch === '"' && s[i + 1] === '"') { cell += '"'; i++; }
-      else if (ch === '"') q = false;
-      else cell += ch;
-    } else if (ch === '"' && !cell.trim()) q = true;
+      else if (ch === '"') {
+        q = false;
+        if (headSeps > 0 && cell.includes('\n') && cell.split('\n').slice(1).some((l) => l.split(SEP).length - 1 >= headSeps)) return qAt;
+      } else cell += ch;
+    } else if (ch === '"' && !cell.trim() && !literal.has(i)) { q = true; qAt = i; }
     else if (ch === SEP) { row.push(cell.trim()); cell = ''; }
     else if (ch === '\n' || ch === '\r') {
       if (ch === '\r' && s[i + 1] === '\n') i++;
       end();
     } else if (rows.length < READ_LIMIT || cell.length < 40) cell += ch;
   }
+  if (q) return qAt;
   if (cell !== '' || row.length) end();
   return rows;
 }
@@ -200,6 +216,18 @@ const H = {
 // A total LABEL: the total word plus only label words ("Total Amount",
 // "Total Customers: 2", "कुल योग", "మొత్తం బాకీ"), or a footer such as
 // "Net Balance" / "Closing Balance" with no mobile.
+// Words that make up footer and total labels ("Closing Balance (₹)",
+// "Balance as on 31-03-2026", "Net Amount", "शेष राशि", "నికర బాకీ", "Sum").
+const LABEL_WORDS = new Set(('total totals grand net sub closing opening overall final balance bal amount amt due dues ' +
+  'receivable payable outstanding sum value stock items item customers customer parties party qty quantity count ' +
+  'dr cr as on of at till upto rs inr कुल योग शेष बकाया राशि रकम ग्राहक మొత్తం నికర బాకీ కస్టమర్లు మొత్తము').split(' '));
+// At least one of these must be there; "शेष" alone could be a person (Shesh).
+const STRONG_LABEL = new Set('total totals grand net sub closing opening overall balance bal amount amt due dues receivable payable outstanding sum कुल योग बकाया राशि रकम మొత్తం నికర బాకీ'.split(' '));
+function labelOnly(name) {
+  const w = straight(name).toLowerCase().replace(/[₹]/g, ' ').replace(/\d[\d\/.\-]*/g, ' ').replace(/[()\[\]:=\-–—.,/|*#+]/g, ' ').split(/\s+/).filter(Boolean);
+  if (!w.length || !w.every((x) => LABEL_WORDS.has(x))) return 0;
+  return w.some((x) => STRONG_LABEL.has(x)) ? 2 : 1;   // 2: a label; 1: maybe a name
+}
 const TOTAL_LABEL = /^(?:(?:grand|net|sub)\s*-?\s*)?totals?\s*(?:amount|balance|bal\.?|customers?|parties|party|items?|receivable|payable|due|dues|stock|value|qty|quantity|count|outstanding)?\s*[:=\-]*\s*\d*\s*(?:\(.*\))?\s*$|^(?:कुल|योग)\s*(?:योग|राशि|रकम|बकाया|ग्राहक)?\s*:?\s*$|^మొత్తం\s*(?:బాకీ|మొత్తం|కస్టమర్లు)?\s*:?\s*$/i;
 const FOOTER = /^(?:net|closing|opening|total)?\s*(?:balance|bal\.?|receivable|payable|outstanding)\s*:?\s*$/i;
 const TOTAL_START = /^(?:grand\s*|net\s*|sub\s*-?\s*)?totals?\b|^(?:कुल|योग|మొత్తం)(?:\s|:|$)/i;
@@ -333,7 +361,12 @@ export function understand(rows) {
   for (const row of rows.slice(at + 1)) {
     const name = cell(row, 'name').replace(/\s+/g, ' ');
     const noKey = isItems ? !cell(row, 'sale') && !cell(row, 'buy') : !mobile(cell(row, 'phone'));
-    if (!name || TOTAL_ROW.test(name) || (noKey && (TOTAL_LABEL.test(name) || FOOTER.test(name)))) { if (row.some((x) => String(x || '').trim())) skipped++; continue; }
+    const label = labelOnly(name);
+    // Items: a name made only of total words ("Total Value", "Sum") is a total
+    // even with a price. Customers: only when there is no mobile.
+    const isLabel = label === 2 && (isItems || noKey);
+    if (!name || TOTAL_ROW.test(name) || isLabel || (noKey && (TOTAL_LABEL.test(name) || FOOTER.test(name)))) { if (row.some((x) => String(x || '').trim())) skipped++; continue; }
+    if (noKey && label === 1) { unsureEarly.add(name.slice(0, 120)); continue; }
     // "Total Traders" with no mobile might be a real customer or a total: not guessed.
     if (noKey && TOTAL_START.test(name)) { unsureEarly.add(name.slice(0, 120)); continue; }
     body.push({ row, name });
@@ -343,6 +376,7 @@ export function understand(rows) {
   // customer owes; a plain "Balance" or "Receivable/(Payable)" says nothing.
   const getHead = cols.get == null ? '' : straight(rows[at][cols.get] || '');
   const getHeadSide = /payable/i.test(getHead) ? 0 : /receivable|you'?ll\s*get|you\s*will\s*get|to\s*(?:collect|receive)|lena|udhaar|बकाया|బాకీ|బకాయి/i.test(getHead) ? 1 : 0;
+  const typeHasS = cols.type != null && body.some(({ row }) => /^s$/i.test(String(row[cols.type] ?? '').trim()));
   if (kind === 'customers') {
     const groups = new Map();
     const unsureNames = new Set(unsureEarly);
@@ -354,12 +388,16 @@ export function understand(rows) {
       const badMoney = (t) => t && !/^(?:-|–|nil|na|n\/a|none|0)$/i.test(t.trim()) && /\d/.test(t) && !Number.isFinite(money(t));
       if (Number.isFinite(get)) {
         owes = get;
-        const a = sideOf(signWords(getText)), b = sideOf(signWords(cell(row, 'type')));
+        const typeWords = signWords(cell(row, 'type'));
+        const a = sideOf(signWords(getText));
+        // In a Type column that also has "S" (C = customer, S = supplier), a
+        // single "C" or "D" is a party type, not Cr / Dr: not guessed.
+        const b = typeHasS && /^[cd]$/.test(typeWords) ? null : sideOf(typeWords);
         // Every hint about the direction must agree: the number's own minus
         // or brackets, the column's header (Receivable / You'll Get), the
         // words in the cell and the Type column. Unknown words, or any two
         // disagreeing, go to "check by hand"; nothing is guessed.
-        const signs = [get < 0 ? -1 : 0, getHeadSide, a, b];
+        const signs = [get < 0 ? -1 : 0, get ? getHeadSide : 0, a, b];
         if (a === null || b === null || new Set(signs.filter((x) => x)).size > 1) { unsureNames.add(name.slice(0, 120)); continue; }
         const side = signs.find((x) => x) || 0;
         if (side) owes = side * Math.abs(get);

@@ -284,3 +284,27 @@ test('fifth check: common real wordings are read, not sent to check by hand', ()
   for (const t of ['Adv', 'Jama', 'जमा', 'ఇవ్వాల్సింది', 'Due to customer', 'C'])
     assert.deepEqual(typ(t), [-500], t)
 })
+
+test('sixth check: footers in other words, item totals with a price, unclosed quotes', () => {
+  const names = (csv) => { const r = understand(readCsv(csv)); return { rows: r.rows.map((x) => x.name), unsure: r.unsure } }
+  const foot = ['Closing Balance (₹)', 'Balance as on 31-03-2026', 'Net Amount', 'Overall Balance', 'Balance Due', 'Amount Due', 'Net Balance Dr', 'Grand Balance', 'बकाया राशि', 'నికర బాకీ', 'शेष राशि', 'कुल बकाया', 'మొత్తం బాకీ:']
+  assert.deepEqual(names('Name,Phone,Balance\nA,9822222201,30\n' + foot.map((f) => `"${f}",,100`).join('\n')), { rows: ['A'], unsure: [] })
+  // "शेष" alone could be a person (Shesh): checked by hand, not dropped; names with a phone are kept
+  assert.deepEqual(names('Name,Phone,Balance\nशेष,,100\nBalance Fitness,,50\nNet Amount,9822222202,10'), { rows: ['Balance Fitness', 'Net Amount'], unsure: ['शेष'] })
+  assert.deepEqual(names('Item Name,Sale Price,Stock\nSoap,30,5\nTotal Value,600,10\nTotal Stock Value,600,\nTotal Items: 1,60,10\nSum,60,10\nTotal Wash Plus,90,2').rows, ['Soap', 'Total Wash Plus'])
+  const r = understand(readCsv('Name,Phone,Balance\n"Unclosed,9899911117,100\nA,9899911118,200\nB,9899911119,300'))
+  assert.deepEqual(r.rows.map((x) => [x.name, x.owes]), [['"Unclosed', 100], ['A', 200], ['B', 300]])
+  const late = understand(readCsv('Name,Phone,Balance\n"Open,9899911117,100\nA,9899911118,200\nB "x",9899911119,300'))
+  assert.deepEqual(late.rows.map((x) => x.name), ['"Open', 'A', 'B "x"'])
+  // a real quoted address over two lines is still one field
+  const addr = understand(readCsv('Name,Address,Balance\nA,"12 MG Road\nHyderabad",40\nB,x,50'))
+  assert.deepEqual(addr.rows.map((x) => [x.name, x.owes]), [['A', 40], ['B', 50]])
+})
+
+test('sixth check: a 0 balance does not vote; a C / S party-type column is not read as Cr / Dr', () => {
+  const r = understand(readCsv('Party Name,Phone No.,Receivable Balance,Payable Balance,Type\nb0,9822222201,0,500,Cr'))
+  assert.deepEqual(r.rows.map((x) => x.owes), [-500])
+  const cs = understand(readCsv('Name,Phone,Balance,Type\nA,9822222201,500,C\nB,9822222202,500,S\nC1,9822222203,500,Cr'))
+  assert.deepEqual(cs.rows.map((x) => [x.name, x.owes]), [['C1', -500]])
+  assert.deepEqual(cs.unsure.sort(), ['A', 'B'])
+})

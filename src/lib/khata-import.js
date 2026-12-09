@@ -97,7 +97,10 @@ export async function readXlsx(buf) {
   if (!xml) throw new Error('no_sheet');
 
   const rows = [];
-  for (const row of xml.match(/<row\b[^>]*?(?:\/>|>[\s\S]*?<\/row>)/g) || []) {
+  const all = xml.match(/<row\b[^>]*?(?:\/>|>[\s\S]*?<\/row>)/g) || [];
+  // Past READ_LIMIT rows are only counted, so the "N more" figure stays true.
+  rows.extra = Math.max(0, all.length - READ_LIMIT);
+  for (const row of all.slice(0, READ_LIMIT)) {
     const cells = [];
     for (const c of row.match(/<c\b[^>]*?(?:\/>|>[\s\S]*?<\/c>)/g) || []) {
       const attrs = c.match(/^<c\b[^>]*/)[0];
@@ -113,7 +116,6 @@ export async function readXlsx(buf) {
       cells[i] = String(v).trim();
     }
     rows.push(Array.from(cells, (x) => x ?? ''));
-    if (rows.length > READ_LIMIT) break;
   }
   return rows;
 }
@@ -138,7 +140,7 @@ export function readCsv(text) {
     else if (ch === '\n' || ch === '\r') {
       if (ch === '\r' && s[i + 1] === '\n') i++;
       row.push(cell.trim()); rows.push(row); row = []; cell = '';
-      if (rows.length > READ_LIMIT) return rows;
+      if (rows.length > READ_LIMIT) { rows.extra = (s.slice(i).match(/\n\s*\S/g) || []).length; return rows; }
     } else cell += ch;
   }
   if (cell !== '' || row.length) { row.push(cell.trim()); rows.push(row); }
@@ -159,21 +161,22 @@ export async function readSheetFile(name, buf) {
 // Order matters: the first key whose words match a header takes it, so
 // "Payable Balance" is 'give' before the general 'balance' words of 'get'.
 const H = {
-  name: /\b(?:party|customer|client|item|product|ledger|account)\s*name\b|^name(?:\s+of\s+(?:the\s+)?(?:party|customer))?$|^party$|^customer$|^item$|^product$|^(?:ग्राहक(?:\s*का)?\s*)?नाम$|^पार्टी(?:\s*का\s*नाम)?$|^(?:కస్టమర్\s*)?పేరు$/i,
+  name: /\b(?:party|customer|client|item|product|ledger)\s*name\b|^name(?:\s+of\s+(?:the\s+)?(?:party|customer))?$|^party$|^customer$|^item$|^product$|^(?:ग्राहक(?:\s*का)?\s*)?नाम$|^पार्टी(?:\s*का\s*नाम)?$|^(?:కస్టమర్\s*)?పేరు$/i,
   phone: /phone|mobile|contact\s*(?:no|number)|^contact$|whatsapp|मोबाइल|फ़ोन|फोन|ఫోన్|మొబైల్/i,
   // What the shop owes the customer.
-  give: /^(?!.*(?:date|type|limit)).*(?:payable|you'?ll\s*give|you\s*will\s*give|dena|advance|to\s*pay\b|देना|ఇవ్వాలి)/i,
+  give: /^(?!.*(?:date|type|limit|receivable)).*(?:payable|you'?ll\s*give|you\s*will\s*give|dena|advance|to\s*pay\b|देना|ఇవ్వాలి)/i,
   // What the customer owes the shop (or a balance whose sign says which way).
   // Never a date, a type, a limit or the opening balance (that is only a
   // fallback, below, for files with no current balance).
-  get: /^(?!.*(?:date|type|limit|opening|\bmin(?:imum)?\b))(?:.*(?:receivable|you'?ll\s*get|you\s*will\s*get|to\s*(?:collect|receive)|lena|amount\s*due|balance|outstanding|बकाया|उधार|బాకీ|బకాయి)|^due$|^amount$)/i,
+  get: /^(?!(?!.*\bas\s+(?:of|on)\b).*\bdate\b)(?!.*(?:type|limit|opening|\bmin(?:imum)?\b))(?:.*(?:receivable|you'?ll\s*get|you\s*will\s*get|to\s*(?:collect|receive)|lena|amount\s*due|balance|outstanding|बकाया|उधार|బాకీ|బకాయి)|^due$|^amount$)/i,
   getOpen: /^(?!.*date).*opening\s*bal/i,
   // A separate "Type" / "Dr/Cr" column next to a balance.
   type: /^type$|^dr\s*\/\s*cr$|^cr\s*\/\s*dr$|balance\s*type/i,
   sale: /sale\s*price|selling\s*price|^mrp$|^price$|^rate$|sales\s*price/i,
   buy: /purchase\s*price|cost\s*price|buying\s*price/i,
   // Quantity, never "Stock Value" (money).
-  stock: /^(?!.*(?:value|amount|price|\bmin(?:imum)?\b|reorder|alert|\blow\b))(?:.*(?:stock|quantity|\bqty\b))/i,
+  stock: /^(?!.*(?:value|amount|price|\bmin(?:imum)?\b|reorder|alert|\blow\b|opening))(?:.*(?:stock|quantity|\bqty\b))/i,
+  stockOpen: /^(?!.*(?:value|amount|price)).*opening\s*(?:stock|qty|quantity)/i,
   unit: /^unit$|base\s*unit|primary\s*unit/i,
   code: /item\s*code|sku|^code$/i,
   barcode: /barcode/i,
@@ -184,10 +187,13 @@ const H = {
 };
 
 // A Total / Sub Total / कुल / మొత్తం row at the bottom is not a customer.
-const TOTAL_ROW = /^(?:grand\s*|net\s*|sub\s*-?\s*)?totals?\b|^(?:कुल|योग|మొత్తం)(?:\s|:|$)/i;
+const TOTAL_ROW = /^(?:grand\s*|net\s*|sub\s*-?\s*)?totals?\s*:?\s*(?:\(.*\))?\s*$|^(?:कुल|योग|మొత్తం)\s*:?\s*(?:\(.*\))?\s*$/i;
 
 // Words in a balance cell or a Type column that mean the SHOP owes.
-const SHOP_OWES = /\bcr\b|credit|advance|you'?ll\s*give|you\s*will\s*give|\bgive\b|\bdena\b|to\s*pay\b|payable|देना|देने|देय|ఇవ్వాలి|ఇవ్వవలసిన|ఇవ్వాల్సిన/i;
+const SHOP_OWES = /\bcr\b|credit|advance|you'?ll\s*give|you\s*will\s*give|(?:^|\s)give\s*$|\bdena\b|to\s*pay\b|payable|देना|देने|देय|ఇవ్వాలి|ఇవ్వవలసిన|ఇవ్వాల్సిన/i;
+// Checked first: wording where the CUSTOMER gives ("Customer will give",
+// "will give on Friday", "Credit Given" = udhaar given, "మీకు ఇవ్వాలి" = must give you).
+const CUSTOMER_OWES = /customer\s+will\s+give|\bwill\s+give\b(?!.*\byou'?ll\b)|credit\s+given|you\s+gave|మీకు\s+ఇవ్వాలి|మీకు\s+రావాలి|आपको\s+मिलने|ग्राहक\s+देगा|ग्राहक\s+से\s+लेना/i;
 
 const straight = (s) => String(s ?? '').replace(/[\u2018\u2019\u02bc\u0060\u00b4]/g, "'");
 
@@ -211,6 +217,7 @@ function findHeader(rows) {
     if (score > best.score) best = { score, at: r, cols };
   }
   if (best.cols.get == null && best.cols.getOpen != null) best.cols.get = best.cols.getOpen;
+  if (best.cols.stock == null && best.cols.stockOpen != null) best.cols.stock = best.cols.stockOpen;
   return best.cols.name != null ? best : null;
 }
 
@@ -222,12 +229,12 @@ export function money(v) {
   // A plain number as Excel stores it, E-notation included ("1.1368683772161603E-13").
   if (/^-?\d*\.?\d+(?:e[+-]?\d+)?$/i.test(s)) {
     const n = Number(s);
-    return Number.isFinite(n) && Math.abs(n) < 1e9 ? n : NaN;
+    return Number.isFinite(n) && Math.abs(n) < 999999999 ? n : NaN;
   }
   const neg = /^\(.*\)$/.test(s) || /^-/.test(s) || /^[\d,.\s]+-$/.test(s);
   const digits = (s.match(/\d[\d,]*(?:\.\d+)?/) || [''])[0].replace(/,/g, '');
   const n = parseFloat(digits);
-  if (!Number.isFinite(n) || n >= 1e9) return NaN;
+  if (!Number.isFinite(n) || n >= 999999999) return NaN;
   return neg ? -n : n;
 }
 
@@ -263,6 +270,7 @@ export function understand(rows) {
   const head = findHeader(rows || []);
   if (!head) return { kind: null, rows: [], skipped: 0, unsure: [], cut: 0 };
   const { cols, at } = head;
+  const extra = rows.extra || 0;
   const isItems = cols.sale != null || cols.buy != null || cols.stock != null;
   const kind = isItems ? 'items' : 'customers';
   let skipped = 0;
@@ -288,14 +296,16 @@ export function understand(rows) {
       const badMoney = (t) => t && !/^(?:-|–|nil|na|n\/a|none|0)$/i.test(t.trim()) && /\d/.test(t) && !Number.isFinite(money(t));
       if (Number.isFinite(get)) {
         owes = get;
-        if (SHOP_OWES.test(sideText)) owes = -Math.abs(get);
+        if (CUSTOMER_OWES.test(sideText) && !/you\s*will\s*give|you'?ll\s*give/i.test(sideText)) owes = Math.abs(get);
+        else if (SHOP_OWES.test(sideText)) owes = -Math.abs(get);
         else if (/\bdr\b|debit|you'?ll\s*get|you\s*will\s*get|\blena\b|receivable/i.test(sideText)) owes = Math.abs(get);
       }
       const give = money(cell(row, 'give'));
       if (Number.isFinite(give) && give) owes -= Math.abs(give);
       owes = Math.round(owes * 100) / 100 || 0;
       const key = name.toLowerCase() + '|' + phone;
-      if (badMoney(getText) || badMoney(cell(row, 'give'))) { unsureNames.add(name.slice(0, 120)); continue; }
+      const bigWord = (t) => /\d\.\d\s*cr\b|\bcrores?\b|\blakhs?\b|\blacs?\b|करोड़|लाख|కోట్లు|లక్ష/i.test(t);
+      if (badMoney(getText) || badMoney(cell(row, 'give')) || bigWord(getText) || bigWord(cell(row, 'give'))) { unsureNames.add(name.slice(0, 120)); continue; }
       const r = {
         name: name.slice(0, 120),
         phone,
@@ -315,7 +325,7 @@ export function understand(rows) {
       if (out.length >= MAX_ROWS) { cut++; continue; }
       out.push(list[0]);
     }
-    return { kind, rows: out, skipped, unsure, cut };
+    return { kind, rows: out, skipped, unsure, cut: cut + extra };
   }
 
   const out = [];
@@ -337,7 +347,7 @@ export function understand(rows) {
       hsn: cell(row, 'hsn').replace(/\s/g, '').slice(0, 12),
     });
   }
-  return { kind, rows: out, skipped, unsure: [], cut };
+  return { kind, rows: out, skipped, unsure: [], cut: cut + extra };
 }
 
 export const IMPORT_MAX_ROWS = MAX_ROWS;

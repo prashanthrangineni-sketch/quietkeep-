@@ -173,3 +173,37 @@ test('second check: the route keeps two names on one mobile, and a null body is 
   assert.match(src, /\(await req\.json\(\)\.catch\(\(\) => null\)\) \|\| \{\}/)
   assert.match(src, /num\(r\?\.stock, 3\)/)
 })
+
+test('third check: who gives decides the sign; crore is not guessed; names that start with Total are kept', () => {
+  const owes = (csv) => understand(readCsv(csv)).rows.map((r) => r.owes)
+  assert.deepEqual(owes('Name,Phone,Amount,Type\nA,9822222219,500,మీకు ఇవ్వాలి\nB,9822222220,300,మీరు ఇవ్వాలి'), [500, -300])
+  assert.deepEqual(owes('Name,Phone,Balance\nA,9822222211,500 (will give on Friday)'), [500])
+  assert.deepEqual(owes('Name,Phone,Amount,Type\nA,9822222212,500,Customer will give\nB,9822222213,500,Credit Given\nC,9822222214,500,Give\nD,9822222215,500,You\'ll Give'), [500, 500, -500, -500])
+  assert.deepEqual(owes('Name,Phone,Receivable/(Payable)\nA,9822222216,500\nB,9822222217,(300)'), [500, -300])
+  const crore = understand(readCsv('Name,Phone,Balance\nA,9822222218,₹1.2 Cr\nB,9822222221,500.00 Cr'))
+  assert.deepEqual(crore.unsure, ['A'])
+  assert.deepEqual(crore.rows.map((r) => r.owes), [-500])
+  const acct = understand(readCsv('Bank Account Name,Party Name,Phone No.,Receivable Balance\nSBI Current,Anil,9822222201,500'))
+  assert.equal(acct.rows[0].name, 'Anil')
+  const t = understand(readCsv('Name,Phone,Balance\nTotal Stores,9822222231,900\nकुल दीप,9822222235,70\nTotal (2 parties),,970\nGRAND TOTAL,,970\nSub-Total:,,970'))
+  assert.deepEqual(t.rows.map((r) => r.name), ['Total Stores', 'कुल दीप'])
+  assert.deepEqual(owes('Name,Balance (as of date)\nA,450'), [450])
+  assert.deepEqual(understand(readCsv('Name,Balance\nA,"99,99,99,999"')).unsure, ['A'])
+})
+
+test('third check: items keep "Total" names and prefer current stock; the cut counts past 100,000 rows', () => {
+  const it = understand(readCsv('Item Name,Sale Price,Opening Stock,Current Stock\nDal,120,50,35\nTotal Wash Detergent,99,12,12'))
+  assert.deepEqual(it.rows.map((r) => [r.name, r.stock]), [['Dal', 35], ['Total Wash Detergent', 12]])
+  assert.equal(understand(readCsv('Item Name,Opening Stock\nDal,50')).rows[0].stock, 50)
+  const big = 'Name,Balance\n' + Array.from({ length: 120000 }, (_, i) => `P${i},1`).join('\n')
+  assert.equal(understand(readCsv(big)).cut, 118000)
+})
+
+test('third check: a new name on a mobile the shop already has is listed, not added; the Hindi "owes" says "you will get"', () => {
+  const src = readFileSync(new URL('../src/app/api/business/import/route.js', import.meta.url), 'utf8')
+  assert.match(src, /phoneNames\.has\(phone\) && !fromFile\.has\(phone\)\) \{ phoneTaken\.push\(name\); continue; \}/)
+  const page = readFileSync(new URL('../src/app/b/customers/import/page.jsx', import.meta.url), 'utf8')
+  assert.ok(page.includes("t('phoneTaken'"))
+  const hi = readFileSync(new URL('../src/lib/biz-words/hi.js', import.meta.url), 'utf8')
+  assert.ok(hi.includes('owes: "आपको {amount} मिलने हैं"'))
+})

@@ -88,6 +88,11 @@ export default function ImportPage() {
         {result && (
           <div className="qk-card" data-testid="import-done" style={{ padding: 12, marginBottom: 12, borderColor: G, fontSize: 13 }}>
             {t('done', { added: result.added || 0, already: result.already || 0 })}
+            {result.phoneTakenCount > 0 && (
+              <div data-testid="import-phone-taken" style={{ marginTop: 8, color: '#d97706' }}>
+                {t('phoneTaken', { names: result.phoneTaken.join(', ') + (result.phoneTakenCount > result.phoneTaken.length ? '…' : '') })}
+              </div>
+            )}
             <div style={{ marginTop: 10 }}>
               <button onClick={() => router.push('/b/customers')} className="qk-btn qk-btn-sm">{t('back')}</button>
             </div>

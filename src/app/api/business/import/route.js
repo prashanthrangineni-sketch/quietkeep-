@@ -74,6 +74,8 @@ export async function POST(req) {
         if (n) { names.add(n); if (!p) namesNoPhone.add(n); }
       }
       let already = 0;
+      const phoneTaken = [];            // a new name on a mobile already in the shop
+      const fromFile = new Set();       // mobiles first added by this import
       for (const r of rows) {
         const name = str(r?.name, 120);
         if (!name) { skipped++; continue; }
@@ -84,6 +86,12 @@ export async function POST(req) {
         const n = name.toLowerCase();
         const seen = phone ? (phoneNames.get(phone)?.has(n) || namesNoPhone.has(n)) : names.has(n);
         if (seen) { already++; continue; }
+        // A different name on a mobile the shop already has: maybe the same
+        // person spelt another way, maybe family. Not added (it could double a
+        // balance); listed for the owner to add by hand. Two names on one new
+        // mobile in the same file (Mom and Dad) are both added.
+        if (phone && phoneNames.has(phone) && !fromFile.has(phone)) { phoneTaken.push(name); continue; }
+        if (phone && !phoneNames.has(phone)) fromFile.add(phone);
         if (phone) { if (!phoneNames.has(phone)) phoneNames.set(phone, new Set()); phoneNames.get(phone).add(n); }
         names.add(name.toLowerCase());
         const owes = num(r?.owes) ?? 0;
@@ -108,7 +116,7 @@ export async function POST(req) {
           return Response.json({ error: 'save_failed' }, { status: 500 });
         }
       }
-      return Response.json({ added: fresh.length, already, skipped });
+      return Response.json({ added: fresh.length, already, skipped, phoneTaken: phoneTaken.slice(0, 50), phoneTakenCount: phoneTaken.length });
     }
 
     // Items

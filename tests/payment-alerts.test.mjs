@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { readFileSync } from 'node:fs'
-import { creditsFromAlerts, mergeCredits, matchCredits, paymentAlertWords, appName, KEEP_MS } from '../src/lib/payment-alerts.js'
+import { creditsFromAlerts, mergeCredits, matchCredits, paymentAlertWords, appName, KEEP_MS, useUpPaymentFor, payerOf, namesAgree } from '../src/lib/payment-alerts.js'
 import { parseUpiSms } from '../src/lib/upi-sms.js'
 
 const T0 = Date.parse('2026-12-10T10:00:00Z')
@@ -115,9 +115,61 @@ test('requests, failures, bills, refunds, cashback and offers are not payments',
 })
 
 test('the balance is not the payment', () => {
-  const c = creditsFromAlerts([alert('com.snapwork.hdfc', 'Avl bal INR 12,345.00. INR 450.00 deposited to A/c XX12', T0)])
+  const c = creditsFromAlerts([alert('com.snapwork.hdfc', 'Avl bal INR 12,345.00. INR 450.00 deposited to A/c XX12 from VPA ramesh@ybl', T0)])
   assert.equal(c[0]?.amount, 450)
   assert.equal(creditsFromAlerts([alert('x', '₹450 sent to you by Ramesh Kumar', T0)])[0]?.amount, 450)
+})
+
+test('a paid order\'s alert never moves to the next order (second independent check)', () => {
+  const credits = creditsFromAlerts([
+    alert('com.phonepe.app', 'Received ₹450 from Ramesh Kumar', T0 + 2 * min),
+    alert('com.snapwork.hdfc', 'Rs.450.00 credited to A/c XX12 from VPA ramesh@ybl', T0 + 4 * min),
+    alert('com.sbi.lotusintouch', 'Rs 450 credited from RAMESH KUMAR', T0 + 40 * min),  // late bank copy
+  ])
+  const A = order('A', 450, T0)
+  const used = useUpPaymentFor(A, credits)           // owner tapped Received on A
+  // B placed at 10:07 and at 10:35, unpaid: nothing may be shown
+  assert.equal(matchCredits([order('B', 450, T0 + 7 * min)], credits, used).size, 0)
+  assert.equal(matchCredits([order('B', 450, T0 + 35 * min)], credits, used).size, 0)
+  // a NEW payment for B still shows
+  const more = [...credits, ...creditsFromAlerts([alert('com.phonepe.app', 'Received ₹450 from Suresh', T0 + 120 * min)])]
+  assert.equal(matchCredits([order('B', 450, T0 + 118 * min)], more, used).get('B')?.party, 'Suresh')
+})
+
+test('money that names no payer, or the shop itself, is not a payment', () => {
+  const c = creditsFromAlerts([
+    alert('com.phonepe.app', 'Wallet top-up successful | ₹450 credited to your PhonePe Wallet from your HDFC Bank account', T0),
+    alert('com.mobikwik_new', 'Rs.450 has been credited to your MobiKwik wallet via Add Money', T0),
+    alert('com.msf.kbank.mobile', 'Rs.450.00 credited to a/c XX12 by self transfer from A/c XX9876 (own account)', T0),
+    alert('com.axis.mobile', 'Rs 450.00 credited back to your a/c XX12 (reversal)', T0),
+    alert('x', 'Rs.450 credited to your account by mistake. Kindly return to 98XXXXXX12', T0),
+    alert('com.phonepe.app', 'Get ₹450 credited instantly on your first UPI payment to any merchant!', T0),
+    alert('net.one97.paytm', 'Scratch & win up to ₹450 - credited straight to your bank a/c', T0),
+    alert('com.canarabank.mobility', 'Interest of Rs 450.00 credited to your SB A/c', T0),
+    alert('com.sbi.lotusintouch', 'ur A/c X1234 credited by Rs450 on 10Dec (UPI Ref no 1234)', T0),  // no payer: missed, safely
+  ])
+  assert.deepEqual(c, [])
+})
+
+test('real payments that were wrongly dropped before', () => {
+  const c = creditsFromAlerts([
+    alert('com.google.android.apps.nbu.paisa.user', 'Bill Kumar paid you ₹450', T0),
+    alert('com.msf.kbank.mobile', 'Received Rs.450.00 from ramesh@okaxis. Daily UPI limit left Rs 99,550', T0 + 30 * min),
+  ])
+  assert.deepEqual(c.map((x) => x.party), ['Bill Kumar', 'ramesh@okaxis'])
+})
+
+test('a customer name that disagrees with the payer shows nothing', () => {
+  assert.equal(payerOf('Received ₹450 from RAMESH KUMAR'), 'RAMESH KUMAR')
+  assert.equal(payerOf('Ramesh Kumar paid you ₹450'), 'Ramesh Kumar')
+  assert.equal(payerOf('₹450 credited to your wallet from your HDFC Bank account'), '')
+  assert.equal(namesAgree('Suresh', 'RAMESH KUMAR'), false)
+  assert.equal(namesAgree('Ramesh', 'RAMESH KUMAR'), true)
+  assert.equal(namesAgree('', 'RAMESH KUMAR'), true)
+  assert.equal(namesAgree('Ramesh', '9876543210@ybl'), true)
+  const credits = creditsFromAlerts([alert('com.phonepe.app', 'Received ₹450 from RAMESH KUMAR', T0 + min)])
+  const o = { ...order('A', 450, T0), customerName: 'Suresh' }
+  assert.equal(matchCredits([o], credits).size, 0)
 })
 
 test('kept credits: no repeats, nothing older than two days', () => {
@@ -150,6 +202,19 @@ test('the phone no longer sends alerts without a sign-in', () => {
 
 test('the shop card uses it', () => {
   const jsx = readFileSync(new URL('../src/components/biz/PendingUpiOrders.jsx', import.meta.url), 'utf8')
-  assert.ok(jsx.includes('matchCredits(orders, credits)'))
+  assert.ok(jsx.includes('matchCredits(orders, credits, readUsed())'))
+  assert.ok(jsx.includes('useUpPaymentFor('))
   assert.ok(jsx.includes('takePaymentAlerts'))
+})
+
+test('a payment 8 minutes before the order (a walk-in) is not tied to it', () => {
+  const credits = creditsFromAlerts([alert('com.phonepe.app', 'Received ₹450 from Ramesh', T0 - 8 * min)])
+  const m = matchCredits([order('o1', 450, T0)], credits)
+  assert.equal(m.o1, undefined)
+})
+
+test('bank alert names the payer in UPI/P2M/ref/NAME', () => {
+  const credits = creditsFromAlerts([alert('com.axis.mobile', 'INR 450.00 credited to A/c no. XX1234 on 09-12-26. Info- UPI/P2M/634512345678/RAMESH KUMAR - Axis Bank', T0 + min)])
+  assert.equal(credits.length, 1)
+  assert.equal(credits[0].party, 'RAMESH KUMAR')
 })

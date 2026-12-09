@@ -19,7 +19,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useBizLang } from '@/lib/hooks/useBizLang';
 import { inr } from '@/lib/biz-lang';
 import { orderCard, shopOrderWords, minutesSince } from '@/lib/shop-orders';
-import { creditsFromAlerts, mergeCredits, matchCredits, paymentAlertWords } from '@/lib/payment-alerts';
+import { creditsFromAlerts, mergeCredits, matchCredits, useUpPaymentFor, paymentAlertWords } from '@/lib/payment-alerts';
 
 // D10-B: payment-app alerts the phone kept (PaymentNotificationListener.java).
 // Only in the Android app; on the web this is null and nothing changes.
@@ -30,6 +30,11 @@ function perception() {
 const CREDITS_KEY = 'qk_biz_payment_credits';
 function readKeptCredits() {
   try { return JSON.parse(localStorage.getItem(CREDITS_KEY) || '[]'); } catch { return []; }
+}
+// Alerts of payments already Received: never shown against another order.
+const USED_KEY = 'qk_biz_payment_used';
+function readUsed() {
+  try { return new Set(JSON.parse(localStorage.getItem(USED_KEY) || '[]')); } catch { return new Set(); }
 }
 
 const G = '#10b981';
@@ -123,6 +128,12 @@ export default function PendingUpiOrders({ accessToken, onSettled }) {
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok || !json.ok) throw new Error(json.error || 'failed');
+      if (action === 'received') {
+        // This payment is spent: its alerts must not move to the next ₹-same order.
+        const used = useUpPaymentFor(card, credits, readUsed());
+        const live = new Set(credits.map((c) => c.key));
+        try { localStorage.setItem(USED_KEY, JSON.stringify([...used].filter((k) => live.has(k)))); } catch { }
+      }
       setOrders((list) => list.filter((o) => o.id !== card.id));
       knownIds.current.delete(card.id);
       setNote({
@@ -139,7 +150,7 @@ export default function PendingUpiOrders({ accessToken, onSettled }) {
 
   if (orders.length === 0 && !note) return null;
 
-  const seen = matchCredits(orders, credits);
+  const seen = matchCredits(orders, credits, readUsed());
 
   return (
     <div data-testid="pending-upi-orders" style={{ marginBottom: 16 }}>

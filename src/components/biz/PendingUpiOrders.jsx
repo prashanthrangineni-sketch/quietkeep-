@@ -19,6 +19,18 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useBizLang } from '@/lib/hooks/useBizLang';
 import { inr } from '@/lib/biz-lang';
 import { orderCard, shopOrderWords, minutesSince } from '@/lib/shop-orders';
+import { creditsFromAlerts, mergeCredits, matchCredits, paymentAlertWords } from '@/lib/payment-alerts';
+
+// D10-B: payment-app alerts the phone kept (PaymentNotificationListener.java).
+// Only in the Android app; on the web this is null and nothing changes.
+function perception() {
+  try { return typeof window !== 'undefined' ? window.Capacitor?.Plugins?.Perception || null : null; }
+  catch { return null; }
+}
+const CREDITS_KEY = 'qk_biz_payment_credits';
+function readKeptCredits() {
+  try { return JSON.parse(localStorage.getItem(CREDITS_KEY) || '[]'); } catch { return []; }
+}
 
 const G = '#10b981';
 const REFRESH_MS = 15000;
@@ -29,6 +41,9 @@ export default function PendingUpiOrders({ accessToken, onSettled }) {
   // voice language instead, so it could be the only Telugu thing on an English screen.
   const { lang } = useBizLang('common');
   const w = shopOrderWords(lang);
+  const pw = paymentAlertWords(lang);
+  const [credits, setCredits] = useState([]);
+  const [alertsOn, setAlertsOn] = useState(null);   // null = not the Android app
 
   const [orders, setOrders] = useState([]);
   const [busyId, setBusyId] = useState(null);
@@ -36,8 +51,28 @@ export default function PendingUpiOrders({ accessToken, onSettled }) {
   const knownIds = useRef(new Set());
   const firstLoad = useRef(true);
 
+  // D10-B: pick up money-in alerts the phone kept since the last look.
+  // They are matched on this screen only; nothing is sent anywhere.
+  const takeAlerts = useCallback(async () => {
+    const p = perception();
+    if (!p) return;
+    try {
+      if (typeof p.takePaymentAlerts !== 'function') return;
+      const res = await p.takePaymentAlerts();
+      const st = await p.isNotificationListenerEnabled?.();
+      setAlertsOn(Boolean(st?.enabled));
+      const fresh = creditsFromAlerts(res?.alerts || []);
+      const all = mergeCredits(readKeptCredits(), fresh);
+      try { localStorage.setItem(CREDITS_KEY, JSON.stringify(all)); } catch { }
+      setCredits(all);
+    } catch {
+      // An app build from before D10-B has no takePaymentAlerts: show no line.
+    }
+  }, []);
+
   const load = useCallback(async () => {
     if (!accessToken) return;
+    takeAlerts();
     try {
       const res = await fetch('/api/business/orders?status=pending', {
         headers: { Authorization: `Bearer ${accessToken}` },
@@ -54,7 +89,7 @@ export default function PendingUpiOrders({ accessToken, onSettled }) {
       firstLoad.current = false;
       setOrders(cards);
     } catch { /* offline: leave the list as it is */ }
-  }, [accessToken]);
+  }, [accessToken, takeAlerts]);
 
   useEffect(() => {
     if (!accessToken) return undefined;
@@ -104,6 +139,8 @@ export default function PendingUpiOrders({ accessToken, onSettled }) {
 
   if (orders.length === 0 && !note) return null;
 
+  const seen = matchCredits(orders, credits);
+
   return (
     <div data-testid="pending-upi-orders" style={{ marginBottom: 16 }}>
       {orders.length > 0 && (
@@ -116,6 +153,18 @@ export default function PendingUpiOrders({ accessToken, onSettled }) {
           </div>
           <div style={{ fontSize: 12, color: 'var(--text-subtle)', marginBottom: 10 }}>{w.hint}</div>
 
+          {alertsOn === false && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, color: 'var(--text)', background: 'rgba(59,130,246,0.08)', border: '1px solid rgba(59,130,246,0.25)', borderRadius: 8, padding: '8px 10px', marginBottom: 8 }}>
+              <span style={{ flex: 1, lineHeight: 1.4 }}>{pw.turnOnText}</span>
+              <button
+                onClick={() => { try { perception()?.openNotificationListenerSettings?.(); } catch { } }}
+                className="qk-btn"
+                style={{ flexShrink: 0, background: '#3b82f6', color: '#fff', border: 'none', fontWeight: 700, fontSize: 12, padding: '6px 10px', borderRadius: 8 }}>
+                {pw.turnOn}
+              </button>
+            </div>
+          )}
+
           {orders.map((card) => (
             <div key={card.id} style={{ borderTop: '1px dashed rgba(16, 185, 129, 0.35)', paddingTop: 10, marginTop: 10 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8 }}>
@@ -127,6 +176,13 @@ export default function PendingUpiOrders({ accessToken, onSettled }) {
                   <div style={{ fontFamily: 'monospace' }}>{w.ref} {card.ref}</div>
                 </div>
               </div>
+
+              {seen.get(card.id) && (
+                <div data-testid="payment-seen" style={{ fontSize: 13, fontWeight: 700, color: '#047857', marginTop: 4 }}>
+                  ✓ {pw.seen(seen.get(card.id).appName, seen.get(card.id).at, lang)}
+                  {seen.get(card.id).party ? ` · ${seen.get(card.id).party}` : ''}
+                </div>
+              )}
 
               {card.customerTotal !== null && card.customerTotal !== card.total && (
                 <div style={{ fontSize: 12, fontWeight: 700, color: '#d97706', marginTop: 2 }}>

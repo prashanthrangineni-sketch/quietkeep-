@@ -32,12 +32,20 @@ export function parseUpiSms(raw) {
 
   const debit = /\b(debited|debit|sent|paid|spent|withdrawn|purchase|payment of|txn of)\b/.test(t);
   const credit = /\b(credited|credit|received|deposited|refund)\b/.test(t);
-  const direction = debit && !credit ? 'debit' : credit && !debit ? 'credit' : (debit ? 'debit' : credit ? 'credit' : null);
+  // "Ramesh Kumar paid you ₹450" (Google Pay's own wording) is money IN. The
+  // word "paid" alone read it as money out until 10 Dec 2026 (D10-B).
+  const toYou = /\b(?:paid|sent|transferred)\s+you\b/.test(t);
+  const direction = toYou ? 'credit'
+    : debit && !credit ? 'debit' : credit && !debit ? 'credit' : (debit ? 'debit' : credit ? 'credit' : null);
 
   // Party: to/from NAME (stop at connector words).
   let party = null;
   const pm = text.match(/\b(?:paid to|received from|sent to|to|from|at)\s+([A-Za-z][A-Za-z0-9 .&'@_-]{1,32})/i);
   if (pm) party = pm[1].trim().replace(/\s+(on|via|ref|dated|through|using|a\/c).*$/i, '').trim();
+  if (toYou) {
+    const who = text.match(/^\s*(?:[A-Za-z ]+:\s*)?([A-Za-z][A-Za-z0-9 .&'_-]{1,40}?)\s+(?:has\s+)?(?:paid|sent|transferred)\s+you\b/i);
+    party = who ? who[1].trim() : party;
+  }
 
   let method = 'upi';
   if (/\bcard\b|credit card|debit card/.test(t)) method = 'card';

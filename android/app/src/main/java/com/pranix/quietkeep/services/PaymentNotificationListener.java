@@ -7,10 +7,6 @@ import android.app.Notification;
 
 import org.json.JSONObject;
 
-import java.io.OutputStream;
-import java.net.HttpURLConnection;
-import java.net.URL;
-import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
@@ -20,7 +16,7 @@ import java.util.Set;
  * PaymentNotificationListener — Track A5 Payment / Banking Notification Auto-Capture
  *
  * Strictly listens for incoming bank & UPI notifications from verified financial apps
- * and posts transaction text to /api/finance/sms-expense for auto-logging.
+ * and keeps them on the phone for the app to read (D10-B). Nothing is sent.
  *
  * Whitelist covers top Indian UPI apps and scheduled commercial banks.
  */
@@ -32,6 +28,7 @@ public class PaymentNotificationListener extends NotificationListenerService {
         "com.phonepe.app",                    // PhonePe
         "net.one97.paytm",                    // Paytm
         "com.google.android.apps.nfc.phone",   // Google Pay (GPay)
+        "com.google.android.apps.nbu.paisa.user", // Google Pay India (the app most shops use; missing until D10-B)
         "in.org.npci.upiapp",                 // BHIM NPCI
         "com.dreamplug.androidapp",           // CRED
         "in.amazon.mShop.android.shopping",   // Amazon Pay
@@ -85,7 +82,7 @@ public class PaymentNotificationListener extends NotificationListenerService {
 
             if (combined.isEmpty()) return;
 
-            Log.d(TAG, "Bank/UPI notification detected from " + pkg + ": " + combined);
+            Log.d(TAG, "Bank/UPI notification kept from " + pkg); // never the text: it holds names and amounts
 
             // Deduplicate within 1 minute window
             String currentHash = combined.hashCode() + "";
@@ -98,36 +95,54 @@ public class PaymentNotificationListener extends NotificationListenerService {
             lastTextHash = currentHash;
             lastTextTime = now;
 
-            postNotificationToExpenseApi(combined);
+            keepAlert(pkg, combined);
         }
     }
 
-    private void postNotificationToExpenseApi(final String text) {
-        new Thread(new Runnable() {
-            @Override
-            public void run() {
-                try {
-                    URL url = new URL("https://quietkeep.com/api/finance/sms-expense");
-                    HttpURLConnection conn = (HttpURLConnection) url.openConnection();
-                    conn.setRequestMethod("POST");
-                    conn.setRequestProperty("Content-Type", "application/json");
-                    conn.setDoOutput(true);
+    // ── D10-B (10 Dec 2026): the alert stays on this phone ──────────────────
+    // This used to POST the text to /api/finance/sms-expense with no sign-in,
+    // so the server refused every one (401) and nothing was ever captured.
+    // Now the alert is kept here, in a short local list, and the app reads it
+    // while it is open (PerceptionPlugin.takePaymentAlerts) to put a "seen in
+    // PhonePe" line next to a waiting UPI order. Nothing leaves the phone.
+    public static final String ALERT_PREFS = "qk_payment_alerts";
+    public static final String ALERT_KEY = "alerts";
+    static final int MAX_ALERTS = 30;
+    static final long MAX_AGE_MS = 48L * 3600 * 1000;
 
-                    JSONObject body = new JSONObject();
-                    body.put("text", text);
-                    body.put("source", "notification");
+    private void keepAlert(String pkg, String text) {
+        keepAlert(getApplicationContext(), pkg, text, System.currentTimeMillis());
+    }
 
-                    try (OutputStream os = conn.getOutputStream()) {
-                        byte[] input = body.toString().getBytes(StandardCharsets.UTF_8);
-                        os.write(input, 0, input.length);
-                    }
-
-                    int code = conn.getResponseCode();
-                    Log.d(TAG, "Posted payment notification to API, response code: " + code);
-                } catch (Exception e) {
-                    Log.e(TAG, "Error posting payment notification: " + e.getMessage());
-                }
+    static synchronized void keepAlert(android.content.Context ctx, String pkg, String text, long at) {
+        try {
+            android.content.SharedPreferences prefs = ctx.getSharedPreferences(ALERT_PREFS, android.content.Context.MODE_PRIVATE);
+            org.json.JSONArray old = new org.json.JSONArray(prefs.getString(ALERT_KEY, "[]"));
+            org.json.JSONArray kept = new org.json.JSONArray();
+            for (int i = 0; i < old.length(); i++) {
+                JSONObject o = old.optJSONObject(i);
+                if (o != null && at - o.optLong("at", 0) < MAX_AGE_MS) kept.put(o);
             }
-        }).start();
+            JSONObject alert = new JSONObject();
+            alert.put("app", pkg);
+            alert.put("text", text.length() > 300 ? text.substring(0, 300) : text);
+            alert.put("at", at);
+            kept.put(alert);
+            org.json.JSONArray out = new org.json.JSONArray();
+            for (int i = Math.max(0, kept.length() - MAX_ALERTS); i < kept.length(); i++) out.put(kept.get(i));
+            prefs.edit().putString(ALERT_KEY, out.toString()).apply();
+        } catch (Exception e) {
+            Log.e(TAG, "Could not keep payment alert: " + e.getMessage());
+        }
+    }
+
+    /** Returns every kept alert and empties the list. */
+    public static synchronized org.json.JSONArray takeAlerts(android.content.Context ctx) {
+        android.content.SharedPreferences prefs = ctx.getSharedPreferences(ALERT_PREFS, android.content.Context.MODE_PRIVATE);
+        org.json.JSONArray out;
+        try { out = new org.json.JSONArray(prefs.getString(ALERT_KEY, "[]")); }
+        catch (Exception e) { out = new org.json.JSONArray(); }
+        prefs.edit().remove(ALERT_KEY).apply();
+        return out;
     }
 }

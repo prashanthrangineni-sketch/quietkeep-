@@ -81,4 +81,17 @@ public class PerceptionPlugin extends Plugin {
         }
     }
 
+    // D10-B: payment-app alerts kept on this phone by PaymentNotificationListener.
+    // Returns them and empties the list, so each alert is read once.
+    @PluginMethod
+    public void takePaymentAlerts(PluginCall call) {
+        try {
+            JSObject r = new JSObject();
+            r.put("alerts", com.pranix.quietkeep.services.PaymentNotificationListener.takeAlerts(getContext()));
+            call.resolve(r);
+        } catch (Exception e) {
+            call.reject("takePaymentAlerts: " + e.getMessage());
+        }
+    }
+
 }

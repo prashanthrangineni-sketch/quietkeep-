@@ -41,7 +41,7 @@ const APP_NAMES = {
 // collect request ("Ramesh sent you a request for ₹450") is the classic UPI
 // scam: it must never look like a payment. Found by the independent check,
 // 10 Dec 2026.
-const NOT_A_PAYMENT = /\b(?:request(?:ed|s)?|collect|failed|failure|declined|unsuccessful|revers(?:ed|al)|credited\s+back|will\s+not\s+be\s+credited|not\s+credited|pending|cash\s*back|refund(?:ed)?|reward|won|win|scratch|offer|instantly|bill\s+(?:of|payment|due|amount|generated|is)|(?:your|card|electricity|mobile|postpaid)\s+bill|due|statement|loan|credit\s+line|pre-?approved|instant\s+credit|credit\s+card|emi|credit\s+limit|mistake|interest|self\s+transfer|own\s+account|top-?up|add(?:ed)?\s+money|money\s+added|wallet)\b/i;
+const NOT_A_PAYMENT = /\b(?:request(?:ed|s)?|collect|failed|failure|declined|unsuccessful|revers(?:ed|al)|credited\s+back|will\s+not\s+be\s+credited|not\s+credited|pending|cash\s*back|refund(?:ed)?|reward|won|win|scratch|offer|instantly|bill\s+(?:of|payment|due|amount|generated|is)|(?:your|card|electricity|mobile|postpaid)\s+bill|due|statement|loan|credit\s+line|pre-?approved|instant\s+credit|credit\s+card|emi|credit\s+limit|mistake|interest|self\s+transfer|own\s+account|top-?up|add(?:ed)?\s+money|money\s+added|wallet|remind(?:er)?|last\s+(?:month|week|year)|ago|from\s+you|by\s+you|send\s+.{0,20}\bback)\b/i;
 
 // WHO PAID. A customer's payment names the payer: "Received ₹450 from Ramesh",
 // "Ramesh Kumar paid you ₹450", "from VPA ramesh@ybl". Money that names no one
@@ -49,7 +49,7 @@ const NOT_A_PAYMENT = /\b(?:request(?:ed|s)?|collect|failed|failure|declined|uns
 // mistake") is not shown against any order. A bank alert with no payer name
 // is missed too - the owner checks the app, as before - because a miss is
 // safe and a wrong "seen" is not.
-const NOT_A_PAYER = /^(?:your|ur|my|self|own|the|a\/?c\b|acct|account|wallet|bank|upi|imps|neft|rtgs|vpa|rs|inr|mistake|cash|atm|cdm|interest)\b|\b(?:a\/c|account|wallet|bank\b)/i;
+const NOT_A_PAYER = /^(?:you|your|ur|my|self|own|the|a\/?c\b|acct|account|wallet|bank|upi|imps|neft|rtgs|vpa|rs|inr|mistake|cash|atm|cdm|interest)\b|\b(?:a\/c|account|wallet|bank\b)/i;
 
 function cleanPayer(raw) {
   const p = String(raw || '')
@@ -83,22 +83,28 @@ export function payerOf(text) {
 const words = (s) => String(s || '').toLowerCase().match(/[a-z]{3,}/g) || [];
 
 /**
- * False only when the customer typed a name, the payer is named in letters,
- * and the two share no word ("Suresh" ordered, "RAMESH KUMAR" paid).
+ * True only when the customer typed a name and the payer's name (or the name
+ * part of their UPI ID) shares a word with it: "Ramesh" ordered, "RAMESH
+ * KUMAR" paid. No name typed, a payer known only by a phone-number UPI ID, or
+ * a different name: false. Without this, any counter payment of the same
+ * amount near a waiting order would look like that order's payment.
  */
 export function namesAgree(customerName, payer) {
   const c = words(customerName);
-  if (!c.length || !payer) return true;
+  if (!c.length || !payer) return false;
   const local = payer.includes('@') ? payer.split('@')[0] : payer;
-  if (/\d/.test(local) && payer.includes('@')) return true;   // 98xxxxxx12@ybl: no name to compare
-  const p = words(local.replace(/[._-]/g, ' '));
-  if (!p.length) return true;
-  return c.some((w) => p.some((x) => x.includes(w) || w.includes(x)));
+  const p = words(local.replace(/[._\-\d]/g, ' '));
+  if (!p.length) return false;
+  const same = (a, b) => a === b || (a.length >= 4 && b.length >= 4 && (a.startsWith(b) || b.startsWith(a)));
+  // In a UPI ID the words run together ("rameshkumar@ybl"): a typed word of 4+
+  // letters at the start of it counts.
+  const joined = payer.includes('@') ? local.toLowerCase().replace(/[^a-z]/g, '') : '';
+  return c.some((w) => p.some((x) => same(w, x)) || (joined && w.length >= 4 && joined.startsWith(w)));
 }
 
 // "Avl bal INR 12,345.00" is a balance, not the payment. Taken out before the
 // amount is read, wherever it sits in the text.
-const BALANCE = /(?:\b(?:avl|avail|available|a\/c|acct|total|closing|clear)\.?\s*)?\bbal(?:ance)?\.?\s*(?:is\s*)?[:\-]?\s*(?:rs\.?|inr|₹)\s*[\d,]+(?:\.\d{1,2})?/gi;
+const BALANCE = /(?:(?:\b(?:avl|avail|available|a\/c|acct|total|closing|clear)\.?\s*)?\bbal(?:ance)?|\blimit\s*(?:left|remaining|available)?)\.?\s*(?:is\s*)?[:\-]?\s*(?:rs\.?|inr|₹)\s*[\d,]+(?:\.\d{1,2})?/gi;
 
 // One payment often raises two or three alerts (PhonePe, then the bank app,
 // then the same alert again). Same amount within this time = one payment.
@@ -119,7 +125,13 @@ export function creditsFromAlerts(alerts) {
     const text = String(a?.text || '');
     if (!text || !Number.isFinite(at)) continue;
     if (NOT_A_PAYMENT.test(text)) continue;
-    const p = parseUpiSms(text.replace(BALANCE, ' '));
+    const clean = text.replace(BALANCE, ' ');
+    // "Total collection today ₹450. Received ₹50 from Ramesh": two figures,
+    // and no safe way to know which one was paid. Left out.
+    const figures = new Set((clean.match(/(?:₹|rs\.?|inr)\s*[\d,]+(?:\.\d{1,2})?/gi) || [])
+      .map((f) => Number(f.replace(/[^\d.]/g, '').replace(/^\./, ''))));
+    if (figures.size > 1) continue;
+    const p = parseUpiSms(clean);
     if (!p.isPayment || p.direction !== 'credit' || !(p.amount > 0)) continue;
     const payer = payerOf(text);
     if (!payer) continue;
@@ -161,29 +173,39 @@ const sameMoney = (a, b) => Math.abs(Number(a) - Number(b)) < 0.005;
 /**
  * Which waiting order each credit belongs to.
  * A credit is shown against an order only when it is the ONLY order it could
- * be: same amount, close in time, and no other waiting order with that amount
- * in the same window. Repeat alerts of one payment count once. Two ₹450 orders and one ₹450 alert show nothing, because
- * a guess here would tell the owner the wrong customer had paid.
+ * be: same amount, close in time, no other waiting order with that amount in
+ * the same window, and the payer's name agrees with the name the customer
+ * typed. Repeat alerts of one payment count once. Two ₹450 orders and one ₹450
+ * alert show nothing, because a guess here would tell the owner the wrong
+ * customer had paid.
  *
- * @param {Array<{id:string,total:number,createdAt:string}>} orders
+ * @param {Array<{id:string,total:number,createdAt:string,customerName?:string}>} orders
  * @param {Array} credits from creditsFromAlerts / mergeCredits
+ * @param {Set<string>} used credit keys already used up (useUpPaymentFor)
+ * @param {Array} done orders already marked Received (same shape as orders)
  * @returns {Map<string, object>} order id -> credit
  */
-export function matchCredits(orders, credits, used = new Set()) {
+export function matchCredits(orders, credits, used = new Set(), done = []) {
   const matched = new Map();
   const usedCredits = new Set();
+  // Orders already marked Received: an alert that fits one of them (it can
+  // come in late, after the tap) belongs to it and to no other order.
+  const paid = (done || [])
+    .map((o) => ({ ...o, t: Date.parse(o?.createdAt || '') }))
+    .filter((o) => Number.isFinite(o.t));
+  const fitsOrder = (o, c) => sameMoney(o.total, c.amount)
+    && c.at >= o.t - BEFORE_ORDER_MS && c.at <= o.t + AFTER_ORDER_MS;
   const list = (orders || [])
     .map((o) => ({ ...o, t: Date.parse(o?.createdAt || '') }))
     .filter((o) => o.id && Number.isFinite(o.t));
 
   for (const c of onePerPayment((credits || []).filter((x) => !used.has(x.key)))) {
     if (usedCredits.has(c.key)) continue;
+    if (paid.some((o) => fitsOrder(o, c) && namesAgree(o.customerName, c.party))) continue;
     // Every waiting order this alert could belong to, matched or not: an order
     // that already has an alert is still a ₹450 order, so a second ₹450 alert
     // that fits it and another order is ambiguous and shows nothing.
-    const fits = list.filter((o) => sameMoney(o.total, c.amount)
-      && c.at >= o.t - BEFORE_ORDER_MS
-      && c.at <= o.t + AFTER_ORDER_MS);
+    const fits = list.filter((o) => fitsOrder(o, c));
     if (fits.length !== 1 || matched.has(fits[0].id)) continue;
     if (!namesAgree(fits[0].customerName, c.party)) continue;
     matched.set(fits[0].id, c);

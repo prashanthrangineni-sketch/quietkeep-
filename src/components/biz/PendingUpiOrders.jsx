@@ -36,6 +36,15 @@ const USED_KEY = 'qk_biz_payment_used';
 function readUsed() {
   try { return new Set(JSON.parse(localStorage.getItem(USED_KEY) || '[]')); } catch { return new Set(); }
 }
+// Orders marked Received in the last two days: a payment alert that arrives
+// after the tap still belongs to them, not to the next order.
+const DONE_KEY = 'qk_biz_payment_done';
+function readDone() {
+  try {
+    const cutoff = Date.now() - 48 * 3600 * 1000;
+    return (JSON.parse(localStorage.getItem(DONE_KEY) || '[]') || []).filter((o) => Date.parse(o?.createdAt || '') > cutoff);
+  } catch { return []; }
+}
 
 const G = '#10b981';
 const REFRESH_MS = 15000;
@@ -133,6 +142,10 @@ export default function PendingUpiOrders({ accessToken, onSettled }) {
         const used = useUpPaymentFor(card, credits, readUsed());
         const live = new Set(credits.map((c) => c.key));
         try { localStorage.setItem(USED_KEY, JSON.stringify([...used].filter((k) => live.has(k)))); } catch { }
+        try {
+          const done = [...readDone(), { total: card.total, createdAt: card.createdAt, customerName: card.customerName || '' }].slice(-100);
+          localStorage.setItem(DONE_KEY, JSON.stringify(done));
+        } catch { }
       }
       setOrders((list) => list.filter((o) => o.id !== card.id));
       knownIds.current.delete(card.id);
@@ -150,7 +163,7 @@ export default function PendingUpiOrders({ accessToken, onSettled }) {
 
   if (orders.length === 0 && !note) return null;
 
-  const seen = matchCredits(orders, credits, readUsed());
+  const seen = matchCredits(orders, credits, readUsed(), readDone());
 
   return (
     <div data-testid="pending-upi-orders" style={{ marginBottom: 16 }}>

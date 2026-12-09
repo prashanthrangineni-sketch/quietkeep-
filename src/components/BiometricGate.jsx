@@ -14,6 +14,7 @@ import { useEffect, useState, useCallback, useRef, createElement, Fragment } fro
 import { usePathname } from 'next/navigation';
 import { triggerSOS, nativeSosAvailable } from '@/lib/sos';
 import { lockLayout } from '@/lib/lock-layout';
+import { isEmergencyCountdownActive } from '@/lib/emergency-active';
 
 // SAFETY RULE (10 Dec 2026): SOS never waits for a fingerprint. The lock and
 // "Verifying…" screens below cover the whole app, Aaria dock and Emergency
@@ -128,6 +129,10 @@ export default function BiometricGate({ children }) {
                 const { getBiometricEnabled, isBiometricEnabled } = await import('@/lib/biometricLock');
                 const enabled = typeof getBiometricEnabled === 'function' ? await getBiometricEnabled() : isBiometricEnabled();
                 if (enabled) {
+                  // A crash countdown is on screen: lock, but do NOT put the
+                  // fingerprint prompt over it. The countdown stays on top of
+                  // the lock screen; "Try Again" unlocks afterwards.
+                  if (isEmergencyCountdownActive()) { setStatus('locked'); return; }
                   setStatus('checking');
                   runGate();
                 }
@@ -149,6 +154,7 @@ export default function BiometricGate({ children }) {
               const elapsed = Date.now() - backgroundTimeRef.current;
               backgroundTimeRef.current = null;
               if (elapsed >= BACKGROUND_LOCK_MS) {
+                if (isEmergencyCountdownActive()) { setStatus('locked'); return; }
                 runGate();
               }
             }

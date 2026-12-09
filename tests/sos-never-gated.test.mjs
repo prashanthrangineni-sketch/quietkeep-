@@ -63,7 +63,7 @@ test('Drive Mode SOS starts at once and never reloads the page (a reload re-runs
   const drive = read('src/app/drive/page.jsx')
   assert.ok(!/window\.location\.href\s*=\s*'\/emergency'/.test(drive))
   assert.equal((drive.match(/(?<!function )startDriveSos\(\)/g) || []).length, 2, 'the mic check and the SOS tile')
-  assert.ok(drive.includes("split(/\\s+/).length <= 3"), 'a question that only mentions SOS does not start one')
+  assert.ok(drive.includes('if (isSosUtterance(cmd)) { startDriveSos(); return; }'), 'Drive uses the same SOS list as the dock')
   assert.ok(drive.includes("triggerSOS('drive'"))
 })
 
@@ -125,4 +125,12 @@ test('"call 112", "call ambulance": the dialler, before the server, with no fing
   const call = dock.indexOf('emergencyCallNumber(text)')
   assert.ok(call > dock.indexOf('if (isSosUtterance(text))') && call < dock.indexOf('LAYER 1'))
   assert.ok(dock.slice(call, call + 400).includes('tel:${emergencyNumber}'))
+})
+
+test('SOS commands start it; questions and "cancel sos" do not', async () => {
+  const { isSosUtterance } = await import('../src/lib/sos.js')
+  for (const t of ['sos', 'send sos', 'sos now', 'start sos', 'call sos', 'trigger sos', 'help me', 'bachao', 'కాపాడండి', 'sos bhejo'])
+    assert.ok(isSosUtterance(t), t)
+  for (const t of ['what is sos', "what's sos?", 'is sos on', 'cancel sos', 'turn off sos', 'test sos', 'sos settings', 'sos meaning', 'sos kya hai', 'what does sos mean', 'help me find my phone'])
+    assert.ok(!isSosUtterance(t), t)
 })

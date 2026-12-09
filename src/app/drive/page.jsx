@@ -444,9 +444,9 @@ export default function DriveModePage() {
 
   function handleVoiceCommand(cmd) {
     // SOS and emergency numbers first, before maps or contacts (safety rule).
-    // A short command with the word SOS ("sos", "send sos") counts; a question
-    // that only mentions it ("what does sos mean") does not.
-    if (isSosUtterance(cmd) || (/\bsos\b/.test(cmd) && cmd.trim().split(/\s+/).length <= 3)) { startDriveSos(); return; }
+    // The same whole-phrase list as the dock ("sos", "send sos", "help me",
+    // "bachao"...). A question or "cancel sos" that only mentions it does not count.
+    if (isSosUtterance(cmd)) { startDriveSos(); return; }
     const emergencyNumber = emergencyCallNumber(cmd);
     if (emergencyNumber) {
       drivespeak(`Calling ${emergencyNumber.split('').join(' ')}.`);

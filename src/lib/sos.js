@@ -21,6 +21,9 @@ const SOS_PHRASES = new Set([
   'aaria sos', 'aaria emergency', 'aaria help', 'aaria help me',
   's o s', 'sos please', 'sos sos', 'please help me', 'please help', 'someone help me', 'somebody help me', 'help help',
   'bachao bachao', 'koi bachao', 'कोई बचाओ', 'बचाओ बचाओ',
+  // Commands to start it (the same list for the dock and Drive Mode)
+  'send sos', 'sos now', 'start sos', 'call sos', 'trigger sos', 'sos alert', 'send sos alert', 'aaria send sos',
+  'sos bhejo', 'sos karo', 'sos pampu', 'sos pampandi', 'एसओएस भेजो',
   // Hindi (Devanagari + romanised)
   'bachao', 'mujhe bachao', 'madad', 'madad karo', 'mujhe madad chahiye', 'emergency hai', 'help karo',
   'बचाओ', 'मुझे बचाओ', 'मदद', 'मदद करो', 'मुझे मदद चाहिए', 'इमरजेंसी', 'आपातकाल', 'इमरजेंसी है',

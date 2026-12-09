@@ -12,6 +12,40 @@
 
 import { useEffect, useState, useCallback, useRef } from 'react';
 import { usePathname } from 'next/navigation';
+import { triggerSOS, nativeSosAvailable } from '@/lib/sos';
+
+// SAFETY RULE (10 Dec 2026): SOS never waits for a fingerprint. The lock and
+// "Verifying…" screens below replace the whole app, Aaria dock and Emergency
+// screen included, so they carry their own SOS button. On the phone it starts
+// the same native countdown + SMS as everywhere else (SosCountdownActivity,
+// which needs no unlock). On a build without the native SOS it offers a
+// direct call to 112, which Android places from a locked app too.
+function SosOnLock() {
+  const [note, setNote] = useState('');
+  const native = typeof window !== 'undefined' && nativeSosAvailable();
+  async function go() {
+    const r = await triggerSOS('lock_screen');
+    if (r.path === 'native') setNote(r.started ? 'SOS started. Ten seconds to cancel.' : 'SOS is already running.');
+  }
+  return (
+    <div data-testid="sos-on-lock" style={{ position: 'absolute', left: 0, right: 0, bottom: 'calc(28px + env(safe-area-inset-bottom, 0px))', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8 }}>
+      {native ? (
+        <button
+          onClick={go}
+          aria-label="SOS"
+          style={{ background: '#dc2626', color: '#fff', border: 'none', borderRadius: 999, padding: '14px 40px', fontSize: 18, fontWeight: 800, letterSpacing: 1, cursor: 'pointer' }}
+        >
+          SOS
+        </button>
+      ) : (
+        <a href="tel:112" style={{ background: '#dc2626', color: '#fff', borderRadius: 999, padding: '14px 32px', fontSize: 16, fontWeight: 800, textDecoration: 'none' }}>
+          SOS · Call 112
+        </a>
+      )}
+      {note && <div role="status" style={{ fontSize: 13, color: 'var(--foreground, var(--text))' }}>{note}</div>}
+    </div>
+  );
+}
 
 // Public marketing pages hold no personal data, so they render straight away while
 // the gate is still checking. Without this, the server-rendered HTML of these pages
@@ -129,6 +163,7 @@ export default function BiometricGate({ children }) {
           <div style={{ fontSize: 32, marginBottom: 8 }}>🔐</div>
           <div style={{ fontSize: 13 }}>Verifying…</div>
         </div>
+        <SosOnLock />
       </div>
     );
   }
@@ -159,6 +194,7 @@ export default function BiometricGate({ children }) {
         >
           Try Again
         </button>
+        <SosOnLock />
       </div>
     );
   }

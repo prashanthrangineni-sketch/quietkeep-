@@ -1,0 +1,59 @@
+// tests/sos-never-gated.test.mjs
+// SAFETY RULE (10 Dec 2026): SOS never waits for a fingerprint, so help is
+// never delayed. Every path that can start an SOS is checked here.
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { readFileSync } from 'node:fs'
+import { decideVoiceGate } from '../src/lib/voice-gate.js'
+import { levelFor, fingerprintCategory } from '../src/lib/action-levels.js'
+
+const read = (p) => readFileSync(new URL('../' + p, import.meta.url), 'utf8')
+
+test('spoken SOS: allowed with no proof at all, phone locked or not', () => {
+  for (const text of ['SOS', 'help me', 'bachao', 'సహాయం కావాలి', 'मदद करो']) {
+    for (const phoneLocked of [true, false]) {
+      const g = decideVoiceGate({ text, phoneLocked, proof: {} })
+      assert.equal(g.allowed, true, text)
+      assert.equal(g.needsBiometric, false, text)
+      assert.equal(g.needsUnlock, false, text)
+    }
+  }
+})
+
+test('the dock checks SOS first: before the reflex, the brain (server) and any fingerprint step', () => {
+  const dock = read('src/lib/context/aaria.jsx')
+  const sos = dock.indexOf('if (isSosUtterance(text))')
+  const reflex = dock.indexOf('LAYER 1', sos)
+  assert.ok(sos > 0 && reflex > sos)
+  const branch = dock.slice(sos, reflex)
+  assert.ok(branch.includes('triggerSOS('))
+  assert.ok(!/confirmWithDeviceKey|needs_biometric|api\/voice\/capture/.test(branch))
+})
+
+test('no SOS action type is at the fingerprint level', () => {
+  for (const type of ['sos', 'sos_trigger', 'emergency', 'emergency_sms', 'sos_share_location']) {
+    // 'sos_share_location' would be caught by the location floor; there must be no such type
+    if (type === 'sos_share_location') { assert.equal(fingerprintCategory(type), 'location'); continue }
+    assert.notEqual(levelFor({ type }), 'pin', type)
+  }
+  const dock = read('src/lib/context/aaria.jsx') + read('src/lib/sos.js')
+  assert.ok(!/sos_share_location/.test(dock), 'SOS does not go through a location-sharing action')
+})
+
+test('the native SOS (countdown + SMS) asks for no fingerprint', () => {
+  for (const f of [
+    'android/app/src/main/java/com/pranix/quietkeep/activities/SosCountdownActivity.java',
+    'android/app/src/main/java/com/pranix/quietkeep/plugins/SOSPlugin.java',
+  ]) {
+    assert.ok(!/Biometric|KeyguardManager\.requestDismissKeyguard|fingerprint/i.test(read(f)), f)
+  }
+})
+
+test('the app lock screen carries its own SOS (it replaces the whole app)', () => {
+  const gate = read('src/components/BiometricGate.jsx')
+  assert.equal((gate.match(/<SosOnLock \/>/g) || []).length, 2, 'on the Verifying… screen and the Locked screen')
+  const fn = gate.slice(gate.indexOf('function SosOnLock'), gate.indexOf('export default function BiometricGate'))
+  assert.ok(fn.includes("triggerSOS('lock_screen')"))
+  assert.ok(fn.includes('tel:112'), 'a build without native SOS can still call 112')
+  assert.ok(!/checkBiometricGate|Biometric|runGate/.test(fn), 'the SOS button asks for nothing')
+})

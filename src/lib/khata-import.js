@@ -384,7 +384,9 @@ export function understand(rows) {
   // also holds a header word (so a real party called "Customer" with a
   // mobile and a balance is kept).
   const norm = (x) => straight(x ?? '').trim().toLowerCase();
-  const isHeaderAgain = (row) => H.name.test(norm(cell(row, 'name'))) && Object.keys(cols).some((k) => {
+  // A header has no numbers and no email address in it: a row with a mobile,
+  // an amount or an email is a real row, whatever words it holds.
+  const isHeaderAgain = (row) => !row.some((x) => /[\d@\u0966-\u096f\u0c66-\u0c6f]/.test(String(x ?? ''))) && H.name.test(norm(cell(row, 'name'))) && Object.keys(cols).some((k) => {
     if (k === 'name' || cols[k] == null) return false;
     const v = norm(row[cols[k]]);
     return v && (v === norm(rows[at][cols[k]]) || (H[k] && H[k].test(v)));

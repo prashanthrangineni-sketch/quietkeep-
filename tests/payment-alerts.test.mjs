@@ -149,6 +149,24 @@ test('not money in: reminders, summaries, gifts, money still to come, totals, se
     'Ramesh Kumar sent you a ₹450 gift card',
     'Ramesh Kumar sent you ₹450 of Digital Gold',
     'Rs.450 debited from A/c X1234 UPI paid to you ramesh@ybl',
+    // fourth independent check
+    'You have received ₹5,000 from Google Pay rewards',
+    "You've received ₹25 from PhonePe",
+    '₹50 received from Google Pay for referring Ramesh',
+    'Received ₹100 bonus from Paytm',
+    'Refunds: Received ₹299 from Flipkart',
+    'Cashbacks: ₹15 received from PhonePe',
+    "Today's collection: ₹4,950 received from customers",
+    'Received ₹450 from Ramesh and 10 others today',
+    'You received ₹450 from Ramesh Kumar 2 days back',
+    'Rs.450 credited to a/c XX1234 from RAMESH KUMAR - chargeback',
+    'Received ₹450 cred cash from CRED',
+    'Paytm Postpaid: ₹450 received from Ramesh. Repay by 5 Jan',
+    'Ramesh Kumar paid you ₹450. Payment is under review',
+    'INR 45,000.00 credited to A/c no. XX1234 on 01-12-26 by NEFT from ACME PVT LTD salary',
+    'Rs 6,000.00 credited to your A/C X1234 from PM KISAN DBT',
+    'INR 25,000.00 credited to A/c no. XX1234 on 09-12-26 from FD maturity proceeds',
+    'Ramesh Kumar paid you ₹450 • Expires in 10 min',
   ]
   for (const t of texts) assert.deepEqual(creditsFromAlerts([alert('com.phonepe.app', t, T0)]), [], t)
 })
@@ -168,4 +186,22 @@ test('the shop card lists the money and never ties it to an order', () => {
   assert.ok(jsx.includes('recentMoney(credits)'))
   assert.ok(jsx.includes('takePaymentAlerts'))
   assert.ok(!/matchCredits|payment-seen|useUpPaymentFor/.test(jsx))
+})
+
+test('fourth check: payer names come out clean', () => {
+  const party = (t, app = 'com.phonepe.app') => creditsFromAlerts([alert(app, t, T0)])[0]?.party
+  assert.equal(party('Dear UPI user A/C X1234 credited by Rs450.00 on date 09Dec26 trf from RAMESH KUMAR Refno 634512345678. If not u? call 1800111109. -SBI', 'com.sbi.lotusintouch'), 'RAMESH KUMAR')
+  assert.equal(party('Priya Reddy Priya Reddy paid you ₹320.00'), 'Priya Reddy')
+  assert.equal(party('Payment received Vikram Singh paid you ₹99'), 'Vikram Singh')
+  assert.equal(party('Received ₹450 from Ramesh Kumar - money is on the way to your bank'), 'Ramesh Kumar')
+  assert.equal(party('₹450 received from Paytm user Ramesh'), 'Ramesh')
+  assert.equal(party('Rs.400 Credited to A/c ...1234 thru UPI/634512345678 by meena.r@okicici. Total Bal:Rs.12000.00CR. Avlbl Amt:Rs.12000.00 - Bank of Baroda', 'com.bankofbaroda.mconnect'), 'meena.r@okicici')
+})
+
+test('fourth check: two people paying the same amount in two UPI apps are both listed', () => {
+  const c = creditsFromAlerts([
+    alert('com.google.android.apps.nbu.paisa.user', 'Ramesh Kumar paid you ₹450', T0),
+    alert('com.phonepe.app', 'Received ₹450 from Suresh Babu', T0 + 2 * min),
+  ])
+  assert.equal(recentMoney(c, T0 + 3 * min).length, 2)
 })

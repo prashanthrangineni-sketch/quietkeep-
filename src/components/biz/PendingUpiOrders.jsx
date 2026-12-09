@@ -57,9 +57,17 @@ export default function PendingUpiOrders({ accessToken, onSettled }) {
     if (!p) return;
     try {
       if (typeof p.takePaymentAlerts !== 'function') return;
+      // Ask whether alerts are on BEFORE taking them: taking empties the
+      // phone's list, so nothing may fail after it.
+      let on = true;
+      try {
+        if (typeof p.isNotificationListenerEnabled === 'function') {
+          const st = await p.isNotificationListenerEnabled();
+          on = Boolean(st?.enabled);
+        }
+      } catch { }
+      setAlertsOn(on);
       const res = await p.takePaymentAlerts();
-      const st = await p.isNotificationListenerEnabled?.();
-      setAlertsOn(Boolean(st?.enabled));
       const fresh = creditsFromAlerts(res?.alerts || []);
       const all = mergeCredits(readKeptCredits(), fresh);
       try { localStorage.setItem(CREDITS_KEY, JSON.stringify(all)); } catch { }

@@ -37,7 +37,7 @@ const APP_NAMES = {
 // collect request ("Ramesh sent you a request for ₹450") is the classic UPI
 // scam: it must never look like a payment. Found by the independent check,
 // 10 Dec 2026.
-const NOT_A_PAYMENT = /\b(?:request(?:ed|s)?|collect|failed|failure|declined|unsuccessful|revers(?:ed|al)|credited\s+back|will\s+not\s+be\s+credited|not\s+credited|pending|cash\s*back|refund(?:ed)?|reward|won|win|scratch|offer|instantly|bill\s+(?:of|payment|due|amount|generated|is)|(?:your|card|electricity|mobile|postpaid)\s+bill|due|statement|loan|credit\s+line|pre-?approved|instant\s+credit|credit\s+card|emi|credit\s+limit|mistake|interest|self\s+transfer|own\s+account|top-?up|add(?:ed)?\s+money|money\s+added|wallet|remind(?:er)?|last\s+(?:month|week|year)|ago|from\s+you|by\s+you|send\s+.{0,20}\bback|yesterday|tomorrow|summary|this\s+(?:month|week)|passbook|will\s+be|awaiting|processing|on\s+hold|gift\s*card|gold|debit(?:ed)?)\b/i;
+const NOT_A_PAYMENT = /\b(?:request(?:ed|s)?|collect|failed|failure|declined|unsuccessful|revers(?:ed|al)|credited\s+back|will\s+not\s+be\s+credited|not\s+credited|pending|cash\s*backs?|refund(?:s|ed)?|rewards?|bonus(?:es)?|referr\w*|charge\s*back|cred\s*cash|repay\w*|postpaid|under\s+review|collection|today|others|days?\s+back|salary|subsidy|dbt\w*|claim|maturity|expir\w*|won|win|scratch|offer|instantly|bill\s+(?:of|payment|due|amount|generated|is)|(?:your|card|electricity|mobile|postpaid)\s+bill|due|statement|loan|credit\s+line|pre-?approved|instant\s+credit|credit\s+card|emi|credit\s+limit|mistake|interest|self\s+transfer|own\s+account|top-?up|add(?:ed)?\s+money|money\s+added|wallet|remind(?:er)?|last\s+(?:month|week|year)|ago|from\s+you|by\s+you|send\s+.{0,20}\bback|yesterday|tomorrow|summary|this\s+(?:month|week)|passbook|will\s+be|awaiting|processing|on\s+hold|gift\s*card|gold|debit(?:ed)?)\b/i;
 
 // WHO PAID. A customer's payment names the payer: "Received ₹450 from Ramesh",
 // "Ramesh Kumar paid you ₹450", "from VPA ramesh@ybl". Money that names no one
@@ -45,13 +45,21 @@ const NOT_A_PAYMENT = /\b(?:request(?:ed|s)?|collect|failed|failure|declined|uns
 // mistake") is not shown against any order. A bank alert with no payer name
 // is missed too - the owner checks the app, as before - because a miss is
 // safe and a wrong "seen" is not.
-const NOT_A_PAYER = /^(?:you|your|ur|my|self|own|the|a\/?c\b|acct|account|wallet|bank|upi|imps|neft|rtgs|vpa|rs|inr|mistake|cash|atm|cdm|interest)\b|\b(?:a\/c|account|wallet|bank\b)/i;
+const NOT_A_PAYER = /^(?:you|your|ur|my|self|own|the|a\/?c\b|acct|account|wallet|bank|upi|imps|neft|rtgs|vpa|rs|inr|mistake|cash|atm|cdm|interest|customers?|google\s*pay|gpay|phonepe|paytm|bhim|cred|amazon|flipkart|mobikwik|freecharge)\b|\b(?:a\/c|account|wallet|bank\b|customers?$)/i;
 
 function cleanPayer(raw) {
-  const p = String(raw || '')
-    .replace(/\s+(?:on|via|ref|dated|through|using|in|into|to|for|has|is|at|upi|towards)\b.*$/i, '')
+  let p = String(raw || '')
+    .replace(/\s+(?:on|via|ref\w*|dated|through|using|in|into|to|for|has|is|at|upi|towards|and|with|if)\b.*$/i, '')
+    .replace(/\s+-\s.*$/, '')                                           // "Ramesh Kumar - money is on the way"
     .replace(/[.,;:!|]+.*$/, '')
+    .replace(/^(?:payment|money)\s+received\s+|^received\s+/i, '')     // GPay title "Payment received" + body
+    .replace(/^(?:paytm|phonepe|gpay|google\s*pay|bhim)\s+user\s+/i, '')
     .trim();
+  const half = p.split(/\s+/);                                         // title + body: "Priya Reddy Priya Reddy"
+  if (half.length % 2 === 0 && half.length >= 2) {
+    const n = half.length / 2;
+    if (half.slice(0, n).join(' ').toLowerCase() === half.slice(n).join(' ').toLowerCase()) p = half.slice(0, n).join(' ');
+  }
   if (p.length < 2 || NOT_A_PAYER.test(p)) return '';
   return p;
 }
@@ -59,7 +67,7 @@ function cleanPayer(raw) {
 /** The payer's UPI ID or name, or '' when the alert names no one. */
 export function payerOf(text) {
   const t = String(text || '');
-  const vpa = t.match(/\b([a-z0-9][a-z0-9._-]{1,}@[a-z]{2,})\b/i);
+  const vpa = t.match(/(?<![\w.-])([a-z0-9][a-z0-9._]{1,}@[a-z]{2,})\b/i);
   if (vpa) return vpa[1];
   const tries = [
     /^\s*(?:[^:|]{0,30}[:|]\s*)?([A-Za-z][A-Za-z .'-]{1,40}?)\s+(?:has\s+)?(?:paid|sent|transferred)\s+(?:to\s+)?you\b/i,
@@ -78,7 +86,7 @@ export function payerOf(text) {
 
 // "Avl bal INR 12,345.00" is a balance, not the payment. Taken out before the
 // amount is read, wherever it sits in the text.
-const BALANCE = /(?:(?:\b(?:avl|avail|available|a\/c|acct|total|closing|clear)\.?\s*)?\bbal(?:ance)?|\blimit\s*(?:left|remaining|available)?)\.?\s*(?:is\s*)?[:\-]?\s*(?:rs\.?|inr|₹)\s*[\d,]+(?:\.\d{1,2})?/gi;
+const BALANCE = /(?:(?:\b(?:avl|avail|available|a\/c|acct|total|closing|clear)\.?\s*)?\bbal(?:ance)?(?:\s+of)?|\b(?:avl|avlbl|avbl|avail(?:able)?)\.?\s*(?:amt|amount)|\blimit\s*(?:left|remaining|available)?)\.?\s*(?:is\s*)?[:\-]?\s*(?:rs\.?|inr|₹)\s*[\d,]+(?:\.\d{1,2})?/gi;
 
 // One payment often raises two or three alerts (PhonePe, then the bank app,
 // then the same alert again). Same amount within this time = one payment.
@@ -136,16 +144,21 @@ const sameMoney = (a, b) => Math.abs(Number(a) - Number(b)) < 0.005;
 const samePayer = (a, b) => String(a || '').toLowerCase().replace(/[^a-z0-9@]/g, '') === String(b || '').toLowerCase().replace(/[^a-z0-9@]/g, '');
 
 /**
- * One payment often raises two or three alerts: PhonePe, then the bank app,
- * or the same alert twice. Same amount within 15 minutes, from another app or
- * from the same payer, is the same payment (the first alert kept). Two
- * different people paying ₹450 in the same app are both kept.
+ * One payment often raises two or three alerts: the UPI app (PhonePe), then
+ * the bank's app or SMS, or the same alert twice. Same amount within 15
+ * minutes is the same payment (first alert kept) when the payer is the same,
+ * or when one alert is from a bank (which names the payer differently, by UPI
+ * ID or in capitals). Two UPI apps (GPay and PhonePe) are two payments, and
+ * two different people in one app are both kept. Where a bank alert and an
+ * app alert of the same amount really were two people, one line is missed:
+ * a miss is safe, listing one payment twice is not.
  */
+const isUpiApp = (pkg) => Object.prototype.hasOwnProperty.call(APP_NAMES, pkg);
 export function onePerPayment(credits) {
   const out = [];
   for (const c of [...(credits || [])].sort((a, b) => a.at - b.at)) {
     const twin = out.find((k) => sameMoney(k.amount, c.amount) && c.at - k.at < SAME_PAYMENT_MS
-      && (k.app !== c.app || samePayer(k.party, c.party)));
+      && (samePayer(k.party, c.party) || (k.app !== c.app && (!isUpiApp(k.app) || !isUpiApp(c.app)))));
     if (!twin) out.push(c);
   }
   return out;

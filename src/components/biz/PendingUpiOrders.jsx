@@ -19,7 +19,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useBizLang } from '@/lib/hooks/useBizLang';
 import { inr } from '@/lib/biz-lang';
 import { orderCard, shopOrderWords, minutesSince } from '@/lib/shop-orders';
-import { creditsFromAlerts, mergeCredits, matchCredits, useUpPaymentFor, paymentAlertWords } from '@/lib/payment-alerts';
+import { creditsFromAlerts, mergeCredits, recentMoney, paymentAlertWords } from '@/lib/payment-alerts';
 
 // D10-B: payment-app alerts the phone kept (PaymentNotificationListener.java).
 // Only in the Android app; on the web this is null and nothing changes.
@@ -31,21 +31,6 @@ const CREDITS_KEY = 'qk_biz_payment_credits';
 function readKeptCredits() {
   try { return JSON.parse(localStorage.getItem(CREDITS_KEY) || '[]'); } catch { return []; }
 }
-// Alerts of payments already Received: never shown against another order.
-const USED_KEY = 'qk_biz_payment_used';
-function readUsed() {
-  try { return new Set(JSON.parse(localStorage.getItem(USED_KEY) || '[]')); } catch { return new Set(); }
-}
-// Orders marked Received in the last two days: a payment alert that arrives
-// after the tap still belongs to them, not to the next order.
-const DONE_KEY = 'qk_biz_payment_done';
-function readDone() {
-  try {
-    const cutoff = Date.now() - 48 * 3600 * 1000;
-    return (JSON.parse(localStorage.getItem(DONE_KEY) || '[]') || []).filter((o) => Date.parse(o?.createdAt || '') > cutoff);
-  } catch { return []; }
-}
-
 const G = '#10b981';
 const REFRESH_MS = 15000;
 
@@ -137,16 +122,6 @@ export default function PendingUpiOrders({ accessToken, onSettled }) {
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok || !json.ok) throw new Error(json.error || 'failed');
-      if (action === 'received') {
-        // This payment is spent: its alerts must not move to the next ₹-same order.
-        const used = useUpPaymentFor(card, credits, readUsed());
-        const live = new Set(credits.map((c) => c.key));
-        try { localStorage.setItem(USED_KEY, JSON.stringify([...used].filter((k) => live.has(k)))); } catch { }
-        try {
-          const done = [...readDone(), { total: card.total, createdAt: card.createdAt, customerName: card.customerName || '' }].slice(-100);
-          localStorage.setItem(DONE_KEY, JSON.stringify(done));
-        } catch { }
-      }
       setOrders((list) => list.filter((o) => o.id !== card.id));
       knownIds.current.delete(card.id);
       setNote({
@@ -163,7 +138,7 @@ export default function PendingUpiOrders({ accessToken, onSettled }) {
 
   if (orders.length === 0 && !note) return null;
 
-  const seen = matchCredits(orders, credits, readUsed(), readDone());
+  const money = recentMoney(credits);
 
   return (
     <div data-testid="pending-upi-orders" style={{ marginBottom: 16 }}>
@@ -189,6 +164,22 @@ export default function PendingUpiOrders({ accessToken, onSettled }) {
             </div>
           )}
 
+          {alertsOn === true && (
+            <div data-testid="money-seen" style={{ fontSize: 12, color: 'var(--text)', background: 'rgba(16,185,129,0.06)', border: '1px solid rgba(16,185,129,0.3)', borderRadius: 8, padding: '8px 10px', marginBottom: 8 }}>
+              <div style={{ fontWeight: 700, marginBottom: 4 }}>{pw.heading}</div>
+              {money.length === 0 && <div style={{ color: 'var(--text-subtle)' }}>{pw.none}</div>}
+              {money.map((c) => (
+                <div key={c.key} style={{ display: 'flex', justifyContent: 'space-between', gap: 8, padding: '2px 0' }}>
+                  <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    <b>{inr(c.amount, c.amount % 1 ? { decimals: 2 } : undefined)}</b> · {c.party}
+                  </span>
+                  <span style={{ flexShrink: 0, color: 'var(--text-subtle)' }}>{pw.line(c.appName, c.at, lang)}</span>
+                </div>
+              ))}
+              {money.length > 0 && <div style={{ color: 'var(--text-subtle)', marginTop: 4 }}>{pw.note}</div>}
+            </div>
+          )}
+
           {orders.map((card) => (
             <div key={card.id} style={{ borderTop: '1px dashed rgba(16, 185, 129, 0.35)', paddingTop: 10, marginTop: 10 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8 }}>
@@ -200,13 +191,6 @@ export default function PendingUpiOrders({ accessToken, onSettled }) {
                   <div style={{ fontFamily: 'monospace' }}>{w.ref} {card.ref}</div>
                 </div>
               </div>
-
-              {seen.get(card.id) && (
-                <div data-testid="payment-seen" style={{ fontSize: 13, fontWeight: 700, color: '#047857', marginTop: 4 }}>
-                  ✓ {pw.seen(seen.get(card.id).appName, seen.get(card.id).at, lang)}
-                  {seen.get(card.id).party ? ` · ${seen.get(card.id).party}` : ''}
-                </div>
-              )}
 
               {card.customerTotal !== null && card.customerTotal !== card.total && (
                 <div style={{ fontSize: 12, fontWeight: 700, color: '#d97706', marginTop: 2 }}>

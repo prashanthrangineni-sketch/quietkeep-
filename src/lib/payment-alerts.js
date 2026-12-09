@@ -1,16 +1,19 @@
 // src/lib/payment-alerts.js
 // ─────────────────────────────────────────────────────────────────────────────
-// Shop payments, option B (D10-B, 10 Dec 2026): "seen in PhonePe".
+// Shop payments, option B (D10-B, 10 Dec 2026): "money seen on this phone".
 //
 // Option A shows the shop a UPI order waiting for "Received". The owner still
 // has to open their payment app to check the money came. With option B the
-// phone keeps the payment apps' own alerts (PaymentNotificationListener.java),
-// and when one says money came in for the same amount as a waiting order, the
-// order shows "₹450 seen in PhonePe, 4:02 pm".
+// phone keeps the payment apps' own alerts (PaymentNotificationListener.java)
+// and the waiting-orders card lists the money that came in during the last
+// few hours: "₹450 · Ramesh Kumar · PhonePe, 4:02 pm". The owner looks at
+// the list and the order, and taps Received.
 //
-// What it does NOT do: mark anything paid. An alert can be faked, mistyped by
-// the bank, or be someone else's ₹450; the owner still taps Received. And the
-// alerts never leave the phone: they are matched here, in the app.
+// What it does NOT do: say which order a payment was for, or mark anything
+// paid. Without a reference the customer types, an alert cannot be tied to an
+// order safely (three independent checks found shared surnames, family members
+// paying, late bank SMS and counter payments all giving wrong guesses). So the
+// card shows facts only. The alerts never leave the phone.
 //
 // Plain functions only, so the tests can run them directly.
 // ─────────────────────────────────────────────────────────────────────────────
@@ -18,13 +21,6 @@
 import { parseUpiSms } from './upi-sms.js';
 
 export const KEEP_MS = 48 * 3600 * 1000;
-// The customer pays, then taps "I have paid", so the alert usually comes a
-// minute or two before the order. An alert counts if it came up to 5 minutes
-// before the order, or up to 6 hours after it (the owner looks later). A
-// walk-in who paid longer before is not tied to the order.
-const BEFORE_ORDER_MS = 5 * 60 * 1000;
-const AFTER_ORDER_MS = 6 * 3600 * 1000;
-
 const APP_NAMES = {
   'com.phonepe.app': 'PhonePe',
   'net.one97.paytm': 'Paytm',
@@ -41,7 +37,7 @@ const APP_NAMES = {
 // collect request ("Ramesh sent you a request for ₹450") is the classic UPI
 // scam: it must never look like a payment. Found by the independent check,
 // 10 Dec 2026.
-const NOT_A_PAYMENT = /\b(?:request(?:ed|s)?|collect|failed|failure|declined|unsuccessful|revers(?:ed|al)|credited\s+back|will\s+not\s+be\s+credited|not\s+credited|pending|cash\s*back|refund(?:ed)?|reward|won|win|scratch|offer|instantly|bill\s+(?:of|payment|due|amount|generated|is)|(?:your|card|electricity|mobile|postpaid)\s+bill|due|statement|loan|credit\s+line|pre-?approved|instant\s+credit|credit\s+card|emi|credit\s+limit|mistake|interest|self\s+transfer|own\s+account|top-?up|add(?:ed)?\s+money|money\s+added|wallet|remind(?:er)?|last\s+(?:month|week|year)|ago|from\s+you|by\s+you|send\s+.{0,20}\bback)\b/i;
+const NOT_A_PAYMENT = /\b(?:request(?:ed|s)?|collect|failed|failure|declined|unsuccessful|revers(?:ed|al)|credited\s+back|will\s+not\s+be\s+credited|not\s+credited|pending|cash\s*back|refund(?:ed)?|reward|won|win|scratch|offer|instantly|bill\s+(?:of|payment|due|amount|generated|is)|(?:your|card|electricity|mobile|postpaid)\s+bill|due|statement|loan|credit\s+line|pre-?approved|instant\s+credit|credit\s+card|emi|credit\s+limit|mistake|interest|self\s+transfer|own\s+account|top-?up|add(?:ed)?\s+money|money\s+added|wallet|remind(?:er)?|last\s+(?:month|week|year)|ago|from\s+you|by\s+you|send\s+.{0,20}\bback|yesterday|tomorrow|summary|this\s+(?:month|week)|passbook|will\s+be|awaiting|processing|on\s+hold|gift\s*card|gold|debit(?:ed)?)\b/i;
 
 // WHO PAID. A customer's payment names the payer: "Received ₹450 from Ramesh",
 // "Ramesh Kumar paid you ₹450", "from VPA ramesh@ybl". Money that names no one
@@ -78,28 +74,6 @@ export function payerOf(text) {
     if (who) return who;
   }
   return '';
-}
-
-const words = (s) => String(s || '').toLowerCase().match(/[a-z]{3,}/g) || [];
-
-/**
- * True only when the customer typed a name and the payer's name (or the name
- * part of their UPI ID) shares a word with it: "Ramesh" ordered, "RAMESH
- * KUMAR" paid. No name typed, a payer known only by a phone-number UPI ID, or
- * a different name: false. Without this, any counter payment of the same
- * amount near a waiting order would look like that order's payment.
- */
-export function namesAgree(customerName, payer) {
-  const c = words(customerName);
-  if (!c.length || !payer) return false;
-  const local = payer.includes('@') ? payer.split('@')[0] : payer;
-  const p = words(local.replace(/[._\-\d]/g, ' '));
-  if (!p.length) return false;
-  const same = (a, b) => a === b || (a.length >= 4 && b.length >= 4 && (a.startsWith(b) || b.startsWith(a)));
-  // In a UPI ID the words run together ("rameshkumar@ybl"): a typed word of 4+
-  // letters at the start of it counts.
-  const joined = payer.includes('@') ? local.toLowerCase().replace(/[^a-z]/g, '') : '';
-  return c.some((w) => p.some((x) => same(w, x)) || (joined && w.length >= 4 && joined.startsWith(w)));
 }
 
 // "Avl bal INR 12,345.00" is a balance, not the payment. Taken out before the
@@ -158,83 +132,32 @@ export function mergeCredits(old, fresh, nowMs = Date.now()) {
   return onePerPayment(sorted);
 }
 
-/** Alerts for the same amount within 15 minutes are one payment (the first kept). */
+const sameMoney = (a, b) => Math.abs(Number(a) - Number(b)) < 0.005;
+const samePayer = (a, b) => String(a || '').toLowerCase().replace(/[^a-z0-9@]/g, '') === String(b || '').toLowerCase().replace(/[^a-z0-9@]/g, '');
+
+/**
+ * One payment often raises two or three alerts: PhonePe, then the bank app,
+ * or the same alert twice. Same amount within 15 minutes, from another app or
+ * from the same payer, is the same payment (the first alert kept). Two
+ * different people paying ₹450 in the same app are both kept.
+ */
 export function onePerPayment(credits) {
   const out = [];
   for (const c of [...(credits || [])].sort((a, b) => a.at - b.at)) {
-    const twin = out.find((k) => sameMoney(k.amount, c.amount) && c.at - k.at < SAME_PAYMENT_MS);
+    const twin = out.find((k) => sameMoney(k.amount, c.amount) && c.at - k.at < SAME_PAYMENT_MS
+      && (k.app !== c.app || samePayer(k.party, c.party)));
     if (!twin) out.push(c);
   }
   return out;
 }
 
-const sameMoney = (a, b) => Math.abs(Number(a) - Number(b)) < 0.005;
+export const RECENT_MS = 6 * 3600 * 1000;
 
-/**
- * Which waiting order each credit belongs to.
- * A credit is shown against an order only when it is the ONLY order it could
- * be: same amount, close in time, no other waiting order with that amount in
- * the same window, and the payer's name agrees with the name the customer
- * typed. Repeat alerts of one payment count once. Two ₹450 orders and one ₹450
- * alert show nothing, because a guess here would tell the owner the wrong
- * customer had paid.
- *
- * @param {Array<{id:string,total:number,createdAt:string,customerName?:string}>} orders
- * @param {Array} credits from creditsFromAlerts / mergeCredits
- * @param {Set<string>} used credit keys already used up (useUpPaymentFor)
- * @param {Array} done orders already marked Received (same shape as orders)
- * @returns {Map<string, object>} order id -> credit
- */
-export function matchCredits(orders, credits, used = new Set(), done = []) {
-  const matched = new Map();
-  const usedCredits = new Set();
-  // Orders already marked Received: an alert that fits one of them (it can
-  // come in late, after the tap) belongs to it and to no other order.
-  const paid = (done || [])
-    .map((o) => ({ ...o, t: Date.parse(o?.createdAt || '') }))
-    .filter((o) => Number.isFinite(o.t));
-  const fitsOrder = (o, c) => sameMoney(o.total, c.amount)
-    && c.at >= o.t - BEFORE_ORDER_MS && c.at <= o.t + AFTER_ORDER_MS;
-  const list = (orders || [])
-    .map((o) => ({ ...o, t: Date.parse(o?.createdAt || '') }))
-    .filter((o) => o.id && Number.isFinite(o.t));
-
-  for (const c of onePerPayment((credits || []).filter((x) => !used.has(x.key)))) {
-    if (usedCredits.has(c.key)) continue;
-    if (paid.some((o) => fitsOrder(o, c) && namesAgree(o.customerName, c.party))) continue;
-    // Every waiting order this alert could belong to, matched or not: an order
-    // that already has an alert is still a ₹450 order, so a second ₹450 alert
-    // that fits it and another order is ambiguous and shows nothing.
-    const fits = list.filter((o) => fitsOrder(o, c));
-    if (fits.length !== 1 || matched.has(fits[0].id)) continue;
-    if (!namesAgree(fits[0].customerName, c.party)) continue;
-    matched.set(fits[0].id, c);
-    usedCredits.add(c.key);
-  }
-  return matched;
-}
-
-// Alerts of one payment can straggle in: the bank SMS 40 minutes after PhonePe.
-const STRAGGLER_MS = 60 * 60 * 1000;
-
-/**
- * The owner tapped Received on `order`: the payment that paid it is used up,
- * with every alert of it, so it can never be shown against the next order of
- * the same amount. Returns the keys to remember (with the ones already used).
- */
-export function useUpPaymentFor(order, credits, used = new Set()) {
-  const out = new Set(used);
-  const t = Date.parse(order?.createdAt || '');
-  if (!Number.isFinite(t)) return out;
-  const fit = [...(credits || [])]
-    .filter((c) => !out.has(c.key) && sameMoney(c.amount, order.total)
-      && c.at >= t - BEFORE_ORDER_MS && c.at <= t + AFTER_ORDER_MS)
-    .sort((a, b) => a.at - b.at)[0];
-  if (!fit) return out;
-  for (const c of credits) {
-    if (sameMoney(c.amount, fit.amount) && c.at >= fit.at - SAME_PAYMENT_MS && c.at <= fit.at + STRAGGLER_MS) out.add(c.key);
-  }
-  return out;
+/** The money that came in during the last six hours, newest first. */
+export function recentMoney(credits, nowMs = Date.now(), max = 8) {
+  return onePerPayment((credits || []).filter((c) => c && nowMs - c.at < RECENT_MS && c.at <= nowMs + 60000))
+    .sort((a, b) => b.at - a.at)
+    .slice(0, max);
 }
 
 function clock(at, lang) {
@@ -246,18 +169,27 @@ function clock(at, lang) {
 
 export const PAYMENT_ALERT_WORDS = {
   en: {
-    seen: (app, at, lang) => `Money seen in ${app}, ${clock(at, lang)}`,
-    turnOnText: 'QuietKeep can check your payment app alerts for these orders. The alerts stay on this phone.',
+    heading: 'Money that came in on this phone (last 6 hours)',
+    line: (app, at, lang) => `${app}, ${clock(at, lang)}`,
+    note: 'Check it is this customer\'s money before you tap Received.',
+    none: 'No money seen in the last 6 hours.',
+    turnOnText: 'QuietKeep can show the money your payment apps say came in, next to these orders. The alerts stay on this phone.',
     turnOn: 'Turn on',
   },
   hi: {
-    seen: (app, at, lang) => `${app} में पैसे आए दिखे, ${clock(at, lang)}`,
-    turnOnText: 'QuietKeep इन ऑर्डर के लिए आपके पेमेंट ऐप के अलर्ट देख सकता है। अलर्ट इसी फ़ोन में रहते हैं।',
+    heading: 'इस फ़ोन पर आए पैसे (पिछले 6 घंटे)',
+    line: (app, at, lang) => `${app}, ${clock(at, lang)}`,
+    note: 'Received दबाने से पहले देख लें कि यह इसी ग्राहक का पैसा है।',
+    none: 'पिछले 6 घंटों में कोई पैसा आया नहीं दिखा।',
+    turnOnText: 'आपके पेमेंट ऐप जो पैसे आने के अलर्ट देते हैं, QuietKeep उन्हें इन ऑर्डर के पास दिखा सकता है। अलर्ट इसी फ़ोन में रहते हैं।',
     turnOn: 'चालू करें',
   },
   te: {
-    seen: (app, at, lang) => `${app}లో డబ్బు వచ్చినట్టు కనిపించింది, ${clock(at, lang)}`,
-    turnOnText: 'ఈ ఆర్డర్ల కోసం QuietKeep మీ పేమెంట్ యాప్ అలర్ట్‌లు చూడగలదు. అలర్ట్‌లు ఈ ఫోన్‌లోనే ఉంటాయి.',
+    heading: 'ఈ ఫోన్‌కు వచ్చిన డబ్బు (గత 6 గంటలు)',
+    line: (app, at, lang) => `${app}, ${clock(at, lang)}`,
+    note: 'Received నొక్కే ముందు ఇది ఈ కస్టమర్ డబ్బేనా అని చూసుకోండి.',
+    none: 'గత 6 గంటల్లో డబ్బు వచ్చినట్టు కనిపించలేదు.',
+    turnOnText: 'మీ పేమెంట్ యాప్‌లు చెప్పే వచ్చిన డబ్బును QuietKeep ఈ ఆర్డర్ల పక్కన చూపగలదు. అలర్ట్‌లు ఈ ఫోన్‌లోనే ఉంటాయి.',
     turnOn: 'ఆన్ చేయండి',
   },
 };

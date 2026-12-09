@@ -237,3 +237,50 @@ test('fourth check: Total rows with words after Total, Bal. headers, honest cut 
   lines.push('Total,,150000')
   assert.equal(understand(readCsv(lines.join('\n'))).cut, 148000)
 })
+
+test('fifth check: the number sign, the header and the words must agree, or it is checked by hand', () => {
+  const read = (csv) => { const r = understand(readCsv(csv)); return { owes: r.rows.map((x) => x.owes), unsure: r.unsure } }
+  const hand = { owes: [], unsure: ['A'] }
+  assert.deepEqual(read("Name,Phone,Balance,Type\nA,9822222201,-500,You'll Get"), hand)
+  assert.deepEqual(read('Name,Phone,Balance,Type\nA,9822222201,(500),Dr'), hand)
+  assert.deepEqual(read('Name,Phone,Balance\nA,9822222201,-500 Dr'), hand)
+  assert.deepEqual(read("Name,Phone,Receivable Balance,Type\nA,9822222201,500,You'll Give"), hand)
+  assert.deepEqual(read("Name,Phone,You'll Get\nA,9822222201,500 Cr"), hand)
+  assert.deepEqual(read("Name,Phone,You'll Give\nA,9822222201,500 Dr"), hand)
+  assert.deepEqual(read("Name,Phone,Payable Balance,Type\nA,9822222201,500,You'll Get"), hand)
+  // agreeing hints still work
+  assert.deepEqual(read('Name,Phone,Balance\nA,9822222201,-500').owes, [-500])
+  assert.deepEqual(read('Name,Phone,Balance\nA,9822222201,-500 Cr').owes, [-500])
+  assert.deepEqual(read("Name,Phone,Receivable Balance,Type\nA,9822222201,500,You'll Get").owes, [500])
+  assert.deepEqual(read("Name,Phone,You'll Give\nA,9822222201,500 Cr").owes, [-500])
+  assert.deepEqual(read("Name,Phone,You'll Give,Type\nA,9822222201,500,You'll Give").owes, [-500])
+})
+
+test('fifth check: Op. Bal. and O/B are opening; Bal. Type is the Type column', () => {
+  assert.deepEqual(understand(readCsv('Name,Op. Bal.,Cl. Bal.\nA,10,130')).rows[0].owes, 130)
+  assert.deepEqual(understand(readCsv('Name,O/B,Closing Balance\nA,10,140')).rows[0].owes, 140)
+  assert.deepEqual(understand(readCsv('Name,Op. Bal.\nA,10')).rows[0].owes, 10) // only the opening: used
+  assert.deepEqual(understand(readCsv('Name,Balance,Bal. Type\nA,500,Cr')).rows[0].owes, -500)
+})
+
+test('fifth check: footers are skipped; real names starting with Total are checked by hand, never dropped', () => {
+  const t = understand(readCsv('Name,Phone,Balance\nA,9822222201,30\nNet Balance,,30\nClosing Balance,,30\nBalance,,30\nTotal Receivable,,30\nTotal Traders,,40\nGrand Total Bazaar,,40\nकुल दीप,,40\nयोग साधना केंद्र,,40\nమొత్తం మార్ట్,,40\nTotal Amount,,30\nकुल योग,,30\nమొత్తం బాకీ,,30'))
+  assert.deepEqual(t.rows.map((r) => r.name), ['A'])
+  assert.deepEqual(t.unsure.sort(), ['Grand Total Bazaar', 'Total Traders', 'कुल दीप', 'योग साधना केंद्र', 'మొత్తం మార్ట్'].sort())
+  const it = understand(readCsv('Item Name,Sale Price,Stock\nSoap,30,5\nTotal Wash 1L,,4\nTotal,,9'))
+  assert.deepEqual(it.rows.map((r) => r.name), ['Soap'])
+  assert.deepEqual(it.unsure, ['Total Wash 1L'])
+})
+
+test('fifth check: an inch mark inside a CSV field does not swallow the file', () => {
+  const r = understand(readCsv('Item Name,Sale Price,Stock\nPVC Pipe 4",120,10\nTap,80,3\n"Bolt, 2""",5,100'))
+  assert.deepEqual(r.rows.map((x) => [x.name, x.sale, x.stock]), [['PVC Pipe 4"', 120, 10], ['Tap', 80, 3], ['Bolt, 2"', 5, 100]])
+})
+
+test('fifth check: common real wordings are read, not sent to check by hand', () => {
+  const typ = (t) => { const r = understand(readCsv(`Name,Phone,Amount,Type\nA,9822222201,500,${t}`)); return r.rows.map((x) => x.owes) }
+  for (const t of ['Dr Due', 'Baki', 'बाकी', 'बाकी है', 'बाक़ी', 'To be received', 'You will receive', 'Pending', 'Balance Due', 'బాకీ ఉంది', 'రావాల్సింది', 'వసూలు చేయాలి', 'D'])
+    assert.deepEqual(typ(t), [500], t)
+  for (const t of ['Adv', 'Jama', 'जमा', 'ఇవ్వాల్సింది', 'Due to customer', 'C'])
+    assert.deepEqual(typ(t), [-500], t)
+})

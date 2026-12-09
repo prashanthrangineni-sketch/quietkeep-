@@ -144,7 +144,7 @@ export function readCsv(text) {
       if (ch === '"' && s[i + 1] === '"') { cell += '"'; i++; }
       else if (ch === '"') q = false;
       else cell += ch;
-    } else if (ch === '"') q = true;
+    } else if (ch === '"' && !cell.trim()) q = true;
     else if (ch === SEP) { row.push(cell.trim()); cell = ''; }
     else if (ch === '\n' || ch === '\r') {
       if (ch === '\r' && s[i + 1] === '\n') i++;
@@ -176,10 +176,10 @@ const H = {
   // What the customer owes the shop (or a balance whose sign says which way).
   // Never a date, a type, a limit or the opening balance (that is only a
   // fallback, below, for files with no current balance).
-  get: /^(?!(?!.*\bas\s+(?:of|on)\b).*\bdate\b)(?!.*(?:type|limit|opening|\bmin(?:imum)?\b))(?:.*(?:receivable|you'?ll\s*get|you\s*will\s*get|to\s*(?:collect|receive)|lena|amount\s*due|balance|\bbal\b\.?|outstanding|बकाया|उधार|బాకీ|బకాయి)|^due$|^amount$)/i,
-  getOpen: /^(?!.*date).*opening\s*bal/i,
+  get: /^(?!(?!.*\bas\s+(?:of|on)\b).*\bdate\b)(?!.*(?:type|limit|opening|\bop\b|o\/b|\bmin(?:imum)?\b))(?:.*(?:receivable|you'?ll\s*get|you\s*will\s*get|to\s*(?:collect|receive)|lena|amount\s*due|balance|\bbal\b\.?|outstanding|बकाया|उधार|బాకీ|బకాయి)|^due$|^amount$)/i,
+  getOpen: /^(?!.*date).*(?:opening\s*bal|\bop\b\.?\s*bal|o\/b)/i,
   // A separate "Type" / "Dr/Cr" column next to a balance.
-  type: /^type$|^dr\s*\/\s*cr$|^cr\s*\/\s*dr$|balance\s*type/i,
+  type: /^type$|^dr\s*\/\s*cr$|^cr\s*\/\s*dr$|bal(?:ance|\.)?\s*type/i,
   sale: /sale\s*price|selling\s*price|^mrp$|^price$|^rate$|sales\s*price/i,
   buy: /purchase\s*price|cost\s*price|buying\s*price/i,
   // Quantity, never "Stock Value" (money).
@@ -197,6 +197,11 @@ const H = {
 // A Total / Sub Total / कुल / మొత్తం row at the bottom is not a customer.
 // A row with no mobile whose name starts with a total word ("Total Amount",
 // "कुल योग", "మొత్తం బాకీ") is a total too; "Total Stores" with a mobile is a customer.
+// A total LABEL: the total word plus only label words ("Total Amount",
+// "Total Customers: 2", "कुल योग", "మొత్తం బాకీ"), or a footer such as
+// "Net Balance" / "Closing Balance" with no mobile.
+const TOTAL_LABEL = /^(?:(?:grand|net|sub)\s*-?\s*)?totals?\s*(?:amount|balance|bal\.?|customers?|parties|party|items?|receivable|payable|due|dues|stock|value|qty|quantity|count|outstanding)?\s*[:=\-]*\s*\d*\s*(?:\(.*\))?\s*$|^(?:कुल|योग)\s*(?:योग|राशि|रकम|बकाया|ग्राहक)?\s*:?\s*$|^మొత్తం\s*(?:బాకీ|మొత్తం|కస్టమర్లు)?\s*:?\s*$/i;
+const FOOTER = /^(?:net|closing|opening|total)?\s*(?:balance|bal\.?|receivable|payable|outstanding)\s*:?\s*$/i;
 const TOTAL_START = /^(?:grand\s*|net\s*|sub\s*-?\s*)?totals?\b|^(?:कुल|योग|మొత్తం)(?:\s|:|$)/i;
 const TOTAL_ROW = /^(?:grand\s*|net\s*|sub\s*-?\s*)?totals?\s*:?\s*(?:\(.*\))?\s*$|^(?:कुल|योग|మొత్తం)\s*:?\s*(?:\(.*\))?\s*$/i;
 
@@ -211,13 +216,14 @@ const CUSTOMER_OWES_WORDS = [
   'lena', 'lena hai', 'due', 'udhaar', 'udhar', 'owes you', 'customer owes', 'customer will give', 'customer will pay',
   'customer to pay', 'customer to give', 'party to pay', 'party will pay', 'they will pay', 'they will give', 'credit given', 'you gave',
   'आपको मिलेंगे', 'आपको मिलने हैं', 'मिलने हैं', 'मिलेंगे', 'लेना', 'लेना है', 'लेने हैं', 'ग्राहक देगा', 'ग्राहक से लेना है', 'ग्राहक को देने हैं ग्राहक से', 'उधार', 'बकाया',
-  'మీకు రావాలి', 'రావాలి', 'మీకు ఇవ్వాలి', 'వారు ఇవ్వాలి', 'కస్టమర్ ఇవ్వాలి', 'కస్టమర్ చెల్లించాలి', 'వారు చెల్లించాలి', 'బాకీ',
+  'dr due', 'baki', 'baaki', 'to be received', 'you will receive', 'pending', 'balance due', 'd', 'बाकी', 'बाकी है', 'बाक़ी', 'बाक़ी है',
+  'బాకీ ఉంది', 'రావాల్సింది', 'వసూలు చేయాలి', 'మీకు రావాలి', 'రావాలి', 'మీకు ఇవ్వాలి', 'వారు ఇవ్వాలి', 'కస్టమర్ ఇవ్వాలి', 'కస్టమర్ చెల్లించాలి', 'వారు చెల్లించాలి', 'బాకీ',
 ];
 const SHOP_OWES_WORDS = [
   'cr', 'credit', 'credit balance', 'cr balance', "you'll give", 'you will give', 'give', 'payable', 'to pay', 'to give', 'dena', 'dena hai',
   'advance', 'advance received', 'shop will give', 'shop will pay', 'shop to pay', 'we will give', 'we will pay', 'you will pay', 'you owe',
   'आपको देने हैं', 'देने हैं', 'देना', 'देना है', 'ग्राहक को देना है', 'आपको लौटाने हैं', 'लौटाने हैं', 'ग्राहक को लौटाना है', 'लौटाना है', 'एडवांस',
-  'మీరు ఇవ్వాలి', 'ఇవ్వాలి', 'మీరు చెల్లించాలి', 'చెల్లించాలి', 'మీరు తిరిగి ఇవ్వాలి', 'అడ్వాన్స్',
+  'adv', 'jama', 'due to customer', 'c', 'जमा', 'ఇవ్వాల్సింది', 'మీరు ఇవ్వాలి', 'ఇవ్వాలి', 'మీరు చెల్లించాలి', 'చెల్లించాలి', 'మీరు తిరిగి ఇవ్వాలి', 'అడ్వాన్స్',
 ];
 // Words that say nothing about the direction (a party type, an empty mark).
 const NEUTRAL_WORDS = ['', 'customer', 'customers', 'supplier', 'party', 'balance', 'bal', 'amount', 'na', 'n/a', 'nil', 'none', 'ग्राहक', 'కస్టమర్'];
@@ -323,15 +329,23 @@ export function understand(rows) {
   const cell = (row, k) => (cols[k] == null ? '' : straight(row[cols[k]] ?? '').trim());
 
   const body = [];
+  const unsureEarly = new Set();
   for (const row of rows.slice(at + 1)) {
     const name = cell(row, 'name').replace(/\s+/g, ' ');
-    if (!name || TOTAL_ROW.test(name) || (TOTAL_START.test(name) && (isItems ? !cell(row, 'sale') && !cell(row, 'buy') : !mobile(cell(row, 'phone'))))) { if (row.some((x) => String(x || '').trim())) skipped++; continue; }
+    const noKey = isItems ? !cell(row, 'sale') && !cell(row, 'buy') : !mobile(cell(row, 'phone'));
+    if (!name || TOTAL_ROW.test(name) || (noKey && (TOTAL_LABEL.test(name) || FOOTER.test(name)))) { if (row.some((x) => String(x || '').trim())) skipped++; continue; }
+    // "Total Traders" with no mobile might be a real customer or a total: not guessed.
+    if (noKey && TOTAL_START.test(name)) { unsureEarly.add(name.slice(0, 120)); continue; }
     body.push({ row, name });
   }
 
+  // The balance column's own direction: Receivable / You'll Get / Lena say the
+  // customer owes; a plain "Balance" or "Receivable/(Payable)" says nothing.
+  const getHead = cols.get == null ? '' : straight(rows[at][cols.get] || '');
+  const getHeadSide = /payable/i.test(getHead) ? 0 : /receivable|you'?ll\s*get|you\s*will\s*get|to\s*(?:collect|receive)|lena|udhaar|बकाया|బాకీ|బకాయి/i.test(getHead) ? 1 : 0;
   if (kind === 'customers') {
     const groups = new Map();
-    const unsureNames = new Set();
+    const unsureNames = new Set(unsureEarly);
     for (const { row, name } of body) {
       const phone = mobile(cell(row, 'phone'));
       let owes = 0;
@@ -341,13 +355,25 @@ export function understand(rows) {
       if (Number.isFinite(get)) {
         owes = get;
         const a = sideOf(signWords(getText)), b = sideOf(signWords(cell(row, 'type')));
-        // Unknown words, or the cell and the Type column disagreeing: not guessed.
-        if (a === null || b === null || (a && b && a !== b)) { unsureNames.add(name.slice(0, 120)); continue; }
-        const side = a || b;
+        // Every hint about the direction must agree: the number's own minus
+        // or brackets, the column's header (Receivable / You'll Get), the
+        // words in the cell and the Type column. Unknown words, or any two
+        // disagreeing, go to "check by hand"; nothing is guessed.
+        const signs = [get < 0 ? -1 : 0, getHeadSide, a, b];
+        if (a === null || b === null || new Set(signs.filter((x) => x)).size > 1) { unsureNames.add(name.slice(0, 120)); continue; }
+        const side = signs.find((x) => x) || 0;
         if (side) owes = side * Math.abs(get);
       }
-      const give = money(cell(row, 'give'));
-      if (Number.isFinite(give) && give) owes -= Math.abs(give);
+      const giveText = cell(row, 'give');
+      const give = money(giveText);
+      if (Number.isFinite(give) && give) {
+        // A "You'll Give" / Payable amount: its own words, and the Type column
+        // when no other balance is on the row, must not say the customer owes.
+        const g = sideOf(signWords(giveText));
+        const t = Number.isFinite(get) && get ? 0 : sideOf(signWords(cell(row, 'type')));
+        if (g === null || t === null || g === 1 || t === 1) { unsureNames.add(name.slice(0, 120)); continue; }
+        owes -= Math.abs(give);
+      }
       owes = Math.round(owes * 100) / 100 || 0;
       const key = name.toLowerCase() + '|' + phone;
       const bigWord = (t) => /\d\.\d\s*cr\b|\bcrores?\b|\blakhs?\b|\blacs?\b|करोड़|लाख|కోట్లు|లక్ష/i.test(t);
@@ -393,7 +419,7 @@ export function understand(rows) {
       hsn: cell(row, 'hsn').replace(/\s/g, '').slice(0, 12),
     });
   }
-  return { kind, rows: out, skipped, unsure: [], cut: cut + extra };
+  return { kind, rows: out, skipped, unsure: [...unsureEarly], cut: cut + extra };
 }
 
 export const IMPORT_MAX_ROWS = MAX_ROWS;

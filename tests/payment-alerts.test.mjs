@@ -321,3 +321,12 @@ test("Axis Bank's multi-line credit SMS names the payer", () => {
   }
   assert.equal(creditsFromAlerts([alert('bank', 'INR 450.00 credited to A/c no. XX1234 UPI/P2A/634512345678/RAMESH KUMAR - Axis Bank', T0)])[0].party, 'RAMESH KUMAR')
 })
+
+test('a title with a dot (Dr., Mr., Smt.) stays part of the payer name', () => {
+  const party = (app, text) => creditsFromAlerts([alert(app, text, T0)])[0]?.party
+  assert.equal(party('bank', 'INR 450.00 credited\nA/c no. XX1234\n09-12-26, 14:02:11 IST\nUPI/P2A/634512345678/DR. RAMESH KUMAR\nNot you? SMS BLOCKUPI Cust ID to 919951860002\nAxis Bank'), 'DR RAMESH KUMAR')
+  assert.equal(party('bank', 'Rs.450 credited to a/c XX1234 from DR. RAMESH KUMAR'), 'DR RAMESH KUMAR')
+  assert.equal(party('com.phonepe.app', 'Received ₹450 from Mr. Ramesh Kumar'), 'Mr Ramesh Kumar')
+  assert.equal(party('com.google.android.apps.nbu.paisa.user', 'Dr. Ramesh Kumar paid you ₹450'), 'Dr Ramesh Kumar')
+  assert.equal(party('bank', 'A/C X1234 credited by Rs450.00 trf from SMT. LAKSHMI DEVI Refno 634512345678 -SBI'), 'SMT LAKSHMI DEVI')
+})

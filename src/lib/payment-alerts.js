@@ -76,7 +76,8 @@ function cleanPayer(raw) {
 
 /** The payer's UPI ID or name, or '' when the alert names no one. */
 export function payerOf(text) {
-  const t = String(text || '').replace(/\s+[sdwc]\/o\s+[^.,;|]*/gi, '').replace(/\s+(?:a\/c|acct)\.?\s*(?:no\.?\s*)?[x*\d]+\b/gi, '');   // "RAMESH KUMAR S/O SURESH KUMAR"
+  // "Dr. Ramesh", "SMT. LAKSHMI": the dot after a title does not end the name.
+  const t = String(text || '').replace(/\b(dr|mr|mrs|ms|smt|shri|sri|kum)\.\s*/gi, '$1 ').replace(/\s+[sdwc]\/o\s+[^.,;|]*/gi, '').replace(/\s+(?:a\/c|acct)\.?\s*(?:no\.?\s*)?[x*\d]+\b/gi, '');   // "RAMESH KUMAR S/O SURESH KUMAR"
   const vpa = t.match(/(?<![\w.-])([a-z0-9][a-z0-9._]{1,}@[a-z]{2,})\b/i);
   if (vpa) return vpa[1];
   const tries = [

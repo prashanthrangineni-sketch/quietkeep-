@@ -57,3 +57,40 @@ test('the app lock screen carries its own SOS (it replaces the whole app)', () =
   assert.ok(fn.includes('tel:112'), 'a build without native SOS can still call 112')
   assert.ok(!/checkBiometricGate|Biometric|runGate/.test(fn), 'the SOS button asks for nothing')
 })
+
+// Independent check, 10 Dec: further paths.
+test('Drive Mode SOS starts at once and never reloads the page (a reload re-runs the app lock)', () => {
+  const drive = read('src/app/drive/page.jsx')
+  assert.ok(!/window\.location\.href\s*=\s*'\/emergency'/.test(drive))
+  assert.equal((drive.match(/(?<!function )startDriveSos\(\)/g) || []).length, 2, 'voice "sos" and the SOS tile')
+  assert.ok(drive.includes("triggerSOS('drive'"))
+})
+
+test('re-locking keeps the app mounted (crash watch keeps running), hidden under the lock', () => {
+  const gate = read('src/components/BiometricGate.jsx')
+  assert.equal((gate.match(/return keepMounted\(/g) || []).length, 2)
+  assert.ok(/<div hidden inert="" aria-hidden="true">\{children\}<\/div>/.test(gate))
+})
+
+test('a failed SOS start offers 112, it is not reported as "already running"', () => {
+  const gate = read('src/components/BiometricGate.jsx')
+  assert.ok(gate.includes("r.reason === 'already_running'"))
+  assert.ok(gate.includes('setOffer112(true)'))
+  const dock = read('src/lib/context/aaria.jsx')
+  assert.ok(dock.includes("r.reason === 'already_running') say('SOS is already running.')"))
+})
+
+test('"call 112", "call ambulance": the dialler, before the server, with no fingerprint', async () => {
+  const { emergencyCallNumber, isSosUtterance } = await import('../src/lib/sos.js')
+  assert.equal(emergencyCallNumber('Call 112'), '112')
+  assert.equal(emergencyCallNumber('call an ambulance'), '108')
+  assert.equal(emergencyCallNumber('call the police'), '112')
+  assert.equal(emergencyCallNumber('ambulance bulao'), '108')
+  assert.equal(emergencyCallNumber('remind me to call the police station'), null)
+  assert.equal(emergencyCallNumber('call 112 tomorrow about the bill'), null)
+  for (const t of ['S.O.S.', 'sos please', 'please help me', 'someone help me', 'bachao bachao']) assert.ok(isSosUtterance(t), t)
+  const dock = read('src/lib/context/aaria.jsx')
+  const call = dock.indexOf('emergencyCallNumber(text)')
+  assert.ok(call > dock.indexOf('if (isSosUtterance(text))') && call < dock.indexOf('LAYER 1'))
+  assert.ok(dock.slice(call, call + 400).includes('tel:${emergencyNumber}'))
+})

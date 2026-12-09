@@ -15,30 +15,35 @@ import { usePathname } from 'next/navigation';
 import { triggerSOS, nativeSosAvailable } from '@/lib/sos';
 
 // SAFETY RULE (10 Dec 2026): SOS never waits for a fingerprint. The lock and
-// "Verifying…" screens below replace the whole app, Aaria dock and Emergency
+// "Verifying…" screens below cover the whole app, Aaria dock and Emergency
 // screen included, so they carry their own SOS button. On the phone it starts
 // the same native countdown + SMS as everywhere else (SosCountdownActivity,
-// which needs no unlock). On a build without the native SOS it offers a
-// direct call to 112, which Android places from a locked app too.
+// which needs no unlock). On a build without the native SOS, or if the native
+// SOS fails to start, it offers 112 (opens the dialler with 112 filled in).
 function SosOnLock() {
   const [note, setNote] = useState('');
-  const native = typeof window !== 'undefined' && nativeSosAvailable();
+  const [offer112, setOffer112] = useState(false);
+  const [native, setNative] = useState(false);
+  // Known only in the browser; read after the first paint so the server and
+  // the phone render the same thing first.
+  useEffect(() => { setNative(nativeSosAvailable()); }, []);
   async function go() {
     const r = await triggerSOS('lock_screen');
-    if (r.path === 'native') setNote(r.started ? 'SOS started. Ten seconds to cancel.' : 'SOS is already running.');
+    if (r.path === 'native' && r.started) { setNote('SOS started. Ten seconds to cancel.'); return; }
+    if (r.path === 'native' && r.reason === 'already_running') { setNote('SOS is already running.'); return; }
+    setNote('SOS could not start. Call 112.');
+    setOffer112(true);
   }
+  const red = { background: '#dc2626', color: '#fff', border: 'none', borderRadius: 999, fontWeight: 800, cursor: 'pointer', textDecoration: 'none' };
   return (
-    <div data-testid="sos-on-lock" style={{ position: 'absolute', left: 0, right: 0, bottom: 'calc(28px + env(safe-area-inset-bottom, 0px))', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8 }}>
-      {native ? (
-        <button
-          onClick={go}
-          aria-label="SOS"
-          style={{ background: '#dc2626', color: '#fff', border: 'none', borderRadius: 999, padding: '14px 40px', fontSize: 18, fontWeight: 800, letterSpacing: 1, cursor: 'pointer' }}
-        >
+    <div data-testid="sos-on-lock" style={{ position: 'absolute', left: 0, right: 0, bottom: 'calc(28px + env(safe-area-inset-bottom, 0px))', zIndex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8 }}>
+      {native && !offer112 && (
+        <button onClick={go} aria-label="SOS" style={{ ...red, padding: '14px 40px', fontSize: 18, letterSpacing: 1 }}>
           SOS
         </button>
-      ) : (
-        <a href="tel:112" style={{ background: '#dc2626', color: '#fff', borderRadius: 999, padding: '14px 32px', fontSize: 16, fontWeight: 800, textDecoration: 'none' }}>
+      )}
+      {(!native || offer112) && (
+        <a href="tel:112" style={{ ...red, padding: '14px 32px', fontSize: 16 }}>
           SOS · Call 112
         </a>
       )}
@@ -61,6 +66,18 @@ const BACKGROUND_LOCK_MS = 5 * 60 * 1000; // 5 minutes
 
 export default function BiometricGate({ children }) {
   const [status, setStatus] = useState('checking'); // checking | unlocked | locked
+  // Once the app has been open, re-locking must not unmount it: unmounting
+  // stops the Ride crash watch and Drive's ride guard (and any crash
+  // countdown) without telling anyone. So after the first unlock the app stays
+  // mounted, hidden and inert, under the lock screen.
+  const [everUnlocked, setEverUnlocked] = useState(false);
+  useEffect(() => { if (status === 'unlocked') setEverUnlocked(true); }, [status]);
+  const keepMounted = (screen) => (everUnlocked ? (
+    <>
+      <div hidden inert="" aria-hidden="true">{children}</div>
+      {screen}
+    </>
+  ) : screen);
   const pathname = usePathname();
   const backgroundTimeRef = useRef(null);
 
@@ -153,7 +170,7 @@ export default function BiometricGate({ children }) {
 
   // Checking: render minimal loading state
   if (status === 'checking' && !isPublicPath(pathname)) {
-    return (
+    return keepMounted(
       <div style={{
         position: 'fixed', inset: 0, zIndex: 9999,
         background: 'var(--background, var(--bg))',
@@ -170,7 +187,7 @@ export default function BiometricGate({ children }) {
 
   // Locked: show lock screen with retry button
   if (status === 'locked') {
-    return (
+    return keepMounted(
       <div style={{
         position: 'fixed', inset: 0, zIndex: 9999,
         background: 'var(--background, var(--bg))',

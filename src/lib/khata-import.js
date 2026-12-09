@@ -142,11 +142,15 @@ export function readCsv(text) {
 function parseCsv(s, SEP, literal) {
   const rows = [];
   rows.extra = 0;
-  let row = [], cell = '', q = false, qAt = -1;
+  let row = [], cell = '', q = false, qAt = -1, lit = false;
   // Past READ_LIMIT rows are only counted (same quote rules, so a line break
   // inside a quoted address is not a row; blank and Total rows are not counted).
   const end = () => {
     row.push(cell.trim());
+    // A row read with a quote mark taken as ordinary text: its columns may
+    // have shifted, so understand() checks its column count.
+    if (lit) row.lit = true;
+    lit = false;
     if (rows.length < READ_LIMIT) rows.push(row);
     else if (row.some((x) => x) && !row.some((x) => TOTAL_ROW.test(x))) rows.extra++;
     row = []; cell = '';
@@ -166,7 +170,10 @@ function parseCsv(s, SEP, literal) {
     else if (ch === '\n' || ch === '\r') {
       if (ch === '\r' && s[i + 1] === '\n') i++;
       end();
-    } else if (rows.length < READ_LIMIT || cell.length < 40) cell += ch;
+    } else {
+      if (ch === '"' && literal.has(i)) lit = true;
+      if (rows.length < READ_LIMIT || cell.length < 40) cell += ch;
+    }
   }
   if (q) return qAt;
   if (cell !== '' || row.length) end();
@@ -222,7 +229,8 @@ const H = {
 // "Balance as on 31-03-2026", "Net Amount", "शेष राशि", "నికర బాకీ", "Sum").
 const LABEL_WORDS = new Set(('total totals grand net sub closing opening overall final balance bal amount amt due dues ' +
   'receivable payable outstanding sum value stock items item customers customer parties party qty quantity count ' +
-  'dr cr as on of at till upto to date rs inr कुल योग शेष बकाया राशि रकम ग्राहक మొత్తం నికర బాకీ కస్టమర్లు మొత్తము').split(' '));
+  'dr cr as on of at till upto to date rs inr carried forward brought cf bf bd cd by previous prev remaining current pending ' +
+  'पिछला पिछली बाकी बाक़ी शेष మిగిలిన గత कुल योग शेष बकाया राशि रकम ग्राहक మొత్తం నికర బాకీ కస్టమర్లు మొత్తము').split(' '));
 // At least one of these must be there for a customer row to be a footer;
 // a name of only weaker words ("शेष", "राशि" = Rashi, "Bal", "Due") could be a
 // person, so it is checked by hand instead.
@@ -230,8 +238,14 @@ const STRONG_LABEL = new Set('total totals balance amount amt outstanding receiv
 // For an item with a price, only a real total word makes it a total row
 // ("Balance" is a weighing scale, "Net" a fishing net).
 const TOTAL_WORD = new Set('total totals sum कुल योग మొత్తం మొత్తము'.split(' '));
+function labelWords(name) {
+  // c/f, b/f, b/d, c/d (carried / brought forward) as one word, so a person
+  // called "B" or "D" is never read as a label.
+  return straight(name).replace(/\b([bc])\s*\/\s*([fd])\b/gi, ' $1$2 ').toLowerCase().replace(/[₹]/g, ' ').replace(/\d[\d\/.\-]*/g, ' ').replace(/[()\[\]:=\-–—.,/|*#+]/g, ' ').split(/\s+/).filter(Boolean);
+}
+const hasStrong = (name) => labelWords(name).some((x) => STRONG_LABEL.has(x) || TOTAL_WORD.has(x));
 function labelOnly(name) {
-  const w = straight(name).toLowerCase().replace(/[₹]/g, ' ').replace(/\d[\d\/.\-]*/g, ' ').replace(/[()\[\]:=\-–—.,/|*#+]/g, ' ').split(/\s+/).filter(Boolean);
+  const w = labelWords(name);
   if (!w.length || !w.every((x) => LABEL_WORDS.has(x))) return 0;
   if (w.some((x) => TOTAL_WORD.has(x))) return 3;      // a total
   return w.some((x) => STRONG_LABEL.has(x)) ? 2 : 1;   // 2: a footer label; 1: maybe a name
@@ -365,8 +379,15 @@ export function understand(rows) {
 
   const body = [];
   const unsureEarly = new Set();
+  const headerLen = rows[at].length;
+  const isHeaderAgain = (row) => H.name.test(straight(cell(row, 'name')).trim()) && row.filter((x, i) => x && straight(x).trim().toLowerCase() === straight(rows[at][i] || '').trim().toLowerCase()).length >= 1;
   for (const row of rows.slice(at + 1)) {
     const name = cell(row, 'name').replace(/\s+/g, ' ');
+    // The header row again (a page break in a PDF-to-Excel file): skipped.
+    if (name && isHeaderAgain(row)) { skipped++; continue; }
+    // A quote taken as ordinary text that changed the number of columns: the
+    // amounts may be in the wrong place, so the whole line is checked by hand.
+    if (row.lit && row.length !== headerLen) { unsureEarly.add(row.filter(Boolean).join(', ').slice(0, 120)); continue; }
     const noKey = isItems ? !cell(row, 'sale') && !cell(row, 'buy') : !mobile(cell(row, 'phone'));
     const label = labelOnly(name);
     // Items: a name made only of total words ("Total Value", "Sum") is a total
@@ -378,6 +399,13 @@ export function understand(rows) {
     if (label && (noKey || isItems)) { unsureEarly.add(name.slice(0, 120)); continue; }
     // "Total Traders" with no mobile might be a real customer or a total: not guessed.
     if (noKey && TOTAL_START.test(name)) { unsureEarly.add(name.slice(0, 120)); continue; }
+    // A balance word with other words and no mobile ("Balance Fitness", or a
+    // footer we do not know such as "Opening Balance as per books"): not guessed.
+    if (!isItems && noKey && hasStrong(name)) { unsureEarly.add(name.slice(0, 120)); continue; }
+    // A name and nothing else (a section heading such as "Sundry Debtors" or
+    // "Stock Summary"): checked by hand.
+    const empty = (k) => cols[k] == null || !String(row[cols[k]] ?? '').trim();
+    if (isItems ? empty('sale') && empty('buy') && empty('stock') && empty('stockOpen') : noKey && empty('get') && empty('give') && empty('getOpen') && empty('type')) { unsureEarly.add(name.slice(0, 120)); continue; }
     body.push({ row, name });
   }
 
@@ -394,7 +422,9 @@ export function understand(rows) {
       let owes = 0;
       const getText = cell(row, 'get');
       const get = money(getText);
-      const badMoney = (t) => t && !/^(?:-|–|nil|na|n\/a|none|0)$/i.test(t.trim()) && /\d/.test(t) && !Number.isFinite(money(t));
+      // Text in an amount cell that is not an amount ("Main Rd (near temple)"),
+      // or digits we cannot read: not guessed.
+      const badMoney = (t) => t && !/^(?:-|–|nil|na|n\/a|none|0)$/i.test(t.trim()) && (/\d/.test(t) ? !Number.isFinite(money(t)) : sideOf(signWords(t)) === null);
       if (Number.isFinite(get)) {
         owes = get;
         const typeWords = signWords(cell(row, 'type'));

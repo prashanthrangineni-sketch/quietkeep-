@@ -292,7 +292,7 @@ test('sixth check: footers in other words, item totals with a price, unclosed qu
   // only weaker words: could be a person (राशि = Rashi, Bal): checked by hand, never dropped
   assert.deepEqual(names('Name,Phone,Balance\nराशि,,100\nBal,,120\nబాకీ,,220\nशेष राशि,,100\nDues,,5').unsure.sort(), ['Bal', 'Dues', 'राशि', 'शेष राशि', 'బాకీ'].sort())
   // "शेष" alone could be a person (Shesh): checked by hand, not dropped; names with a phone are kept
-  assert.deepEqual(names('Name,Phone,Balance\nशेष,,100\nBalance Fitness,,50\nNet Amount,9822222202,10'), { rows: ['Balance Fitness', 'Net Amount'], unsure: ['शेष'] })
+  assert.deepEqual(names('Name,Phone,Balance\nशेष,,100\nBalance Fitness,,50\nNet Amount,9822222202,10\nBalance Fitness Studio,9822222203,60'), { rows: ['Net Amount', 'Balance Fitness Studio'], unsure: ['शेष', 'Balance Fitness'] })
   assert.deepEqual(names('Item Name,Sale Price,Stock\nSoap,30,5\nTotal Value,600,10\nTotal Stock Value,600,\nTotal Items: 1,60,10\nSum,60,10\nTotal Wash Plus,90,2').rows, ['Soap', 'Total Wash Plus'])
   // items named only with balance words are real things (a weighing scale, a net): checked by hand
   assert.deepEqual(names('Item Name,Sale Price,Stock\nBalance,450,3\nNet,30,10\nGrand,20,4\nDigital Balance,900,1'), { rows: ['Digital Balance'], unsure: ['Balance', 'Net', 'Grand'] })
@@ -316,4 +316,22 @@ test('sixth check: a 0 balance does not vote; a C / S party-type column is not r
   const cs = understand(readCsv('Name,Phone,Balance,Type\nA,9822222201,500,C\nB,9822222202,500,S\nC1,9822222203,500,Cr'))
   assert.deepEqual(cs.rows.map((x) => [x.name, x.owes]), [['C1', -500]])
   assert.deepEqual(cs.unsure.sort(), ['A', 'B'])
+})
+
+test('eighth check: shifted columns, more footers, repeated headers and section headings', () => {
+  const r = understand(readCsv('Name,Phone,Address,Balance\nRavi,9822200001,"Shop 5, Main Rd" (near temple),300\nNext,9822200002,x,900'))
+  assert.deepEqual(r.rows.map((x) => [x.name, x.owes]), [['Next', 900]])
+  assert.equal(r.unsure.length, 1)
+  assert.match(r.unsure[0], /Ravi/)
+  // text in an amount cell is never read as 0
+  assert.deepEqual(understand(readCsv('Name,Phone,Balance\nA,9822200003,see notes')).unsure, ['A'])
+  const f = understand(readCsv('Name,Phone,Balance\nA,9822222201,30\nBalance Carried Forward,,100\nBalance c/f,,100\nBy Balance b/d,,100\nPrevious Balance,,100\nRemaining Balance,,100\nपिछला बकाया,,100\nమిగిలిన బాకీ,,100\nOpening Balance as per books,,100\nB,9822222202,40'))
+  assert.deepEqual(f.rows.map((x) => x.name), ['A', 'B'])
+  assert.deepEqual(f.unsure.sort(), ['Opening Balance as per books', 'మిగిలిన బాకీ'].sort()) // బాకీ alone is a weaker word: checked by hand
+  const h = understand(readCsv('Name,Phone,Balance\nA,9822222201,30\nName,Phone,Balance\nParty Name,Phone No.,Balance\nSuppliers,,\nSundry Debtors,,\nB,9822222202,40'))
+  assert.deepEqual(h.rows.map((x) => x.name), ['A', 'B'])
+  assert.deepEqual(h.unsure, ['Suppliers', 'Sundry Debtors'])
+  const it = understand(readCsv('Item Name,Sale Price,Stock\nSoap,30,5\nStock Summary,,\nItem Name,Sale Price,Stock\nTap,80,3'))
+  assert.deepEqual(it.rows.map((x) => x.name), ['Soap', 'Tap'])
+  assert.deepEqual(it.unsure, ['Stock Summary'])
 })

@@ -107,7 +107,16 @@
     "copyLink": "లింక్ కాపీ చేయి",
     "noEvents": "ఈరోజు ఈవెంట్‌లు లేవు",
     "noReminders": "త్వరలో రిమైండర్లు లేవు",
-    "panchangam": "పంచాంగం"
+    "panchangam": "పంచాంగం",
+    "card": "ఈరోజు బ్రీఫ్",
+    "remindersToday": "ఈరోజు {count} రిమైండర్లు",
+    "openKeeps": "{count} పనులు మిగిలి ఉన్నాయి",
+    "nextUp": "తర్వాత",
+    "nothingToday": "ఈరోజు రిమైండర్లు లేవు",
+    "freeDaysOnly": "సోమ/బుధ/శుక్ర మాత్రమే",
+    "freeDaysNote": "Personal Pro లో డెయిలీ బ్రీఫ్ ప్రతిరోజూ వస్తుంది.",
+    "upgradeDaily": "ప్రతిరోజూ కోసం అప్‌గ్రేడ్ చేయి →",
+    "openFull": "పూర్తి బ్రీఫ్ చూడు →"
   },
   "finance": {
     "title": "ఆర్థికం",

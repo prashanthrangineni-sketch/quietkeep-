@@ -97,7 +97,16 @@
     "aiSummary": "AI સારાંશ",
     "generating": "તૈયાર થઈ રહ્યું છે...",
     "noEvents": "કોઈ કાર્યક્રમ નથી",
-    "noReminders": "કોઈ યાદગીરી નથી"
+    "noReminders": "કોઈ યાદગીરી નથી",
+    "card": "Today's Brief",
+    "remindersToday": "{count} reminders today",
+    "openKeeps": "{count} open keeps",
+    "nextUp": "Next",
+    "nothingToday": "No reminders today",
+    "freeDaysOnly": "Mon/Wed/Fri only",
+    "freeDaysNote": "Daily Brief is available every day on Personal Pro.",
+    "upgradeDaily": "Upgrade for daily access →",
+    "openFull": "Open Full Daily Brief →"
   },
   "finance": {
     "title": "નાણાકીય",

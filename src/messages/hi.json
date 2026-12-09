@@ -107,7 +107,16 @@
     "copyLink": "लिंक कॉपी करें",
     "noEvents": "आज कोई इवेंट नहीं",
     "noReminders": "जल्द कोई रिमाइंडर नहीं",
-    "panchangam": "पंचांग"
+    "panchangam": "पंचांग",
+    "card": "आज की ब्रीफ",
+    "remindersToday": "आज {count} रिमाइंडर",
+    "openKeeps": "{count} काम बाकी",
+    "nextUp": "अगला",
+    "nothingToday": "आज कोई रिमाइंडर नहीं",
+    "freeDaysOnly": "सिर्फ़ सोम/बुध/शुक्र",
+    "freeDaysNote": "Personal Pro में डेली ब्रीफ हर दिन मिलती है।",
+    "upgradeDaily": "हर दिन के लिए अपग्रेड करें →",
+    "openFull": "पूरी ब्रीफ देखें →"
   },
   "finance": {
     "title": "वित्त",

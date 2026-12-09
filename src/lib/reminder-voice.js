@@ -33,6 +33,7 @@
 
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import { dedupeTwins, actionFor, alarmReport, reportSignature } from './reminder-arm';
+import { reminderTitle } from './reminder-title'; // RV-QK-1: say the task, not the sentence
 
 // How far ahead to arm. Re-armed on every app open, so this only has to cover
 // the gap between two opens.
@@ -104,11 +105,11 @@ async function dueBetween(supabase, userId, fromMs, toMs) {
 
   return [
     ...(reminders?.data || []).map((r) => ({
-      id: `rem-${r.id}`, text: r.reminder_text, fireAt: new Date(r.scheduled_for).getTime(),
+      id: `rem-${r.id}`, text: reminderTitle(r.reminder_text), fireAt: new Date(r.scheduled_for).getTime(),
       contactName: r.contact_name, contactPhone: r.contact_phone, keepId: r.keep_id || null,
     })),
     ...(keeps?.data || []).map((k) => ({
-      id: `keep-${k.id}`, text: k.content, fireAt: new Date(k.reminder_at).getTime(),
+      id: `keep-${k.id}`, text: reminderTitle(k.content), fireAt: new Date(k.reminder_at).getTime(),
       contactName: k.contact_name, contactPhone: k.contact_phone, keepId: k.id,
     })),
   ]

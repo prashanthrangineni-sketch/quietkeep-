@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { useState, useEffect } from 'react'
 import NavbarClient from '@/components/NavbarClient'
 import { supabase } from '@/lib/supabase'
+import { reminderTitle } from '@/lib/reminder-title' // RV-QK-1
 
 // ── Android AlarmManager Bridge ────────────────────────────────────────────
 // On Android APK: schedule a real alarm via Capacitor plugin.
@@ -274,7 +275,7 @@ export default function RemindersPage() {
                         </span>
                       )}
                     </div>
-                    <p style={{ fontSize: 14, fontWeight: 500, color: 'var(--text)', lineHeight: 1.4, marginBottom: 5 }}>{r.reminder_text}</p>
+                    <p style={{ fontSize: 14, fontWeight: 500, color: 'var(--text)', lineHeight: 1.4, marginBottom: 5 }}>{reminderTitle(r.reminder_text)}</p>
                     <p style={{ fontSize: 12, color: overdue ? '#f87171' : '#475569' }}>📅 {fmt(r.scheduled_for)}</p>
                   </div>
                   <div style={{ display: 'flex', gap: 4, flexShrink: 0 }}>

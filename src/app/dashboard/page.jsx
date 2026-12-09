@@ -54,6 +54,15 @@ import { executeClientAction } from '@/lib/intent-executor';
 import { keepsStore } from '@/lib/keeps/store';
 import { syncReminderTimer } from '@/lib/reminder-timer';
 import { armVoiceReminders } from '@/lib/reminder-voice';
+import { reminderTitle } from '@/lib/reminder-title'; // RV-QK-1
+
+// RV-QK-1 (10 Dec 2026): predictions are OFF on Home. Testing on 9 Dec found a
+// prediction card that was wrong, and a wrong guess on the first screen costs
+// more trust than a right one earns. This one switch hides every prediction
+// surface here (the 🧠 card, the suggestion card under it, the 🔮 box and
+// predicted keeps in the list) and stops asking /api/agent/predict at all.
+// Turn back on only with a measured hit rate per language.
+const SHOW_PREDICTIONS = false;
 
 const TYPE_EMOJI = {
   note: '📝', reminder: '⏰', contact: '📞', task: '✅',
@@ -278,7 +287,7 @@ function IntentCard({ intent, onUpdateState, onDelete, onEdit, onFeedback, acces
         <span style={{ fontSize: 18, flexShrink: 0, paddingTop: 2 }}>{emoji}</span>
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ fontSize: 14, color: 'var(--text)', lineHeight: 1.5, wordBreak: 'break-word', textDecoration: isClosed ? 'line-through' : 'none', opacity: isClosed ? 0.6 : 1 }}>
-            {intent.content}
+            {intent.intent_type === 'reminder' ? reminderTitle(intent.content) : intent.content}
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 7, flexWrap: 'wrap' }}>
             <span style={{ fontSize: 10, color: color, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', background: color + '18', padding: '2px 7px', borderRadius: 999, border: `1px solid ${color}30` }}>
@@ -653,8 +662,10 @@ export default function Dashboard() {
         const params = new URLSearchParams();
         if (typeof gpsLat === 'number') params.set('lat', String(gpsLat));
         if (typeof gpsLng === 'number') params.set('lng', String(gpsLng));
-        const { data, error } = await safeFetch(`/api/agent/predict?${params}`, { token: accessToken });
-        if (!cancelled && !error && Array.isArray(data?.predicted)) setPredictedCards(data.predicted.slice(0, 2));
+        if (SHOW_PREDICTIONS) {
+          const { data, error } = await safeFetch(`/api/agent/predict?${params}`, { token: accessToken });
+          if (!cancelled && !error && Array.isArray(data?.predicted)) setPredictedCards(data.predicted.slice(0, 2));
+        }
         try {
           const autoRes = await safeFetch('/api/autonomous/evaluate', { method: 'POST', body: JSON.stringify({ lat: typeof gpsLat === 'number' ? gpsLat : undefined, lng: typeof gpsLng === 'number' ? gpsLng : undefined }), token: accessToken });
           if (!cancelled && !autoRes.error) {
@@ -933,14 +944,16 @@ export default function Dashboard() {
   // but these two lines only knew about 'closed', so a keep finished as 'done'
   // was counted as still Open and the Done tile stayed at zero.
   const TERMINAL = new Set(['closed', 'done']);
-  const openIntents = intents.filter(i => !TERMINAL.has(i.status));
-  const closedIntents = intents.filter(i => TERMINAL.has(i.status));
+  // Predicted keeps are not the person's own: hidden while predictions are off.
+  const ownIntents = SHOW_PREDICTIONS ? intents : intents.filter(i => !i.is_prediction);
+  const openIntents = ownIntents.filter(i => !TERMINAL.has(i.status));
+  const closedIntents = ownIntents.filter(i => TERMINAL.has(i.status));
   const filterIntents = (list) => {
     if (!searchQuery.trim()) return list;
     const q = searchQuery.toLowerCase();
     return list.filter(i => i.content?.toLowerCase().includes(q) || i.intent_type?.toLowerCase().includes(q) || i.status?.toLowerCase().includes(q));
   };
-  const reminderIntents = intents.filter(i => i.intent_type === 'reminder' && i.status !== 'closed');
+  const reminderIntents = ownIntents.filter(i => i.intent_type === 'reminder' && i.status !== 'closed');
   const displayIntents = filterIntents(activeTab === 'open' ? openIntents : activeTab === 'reminder' ? reminderIntents : closedIntents);
 
   if (loading) {
@@ -1289,6 +1302,7 @@ export default function Dashboard() {
           </div>
 
           {(() => {
+            if (!SHOW_PREDICTIONS) return null;
             const predictions = intents.filter(i => i.is_prediction && i.status !== 'closed');
             if (!predictions.length) return null;
             return (
@@ -1359,7 +1373,7 @@ export default function Dashboard() {
             </div>
           )}
 
-          {predictedCards.length > 0 && (
+          {SHOW_PREDICTIONS && predictedCards.length > 0 && (
             <div style={{ marginBottom: 14 }}>
               <div style={{ fontSize: 10, fontWeight: 700, letterSpacing: '0.08em', color: 'var(--text-subtle)', textTransform: 'uppercase', marginBottom: 8, paddingLeft: 2 }}>🧠 Predicted for you</div>
               {predictedCards.map((s, i) => (
@@ -1385,14 +1399,14 @@ export default function Dashboard() {
             </div>
           )}
 
-          <AgentSuggestionCard accessToken={accessToken} lat={gpsLat} lng={gpsLng} onAction={(hint) => {
+          {SHOW_PREDICTIONS && <AgentSuggestionCard accessToken={accessToken} lat={gpsLat} lng={gpsLng} onAction={(hint) => {
             if (hint?.startsWith('save_location:')) { setContent(`remind me when I reach ${hint.replace('save_location:', '')}`); setTimeout(() => textareaRef.current?.focus(), 50); }
             if (hint?.startsWith('view_nearby:')) showToast(`📍 Showing keeps near ${hint.replace('view_nearby:', '')}`);
             if (hint?.startsWith('contact:')) { setContent(`call ${hint.replace('contact:', '')}`); setTimeout(() => textareaRef.current?.focus(), 50); }
-          }} />
+          }} />}
 
           <div className="qk-tabs">
-            {[{ key: 'open', label: `Open (${openIntents.length})` }, { key: 'reminder', label: `⏰ Remind (${intents.filter(i=>i.intent_type==='reminder'&&i.status!=='closed').length})` }, { key: 'closed', label: `Done (${closedIntents.length})` }].map(tab => (
+            {[{ key: 'open', label: `Open (${openIntents.length})` }, { key: 'reminder', label: `⏰ Remind (${reminderIntents.length})` }, { key: 'closed', label: `Done (${closedIntents.length})` }].map(tab => (
               <button key={tab.key} onClick={() => setActiveTab(tab.key)} className={`qk-tab${activeTab === tab.key ? ' active' : ''}`}>{tab.label}</button>
             ))}
           </div>

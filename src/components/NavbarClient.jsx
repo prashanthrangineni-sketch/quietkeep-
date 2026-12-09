@@ -10,25 +10,10 @@ import AariaMark from '@/components/AariaMark';
 import QkIcon from '@/components/QkIcon';
 import BackButton from '@/components/BackButton';
 
-const NAV_LINKS = [
-  // `icon` is a rendered element, not a string, so the JSX below can stay
-  // exactly as it was when these were emoji.
-  { href: '/dashboard', icon: <QkIcon name="home" size={20} />,      label: 'Home',     tKey: 'home' },
-  { href: '/reminders', icon: <QkIcon name="reminders" size={20} />, label: 'Remind',   tKey: 'reminders' },
-  { href: '/calendar',  icon: <QkIcon name="calendar" size={20} />,  label: 'Calendar', tKey: 'calendar' },
-  { href: '/daily-brief',icon: <QkIcon name="brief" size={20} />,    label: 'Brief',    tKey: 'brief' },
-  { href: '/finance',   icon: <QkIcon name="finance" size={20} />,   label: 'Finance',  tKey: 'finance' },
-  { href: '/documents', icon: <QkIcon name="documents" size={20} />, label: 'Docs',     tKey: 'documents' },
-  { href: '/health',    icon: <QkIcon name="health" size={20} />,    label: 'Health',   tKey: 'health' },
-  { href: '/family',    icon: <QkIcon name="family" size={20} />,    label: 'Family',   tKey: 'family' },
-  // BUG FOUND 13 Aug 2026: /memories borrowed the 'mood' key and /warranty
-  // borrowed 'documents', so the top nav literally showed "Mood Log" twice and
-  // "Documents" twice. The keys now exist in all nine languages.
-  { href: '/memories',  icon: <QkIcon name="memories" size={20} />, label: 'Life',     tKey: 'memories' },
-  { href: '/mood',      icon: <QkIcon name="mood" size={20} />,     label: 'Mood',     tKey: 'mood' },
-  { href: '/warranty',  icon: <QkIcon name="warranty" size={20} />, label: 'Warranty', tKey: 'warranty' },
-];
-
+// RV-QK-1 (10 Dec 2026): ONE menu, five items. There used to be a second,
+// eleven-item strip scrolling across the top as well, so a phone showed two
+// menus that disagreed. Everything that was only in the strip (Finance,
+// Health, Family, Docs, Life, Mood, Warranty) is on the More page.
 const BOTTOM_TABS = [
   { href: '/dashboard',  icon: <QkIcon name="home" size={22} />,      label: 'Home',   tKey: 'home' },
   { href: '/daily-brief',icon: <QkIcon name="brief" size={22} />,     label: 'Brief',  tKey: 'brief' },
@@ -141,33 +126,6 @@ export default function NavbarClient() {
           </div>
         </div>
 
-        {/* Scrollable nav row */}
-        <div style={{
-          display: 'flex', overflowX: 'auto', scrollbarWidth: 'none',
-          msOverflowStyle: 'none',
-          borderTop: '1px solid var(--border)', padding: '0 4px',
-        }}>
-          {NAV_LINKS.map(({ href, icon, label, tKey }) => {
-            const active = isActive(href);
-            return (
-              <Link key={href} href={href} style={{
-                display: 'flex', flexDirection: 'column', alignItems: 'center',
-                padding: '7px 13px', minWidth: 58, textDecoration: 'none',
-                borderBottom: active ? '2px solid var(--primary)' : '2px solid transparent',
-                transition: 'border-color 0.18s', flexShrink: 0,
-              }}>
-                <span style={{ fontSize: 15 }}>{icon}</span>
-                <span style={{
-                  fontSize: 9, marginTop: 2, fontWeight: active ? 700 : 500,
-                  color: active ? 'var(--primary)' : 'var(--text-subtle)',
-                  transition: 'color 0.18s',
-                }}>
-                  {(tKey && t(tKey)) || label}
-                </span>
-              </Link>
-            );
-          })}
-        </div>
       </nav>
 
       {/* ── Bottom tab bar ── */}

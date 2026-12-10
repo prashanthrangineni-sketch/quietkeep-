@@ -5,6 +5,7 @@
 // /api/business/tables. "Remove" only hides a table; nothing is deleted.
 // Orders per table, kitchen tickets and the bill come in the next parts.
 import { useCallback, useEffect, useState } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/context/auth';
 import { resolveWorkspace } from '@/lib/resolve-workspace';
@@ -12,6 +13,7 @@ import { supabase } from '@/lib/supabase';
 import BizNavbar from '@/components/biz/BizNavbar';
 import { useBizLang } from '@/lib/hooks/useBizLang';
 import { nextTableName, isRestaurant } from '@/lib/restaurant-tables';
+import { inr } from '@/lib/biz-lang';
 
 const G = '#10b981';
 
@@ -25,9 +27,12 @@ export default function TablesPage() {
   const [editing, setEditing] = useState(null);   // { id?, name, seats }
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
+  // Open orders by table (part 2). null: not known (orders not switched on
+  // yet, or not loaded), so the tiles say nothing about busy or free.
+  const [open, setOpen] = useState(null);
 
-  const call = useCallback(async (method, payload) => {
-    const res = await fetch('/api/business/tables', {
+  const call = useCallback(async (method, payload, sub = '') => {
+    const res = await fetch(`/api/business/tables${sub}`, {
       method,
       headers: { Authorization: `Bearer ${accessToken}`, ...(payload ? { 'Content-Type': 'application/json' } : {}) },
       ...(payload ? { body: JSON.stringify(payload) } : {}),
@@ -46,6 +51,11 @@ export default function TablesPage() {
       if (!res.ok || !Array.isArray(json?.tables)) { setState('error'); return; }
       setTables(json.tables);
       setState('ready');
+      try {
+        const o = await call('GET', null, '/orders');
+        setOpen(o.res.ok && Array.isArray(o.json?.orders)
+          ? Object.fromEntries(o.json.orders.map((x) => [x.table_id, x])) : null);
+      } catch { setOpen(null); }
     } catch {
       setState('error');
     }
@@ -80,6 +90,7 @@ export default function TablesPage() {
     if (k === 'name_too_long') return t('nameTooLong');
     if (k === 'seats_invalid') return t('seatsInvalid');
     if (k === 'too_many_tables') return t('tooMany');
+    if (k === 'table_busy') return t('tableBusy');
     if (k === 'tables_not_ready') return t('notReady');
     return t('serverError');
   };
@@ -151,8 +162,13 @@ export default function TablesPage() {
           <div data-testid="table-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(140px, 1fr))', gap: 12 }}>
             {tables.map((tb) => (
               <div key={tb.id} data-testid="table-tile" style={{ padding: 16, borderRadius: 14, background: 'var(--surface)', border: '1px solid var(--border)', minHeight: 96 }}>
-                <div style={{ fontSize: 18, fontWeight: 800 }}>{tb.name}</div>
-                {/* Busy or free comes with orders (part 2); until then only the seats. */}
+                <Link href={`/b/tables/${tb.id}`} data-testid="table-open" style={{ color: 'inherit', textDecoration: 'none', display: 'block' }}>
+                  <div style={{ fontSize: 18, fontWeight: 800 }}>{tb.name}</div>
+                  {open && (open[tb.id]
+                    ? <div data-testid="table-busy" style={{ fontSize: 13, color: '#b45309', fontWeight: 700, marginTop: 4 }}>{t('busy', { amount: inr(open[tb.id].total) })}</div>
+                    : <div data-testid="table-free" style={{ fontSize: 13, color: G, marginTop: 4 }}>{t('free')}</div>)}
+                </Link>
+                {/* Busy or free only when the orders are known; otherwise only the seats. */}
                 {tb.seats ? (
                   <div style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 4 }}>{t('seatsN', { n: tb.seats })}</div>
                 ) : null}

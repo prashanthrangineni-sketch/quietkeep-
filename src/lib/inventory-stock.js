@@ -118,6 +118,37 @@ export async function changeStock(db, workspaceId, itemId, delta, extra = {}) {
   return { ok: false, error: 'stock kept changing; not updated' };
 }
 
+/**
+ * Change one item's stock AND record why, so the record always matches the
+ * stock. The record is written first; if the stock change then fails the
+ * record is removed again. (Recording after the change could leave stock
+ * changed with no record, which a later cancel could never put back.)
+ *
+ * Pass `id` to make the record unique: a second attempt with the same id is
+ * refused by the database (duplicate key), so the change happens only once.
+ *
+ * @returns {{ ok: boolean, balance?: number, mvt?: object, duplicate?: boolean, error?: string }}
+ */
+export async function moveStock(db, workspaceId, itemId, delta, { reason, referenceId = null, id, extra } = {}) {
+  const mvt = {
+    ...(id ? { id } : {}),
+    workspace_id: workspaceId, item_id: itemId, change: num(delta), balance_after: null,
+    reason, reference_id: referenceId, created_at: new Date().toISOString(),
+  };
+  const { data: rec, error: recErr } = await db.from('stock_movements').insert(mvt).select('id').single();
+  if (recErr || !rec) {
+    const duplicate = recErr && (recErr.code === '23505' || /duplicate key/i.test(recErr.message || ''));
+    return { ok: false, duplicate: !!duplicate, error: recErr ? recErr.message : 'not recorded' };
+  }
+  const res = await changeStock(db, workspaceId, itemId, delta, extra);
+  if (!res.ok) {
+    await db.from('stock_movements').delete().eq('id', rec.id);
+    return { ok: false, error: res.error };
+  }
+  await db.from('stock_movements').update({ balance_after: res.balance }).eq('id', rec.id);
+  return { ok: true, balance: res.balance, mvt: { ...mvt, id: rec.id, balance_after: res.balance } };
+}
+
 export async function decrementStockForSale(db, workspaceId, lineItems, options = {}) {
   if (!Array.isArray(lineItems) || lineItems.length === 0) {
     return { updated: 0, missed: 0, movements: [] };
@@ -149,12 +180,6 @@ export async function decrementStockForSale(db, workspaceId, lineItems, options 
 
   let updated = 0, missed = 0, errors = 0;
   const movements = [];
-  // Records what happened to stock; a failed record is counted, not hidden.
-  const record = async (mvt) => {
-    const { error } = await db.from('stock_movements').insert(mvt);
-    if (error) { errors++; console.error('[stock] movement not recorded:', error.message); }
-    movements.push(mvt);
-  };
   const nowIso = new Date().toISOString();
 
   for (const li of lineItems) {
@@ -202,22 +227,11 @@ export async function decrementStockForSale(db, workspaceId, lineItems, options 
         const ingMatch = (ingId && byId.get(ingId)) || (ingName && byName.get(ingName));
         if (!ingMatch) continue;
 
-        const res = await changeStock(db, workspaceId, ingMatch.id, -totalIngredientQty);
-        if (!res.ok) { errors++; continue; }
-        const newStock = res.balance;
-        ingMatch.current_stock = newStock; // keep local cache updated
-
-        const mvt = {
-          workspace_id: workspaceId,
-          item_id: ingMatch.id,
-          change: -totalIngredientQty,
-          balance_after: newStock,
-          reason: 'recipe_sale',
-          reference_id: referenceId,
-          created_at: nowIso,
-        };
-
-        await record(mvt);
+        const res = await moveStock(db, workspaceId, ingMatch.id, -totalIngredientQty,
+          { reason: 'recipe_sale', referenceId });
+        if (!res.ok) { errors++; console.error('[stock] not changed:', res.error); continue; }
+        ingMatch.current_stock = res.balance; // keep local cache updated
+        movements.push(res.mvt);
         recipeUpdated++;
       }
 
@@ -228,22 +242,11 @@ export async function decrementStockForSale(db, workspaceId, lineItems, options 
       }
     } else {
       // Standard packaged item (no recipe): decrement its own stock directly
-      const res = await changeStock(db, workspaceId, match.id, -qty, { last_sale_at: nowIso });
-      if (!res.ok) { errors++; continue; }
-      const newStock = res.balance;
-      match.current_stock = newStock;
-
-      const mvt = {
-        workspace_id: workspaceId,
-        item_id: match.id,
-        change: -qty,
-        balance_after: newStock,
-        reason: reason || 'sale',
-        reference_id: referenceId,
-        created_at: nowIso,
-      };
-
-      await record(mvt);
+      const res = await moveStock(db, workspaceId, match.id, -qty,
+        { reason: reason || 'sale', referenceId, extra: { last_sale_at: nowIso } });
+      if (!res.ok) { errors++; console.error('[stock] not changed:', res.error); continue; }
+      match.current_stock = res.balance;
+      movements.push(res.mvt);
       updated++;
     }
   }
@@ -412,11 +415,15 @@ export async function undoCounterSale(db, workspaceId, saleId) {
 
   const nowIso = new Date().toISOString();
 
-  // Mark sale cancelled
-  await db
-    .from('business_sales')
+  // Mark sale cancelled - only if it is still in the state just read, so two
+  // undos at the same moment cannot both put the stock back.
+  let undoQ = db.from('business_sales')
     .update({ status: 'cancelled', cancelled_at: nowIso })
-    .eq('id', saleId);
+    .eq('id', saleId).eq('workspace_id', workspaceId);
+  undoQ = sale.status == null ? undoQ.is('status', null) : undoQ.eq('status', sale.status);
+  const { data: won, error: undoErr } = await undoQ.select('id').maybeSingle();
+  if (undoErr) return { ok: false, error: undoErr.message };
+  if (!won) return { ok: true, already_cancelled: true };
 
   // Fetch items to reverse stock
   const { data: items } = await db
@@ -460,40 +467,16 @@ export async function undoCounterSale(db, workspaceId, saleId) {
         const ingMatch = (ingId && byId.get(ingId)) || (ingName && byName.get(ingName));
         if (!ingMatch) continue;
 
-        const res = await changeStock(db, workspaceId, ingMatch.id, totalIngredientQty);
+        const res = await moveStock(db, workspaceId, ingMatch.id, totalIngredientQty,
+          { reason: 'counter_undo', referenceId: saleId });
         if (!res.ok) { console.error('[stock] undo not applied:', res.error); continue; }
-        const restoredStock = res.balance;
-        ingMatch.current_stock = restoredStock;
-
-        try {
-          await db.from('stock_movements').insert({
-            workspace_id: workspaceId,
-            item_id: ingMatch.id,
-            change: totalIngredientQty, // positive = stock returned
-            balance_after: restoredStock,
-            reason: 'counter_undo',
-            reference_id: saleId,
-            created_at: nowIso,
-          });
-        } catch (_) {}
+        ingMatch.current_stock = res.balance;
       }
     } else {
-      const res = await changeStock(db, workspaceId, match.id, qty);
+      const res = await moveStock(db, workspaceId, match.id, qty,
+        { reason: 'counter_undo', referenceId: saleId });
       if (!res.ok) { console.error('[stock] undo not applied:', res.error); continue; }
-      const restoredStock = res.balance;
-      match.current_stock = restoredStock;
-
-      try {
-        await db.from('stock_movements').insert({
-          workspace_id: workspaceId,
-          item_id: match.id,
-          change: qty, // positive = stock returned
-          balance_after: restoredStock,
-          reason: 'counter_undo',
-          reference_id: saleId,
-          created_at: nowIso,
-        });
-      } catch (_) {}
+      match.current_stock = res.balance;
     }
   }
 

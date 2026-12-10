@@ -12,13 +12,16 @@ export function canFrom(permissions) {
     !!permissions && permissions?.[resource]?.[action] === true;
 }
 
-// Loads the permissions once; always resolves (to {} when the call fails), so
-// a screen can await it before acting instead of guessing.
+// Loads the permissions once; always resolves, so a screen can await it
+// before acting instead of guessing. It resolves to null when the call failed
+// (nothing is allowed, and the screen can say it could not check), and to {}
+// when the answer really is "nothing".
 export async function loadBizPermissions(apiGet, accessToken) {
   try {
-    const { data } = await apiGet('/api/business/permissions', accessToken);
+    const { data, error } = await apiGet('/api/business/permissions', accessToken);
+    if (error) return null;
     return data && data.permissions && typeof data.permissions === 'object' ? data.permissions : {};
   } catch {
-    return {};
+    return null;
   }
 }

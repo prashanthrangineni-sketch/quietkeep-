@@ -17,6 +17,7 @@
 // billing.delete; list = billing.view.
 
 export const dynamic = 'force-dynamic';
+import crypto from 'crypto';
 import { requireBizPermission } from '@/lib/biz-rbac';
 import { createWriteClient } from '@/lib/supabase-bearer';
 import { cleanPrefix, financialYear, formatInvoiceNumber, seqOf, cleanHsn, isValidHsn } from '@/lib/gst-invoice-number';
@@ -95,38 +96,37 @@ async function takeStock(db, wsId, inv) {
   }
 }
 
-// Puts back exactly what this bill took (its own stock movements), once per
-// item. The "returned" record is written FIRST and removed again if the stock
-// change fails, so the records always match the stock: a cancel that failed
-// half-way can simply be tapped again and finishes the rest.
+// One fixed id per (bill, item) for the "returned" record. The database
+// refuses a second record with the same id, so even two cancels arriving at
+// the same moment return each item's stock exactly once.
+function returnRecordId(invId, itemId) {
+  const h = crypto.createHash('sha1').update(`invoice_cancel:${invId}:${itemId}`).digest('hex');
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-5${h.slice(13, 16)}-${(8 | (parseInt(h[16], 16) & 3)).toString(16)}${h.slice(17, 20)}-${h.slice(20, 32)}`;
+}
+
+// Puts back exactly what this bill took (its own stock movements). Each item
+// is returned at most once (see returnRecordId); if returning an item fails,
+// its record is removed, so tapping cancel again finishes the rest.
 async function returnStock(db, wsId, invId) {
   const { data: moves, error } = await db.from('stock_movements')
     .select('id,item_id,change,reason')
     .eq('workspace_id', wsId).eq('reference_id', invId);
   if (error) return { error: 'stock_not_returned' };
-  const list = moves || [];
-  const owed = new Map();
-  for (const m of list) {
-    if (m.reason === 'invoice_sale' || m.reason === 'recipe_sale') owed.set(m.item_id, (owed.get(m.item_id) || 0) - Number(m.change));
-    if (m.reason === 'invoice_cancel') owed.set(m.item_id, (owed.get(m.item_id) || 0) - Number(m.change));
-  }
-  const { changeStock } = await import('@/lib/inventory-stock');
-  let returned = 0, failed = 0;
-  for (const [itemId, back] of owed) {
-    if (!(back > 0)) continue;
-    const { data: rec, error: recErr } = await db.from('stock_movements').insert({
-      workspace_id: wsId, item_id: itemId, change: back, balance_after: null,
-      reason: 'invoice_cancel', reference_id: invId, created_at: new Date().toISOString(),
-    }).select('id').single();
-    if (recErr || !rec) { failed++; continue; }
-    const res = await changeStock(db, wsId, itemId, back);
-    if (!res.ok) {
-      await db.from('stock_movements').delete().eq('id', rec.id);
-      failed++;
-      continue;
+  const taken = new Map();
+  for (const m of moves || []) {
+    if (m.reason === 'invoice_sale' || m.reason === 'recipe_sale') {
+      taken.set(m.item_id, (taken.get(m.item_id) || 0) - Number(m.change));
     }
-    await db.from('stock_movements').update({ balance_after: res.balance }).eq('id', rec.id);
-    returned++;
+  }
+  const { moveStock } = await import('@/lib/inventory-stock');
+  let returned = 0, failed = 0;
+  for (const [itemId, back] of taken) {
+    if (!(back > 0)) continue;
+    const res = await moveStock(db, wsId, itemId, back, {
+      reason: 'invoice_cancel', referenceId: invId, id: returnRecordId(invId, itemId),
+    });
+    if (res.ok) returned++;
+    else if (!res.duplicate) failed++; // duplicate = already returned
   }
   return failed ? { returned, error: 'stock_not_returned' } : { returned };
 }

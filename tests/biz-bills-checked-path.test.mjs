@@ -199,5 +199,43 @@ let invId;
   check('a bill save is never sent twice automatically', /safeFetch\('\/api\/business\/invoices', \{ method: 'POST', retries: 0/.test(src));
 }
 
+// ── Second independent check (10 Dec 2026) ─────────────────────────────────
+{
+  freshShop();
+  const e = (await (await POST(req('POST', bill))).json()).data.id;
+  await PATCH(req('PATCH', { id: e, status: 'paid' }));
+  const p1 = PATCH(req('PATCH', { id: e, status: 'cancelled' }));
+  await new Promise(r => setImmediate(r));
+  const p2 = PATCH(req('PATCH', { id: e, status: 'cancelled' }));
+  const p3 = PATCH(req('PATCH', { id: e, status: 'cancelled' }));
+  await Promise.all([p1, p2, p3]);
+  check('three cancels arriving together put the stock back once (not 54 or 58)', stockOf('soap') === 50 && stockOf('rice') === 20,
+    `${stockOf('soap')} ${stockOf('rice')}`);
+
+  freshShop();
+  const f = (await (await POST(req('POST', bill))).json()).data.id;
+  mockDb.failInserts.add('stock_movements');
+  const r = await (await PATCH(req('PATCH', { id: f, status: 'paid' }))).json();
+  mockDb.failInserts.delete('stock_movements');
+  check('if the stock record cannot be written, stock is not changed either (and the reply says so)',
+    stockOf('soap') === 50 && r.stock?.error === 'stock_not_updated', `${stockOf('soap')} ${JSON.stringify(r.stock)}`);
+}
+{
+  const { recordCounterSale, undoCounterSale } = await import('../src/lib/inventory-stock.js');
+  const { createClient } = await import('./mock-supabase.mjs');
+  freshShop();
+  const db = createClient('x', 'y');
+  const sale = await recordCounterSale(db, 'ws1', { clientSaleId: 'c1', items: [{ name: 'Soap', qty: 2 }], totalAmount: 80 });
+  check('(counter sale took stock)', stockOf('soap') === 48);
+  const [u1, u2] = await Promise.all([undoCounterSale(db, 'ws1', sale.sale.id), undoCounterSale(db, 'ws1', sale.sale.id)]);
+  check('two undos of one counter sale at once put the stock back once', stockOf('soap') === 50 && [u1, u2].filter(u => u.undone).length === 1,
+    `${stockOf('soap')} ${JSON.stringify([u1, u2])}`);
+}
+{
+  const src = fs.readFileSync('src/app/b/invoices/page.jsx', 'utf8');
+  check('a half-done cancel can be finished from the bill', src.includes("t('returnStockAgain')"));
+  check('a failed permission check is explained, with a retry', src.includes("t('permsFailed')"));
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);

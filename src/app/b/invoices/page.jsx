@@ -77,10 +77,13 @@ export default function InvoicesPage() {
   // Bills and messages go out in the shop's customer language.
   const custLang = billLang(workspace?.customer_languages);
   const [selectedInv, setSelectedInv] = useState(null);
+  const [stockRetry, setStockRetry]   = useState(false);
   const [loadFailed, setLoadFailed]   = useState(false);
   // The shop's stock items, so a bill line can pick up its HSN code, GST rate
   // and price when its name matches.
   const [stockItems, setStockItems]   = useState([]);
+  // The permission check itself failed (not "not allowed"): say so, with a retry.
+  const [permsFailed, setPermsFailed] = useState(false);
   // The shop's own state, used to pre-select the dropdown so the common
   // intra-state sale needs no thought from the shopkeeper.
   const homeStateCode = stateCodeFromGstin(workspace?.gstin);
@@ -97,6 +100,12 @@ export default function InvoicesPage() {
 
   const canDo = canFrom(permissions);
 
+  function loadPerms() {
+    setPermsFailed(false);
+    permsRef.current = loadBizPermissions(apiGet, accessToken);
+    permsRef.current.then((p) => { setPermissions(p || {}); setPermsFailed(p === null); });
+  }
+
   useEffect(() => {
     if (authLoading) return; // wait for auth context to resolve
     if (!user) { router.replace('/biz-login'); return; }
@@ -107,8 +116,7 @@ export default function InvoicesPage() {
         loadInvoices(ws.id);
         supabase.from('inventory_items').select('name,hsn_code,gst_rate,selling_price,unit')
           .eq('workspace_id', ws.id).then(({ data }) => setStockItems(data || []));
-        permsRef.current = loadBizPermissions(apiGet, accessToken);
-        permsRef.current.then(setPermissions);
+        loadPerms();
       } else {
         // No shop yet: set one up. This screen used to show its loading
         // circle forever, because loading only ended once a shop was found.
@@ -187,6 +195,13 @@ export default function InvoicesPage() {
     }
     if (res.stock?.error) alert(t('stockNotUpdated'));
     loadInvoices(workspace.id);
+    // A cancel that could not put all stock back stays on the bill, which then
+    // offers to finish it (tapping cancel again is safe: nothing returns twice).
+    if (status === 'cancelled' && res.stock?.error === 'stock_not_returned') {
+      setStockRetry(true);
+      return { ...res.data, __stockNotReturned: true };
+    }
+    setStockRetry(false);
     return res.data;
   }
 
@@ -285,6 +300,14 @@ export default function InvoicesPage() {
               ))}
             </div>
 
+            {permsFailed && (
+              <div role="alert" style={{ background:'rgba(220,38,38,0.06)', border:'1px solid rgba(220,38,38,0.25)',
+                borderRadius:10, padding:'10px 12px', marginBottom:12, fontSize:13, color:'#b91c1c',
+                display:'flex', gap:10, alignItems:'center', justifyContent:'space-between' }}>
+                <span>{t('permsFailed')}</span>
+                <button onClick={loadPerms} className="qk-btn qk-btn-sm">{t('retry')}</button>
+              </div>
+            )}
             {loading ? (
               <div style={{ display:'flex', justifyContent:'center', padding:40 }}>
                 <div className="qk-spinner" />
@@ -665,6 +688,16 @@ export default function InvoicesPage() {
                 {t('whatsapp')}
               </button>
             </div>
+            {stockRetry && selectedInv.status === 'cancelled' && canDo('billing', 'delete') && (
+              <button onClick={async () => {
+                const saved = await setBillStatus(selectedInv, 'cancelled');
+                if (saved && !saved.__stockNotReturned) setView('list');
+              }} style={{ width:'100%', padding:'12px', borderRadius:10, marginBottom:8,
+                border:'1px solid rgba(220,38,38,0.3)', background:'rgba(220,38,38,0.06)',
+                color:'#b91c1c', fontSize:13, fontWeight:700, cursor:'pointer', fontFamily:'inherit' }}>
+                {t('returnStockAgain')}
+              </button>
+            )}
             <div style={{ display:'flex', gap:8 }}>
               {selectedInv.status !== 'paid' && selectedInv.status !== 'cancelled' && canDo('billing', 'create') && (
                 <button onClick={async () => {
@@ -689,7 +722,9 @@ export default function InvoicesPage() {
               {selectedInv.status !== 'cancelled' && canDo('billing', 'delete') && (
               <button onClick={async () => {
                 if (!confirm(t('confirmCancel'))) return;
-                if (await setBillStatus(selectedInv, 'cancelled')) setView('list');
+                const saved = await setBillStatus(selectedInv, 'cancelled');
+                if (saved && !saved.__stockNotReturned) setView('list');
+                else if (saved) setSelectedInv(saved);
               }} style={{ width:42, padding:'12px', borderRadius:10,
                 border:'1px solid rgba(239,68,68,0.2)', background:'rgba(239,68,68,0.06)',
                 color:'#ef4444', fontSize:13, cursor:'pointer', fontFamily:'inherit' }}>

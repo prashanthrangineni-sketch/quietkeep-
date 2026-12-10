@@ -16,10 +16,11 @@ import BizNavbar from '@/components/biz/BizNavbar';
 import { useBizLang } from '@/lib/hooks/useBizLang';
 import { bizDate, billLang } from '@/lib/biz-lang';
 import { buildInvoiceHTML, buildInvoiceWhatsApp } from '@/lib/biz-bill';
+import { cleanHsn, isValidHsn } from '@/lib/gst-invoice-number';
 
 const G          = '#10b981';
 const GST_RATES  = [0, 5, 12, 18, 28];
-const EMPTY_ITEM = { name: '', qty: 1, unit: 'pcs', rate: 0, gst_rate: 18 };
+const EMPTY_ITEM = { name: '', hsn: '', qty: 1, unit: 'pcs', rate: 0, gst_rate: 18 };
 
 function calcItem(i) {
   const base = parseFloat(i.qty || 1) * parseFloat(i.rate || 0);
@@ -77,6 +78,9 @@ export default function InvoicesPage() {
   const custLang = billLang(workspace?.customer_languages);
   const [selectedInv, setSelectedInv] = useState(null);
   const [loadFailed, setLoadFailed]   = useState(false);
+  // The shop's stock items, so a bill line can pick up its HSN code, GST rate
+  // and price when its name matches.
+  const [stockItems, setStockItems]   = useState([]);
   // The shop's own state, used to pre-select the dropdown so the common
   // intra-state sale needs no thought from the shopkeeper.
   const homeStateCode = stateCodeFromGstin(workspace?.gstin);
@@ -101,6 +105,8 @@ export default function InvoicesPage() {
             if (ws) {
         setWorkspace(ws);
         loadInvoices(ws.id);
+        supabase.from('inventory_items').select('name,hsn_code,gst_rate,selling_price,unit')
+          .eq('workspace_id', ws.id).then(({ data }) => setStockItems(data || []));
         permsRef.current = loadBizPermissions(apiGet, accessToken);
         permsRef.current.then(setPermissions);
       } else {
@@ -136,15 +142,19 @@ export default function InvoicesPage() {
     const perms = permissions || (permsRef.current ? await permsRef.current : null);
     if (!perms) { alert(t('saveFailed')); return; } // could not check: never say "not allowed"
     if (!canFrom(perms)('billing', 'create')) { alert(t('noPermission')); return; }
+    if (items.some(i => !isValidHsn(i.hsn))) { alert(t('hsnBad')); return; }
     setSaving(true);
     const { ci, subtotal, totalGst, total } = calcTotals();
-    const invNum = `INV-${Date.now().toString(36).toUpperCase()}`;
+    // Place of supply: the customer's GSTIN state, else the state chosen, else
+    // the shop's own state (the common sale across the counter).
+    const pos = stateCodeFromGstin(form.customer_gstin) || form.customer_state_code || homeStateCode || null;
     // Saved through /api/business/invoices, which checks the permission and
     // is the only place stock is lowered (it used to write the table directly).
     // retries: 0 - if the reply is lost, a second automatic send could make
     // the same bill twice.
     const { data: res, error, status, network } = await safeFetch('/api/business/invoices', { method: 'POST', retries: 0, token: accessToken, body: JSON.stringify({
-      invoice_number: invNum,
+      // The bill number is given by the server (next in the shop's series).
+      place_of_supply: pos,
       invoice_type: form.invoice_type,
       customer_name: form.customer_name, customer_phone: form.customer_phone||null,
       customer_gstin: form.customer_gstin||null, customer_address: form.customer_address||null,
@@ -417,9 +427,26 @@ export default function InvoicesPage() {
                   border:'1px solid var(--border)', borderRadius:10,
                   padding:'10px 12px', marginBottom:8 }}>
                   <input value={item.name}
-                    onChange={e => { const a=[...items]; a[idx]={...a[idx],name:e.target.value}; setItems(a); }}
+                    onChange={e => {
+                      const name = e.target.value;
+                      const a=[...items]; a[idx]={...a[idx],name};
+                      // Fill in from the stock item of the same name, never over what was typed.
+                      const hit = stockItems.find(s => String(s.name||'').trim().toLowerCase() === name.trim().toLowerCase());
+                      if (hit) {
+                        if (!a[idx].hsn && hit.hsn_code) a[idx].hsn = cleanHsn(hit.hsn_code);
+                        if (!(parseFloat(a[idx].rate) > 0) && hit.selling_price) a[idx].rate = hit.selling_price;
+                        if (hit.gst_rate !== null && hit.gst_rate !== undefined && GST_RATES.includes(Number(hit.gst_rate))) a[idx].gst_rate = Number(hit.gst_rate);
+                      }
+                      setItems(a);
+                    }}
                     placeholder={t('itemPh')}
+                    list="qk-stock-items"
                     style={{ ...inp, marginBottom:8, fontSize:13 }} />
+                  <input value={item.hsn || ''} inputMode="numeric" maxLength={8}
+                    onChange={e => { const a=[...items]; a[idx]={...a[idx],hsn:e.target.value.replace(/[^0-9]/g,'')}; setItems(a); }}
+                    placeholder={t('hsnPh')} aria-label={t('hsn')}
+                    style={{ ...inp, marginBottom:8, fontSize:12,
+                      borderColor: isValidHsn(item.hsn) ? 'var(--border)' : '#dc2626' }} />
                   <div style={{ display:'grid', gridTemplateColumns:'minmax(0,1fr) minmax(0,1fr) minmax(0,1fr) auto', gap:6, alignItems:'end' }}>
                     {[
                       { label:t('qty'),  key:'qty',      type:'number' },
@@ -457,6 +484,9 @@ export default function InvoicesPage() {
                   )}
                 </div>
               ))}
+              <datalist id="qk-stock-items">
+                {stockItems.map(s => <option key={s.name} value={s.name} />)}
+              </datalist>
               <button onClick={() => setItems([...items, { ...EMPTY_ITEM }])}
                 style={{ width:'100%', padding:'8px', borderRadius:8,
                   border:'1px dashed var(--border)', background:'transparent',

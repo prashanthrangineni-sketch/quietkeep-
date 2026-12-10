@@ -416,6 +416,9 @@ const words = {
     qaComply: "GST तारीखें",
   },
   invoices: {
+    hsnPh: "HSN / SAC कोड (हो तो)",
+    hsn: "HSN कोड",
+    hsnBad: "HSN/SAC कोड 4, 6 या 8 अंकों का होना चाहिए।",
     loadFailed: "बिल लोड नहीं हुए। इंटरनेट देखकर फिर कोशिश करें।",
     retry: "फिर कोशिश करें",
     changedReload: "यह बिल दूसरे फ़ोन पर बदला गया। सूची ताज़ा कर दी गई है।",
@@ -474,6 +477,10 @@ const words = {
     saveFailed: "बिल सेव नहीं हुआ। इंटरनेट देखकर फिर कोशिश करें।",
   },
   bill: {
+    taxInvoice: "टैक्स इनवॉइस",
+    billTitle: "बिल",
+    hsn: "HSN/SAC",
+    placeOfSupply: "आपूर्ति का स्थान",
     business: "व्यापार",
     date: "तारीख: {date}",
     due: "भुगतान की तारीख: {date}",

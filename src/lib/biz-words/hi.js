@@ -1262,6 +1262,7 @@ const words = {
     kitchenNotReady: "किचन टिकट अभी चालू नहीं हैं (डेटाबेस अपडेट बाकी है)। कुछ नहीं भेजा।",
     nothingToSend: "इस ऑर्डर की सब डिश पहले से किचन में हैं।",
     printKot: "KOT प्रिंट",
+    kotAlready: "KOT {no} पहले ही भेजा जा चुका है।",
   },
   kitchen: {
     title: "किचन",
@@ -1288,6 +1289,10 @@ const words = {
     dishCount: "{n} डिश",
     moreTitle: "किचन",
     moreSub: "रसोइयों के लिए टिकट",
+    orderCancelled: "ऑर्डर रद्द: इसे न बनाएँ।",
+    clear: "हटाएँ",
+    changedQty: "अब {n}",
+    moreHidden: "सबसे पुराने {n} टिकट दिख रहे हैं। बाकी देखने के लिए कुछ को तैयार करें।",
   },
 };
 

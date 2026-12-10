@@ -14,6 +14,7 @@ import { createWriteClient } from '@/lib/supabase-bearer';
 import { UUID } from '@/lib/table-orders';
 import { kitchenMissing, ticketView } from '@/lib/kitchen-tickets';
 
+const OPEN_LIMIT = 200;
 const NOT_READY = () => Response.json({ error: 'kitchen_not_ready', message: 'Kitchen tickets need a database update first.' }, { status: 503 });
 const REFUSALS = { order_not_found: 404, ticket_not_found: 404, order_closed: 409, nothing_to_send: 409, ticket_id_taken: 409 };
 class DbError extends Error { constructor(e) { super(e?.message || 'db'); this.db = e; } }
@@ -41,10 +42,12 @@ async function withLines(db, wsId, tickets) {
   if (!tickets.length) return [];
   const ids = tickets.map((t) => t.id);
   const tableIds = [...new Set(tickets.map((t) => t.table_id))];
-  const lines = must(await db.from('business_table_order_items').select('id,ticket_id,name,quantity,note,status,created_at')
+  const lines = must(await db.from('business_table_order_items').select('id,ticket_id,name,quantity,sent_quantity,note,status,created_at')
     .eq('workspace_id', wsId).in('ticket_id', ids).order('created_at', { ascending: true }).limit(1000));
   const tables = must(await db.from('business_tables').select('id,name').eq('workspace_id', wsId).in('id', tableIds).limit(1000));
-  return tickets.map((t) => ticketView(t, lines || [], tables || []));
+  const orderIds = [...new Set(tickets.map((t) => t.order_id))];
+  const orders = must(await db.from('business_table_orders').select('id,status').eq('workspace_id', wsId).in('id', orderIds).limit(1000));
+  return tickets.map((t) => ticketView(t, lines || [], tables || [], orders || []));
 }
 
 export async function GET(req) {
@@ -63,12 +66,14 @@ export async function GET(req) {
       return Response.json({ ticket: (await withLines(db, wsId, [t]))[0], shop: shop?.name || null });
     }
     const open = must(await db.from('business_kitchen_tickets').select(cols)
-      .eq('workspace_id', wsId).eq('status', 'new').order('created_at', { ascending: true }).limit(200));
+      .eq('workspace_id', wsId).eq('status', 'new').order('created_at', { ascending: true }).limit(OPEN_LIMIT + 1));
     const hourAgo = new Date(Date.now() - 60 * 60 * 1000).toISOString();
     const ready = must(await db.from('business_kitchen_tickets').select(cols)
       .eq('workspace_id', wsId).eq('status', 'ready').gte('ready_at', hourAgo).order('ready_at', { ascending: false }).limit(50));
+    const more = (open || []).length > OPEN_LIMIT;
     return Response.json({
-      tickets: await withLines(db, wsId, open || []),
+      tickets: await withLines(db, wsId, (open || []).slice(0, OPEN_LIMIT)),
+      more,
       ready: await withLines(db, wsId, ready || []),
     });
   } catch (e) { return fail(e, 'GET'); }

@@ -133,7 +133,9 @@ export default function TableOrderPage() {
       const json = await res.json().catch(() => null);
       if (res.ok && json?.ok) {
         setKot({ id: json.ticket_id, no: json.kot_no });
-        setKotMsg(t('kotSent', { no: json.kot_no }));
+        // "already": this ticket was made by an earlier tap whose answer was lost.
+        // Dishes added since stay new, and the send button shows again for them.
+        setKotMsg(t(json.already ? 'kotAlready' : 'kotSent', { no: json.kot_no }));
       } else if (res.status < 500 && typeof json?.error === 'string') {
         setKot(null);
         setKotMsg(json.error === 'kitchen_not_ready' ? t('kitchenNotReady')

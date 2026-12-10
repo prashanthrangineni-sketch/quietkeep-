@@ -1262,6 +1262,7 @@ const words = {
     kitchenNotReady: "Kitchen tickets are not switched on yet (a database update is pending). Nothing was sent.",
     nothingToSend: "Everything on this order is already with the kitchen.",
     printKot: "Print KOT",
+    kotAlready: "KOT {no} was already sent.",
   },
   kitchen: {
     title: "Kitchen",
@@ -1288,6 +1289,10 @@ const words = {
     dishCount: "{n} dishes",
     moreTitle: "Kitchen",
     moreSub: "Tickets for the cooks",
+    orderCancelled: "ORDER CANCELLED: do not make this.",
+    clear: "Clear",
+    changedQty: "now {n}",
+    moreHidden: "Showing the oldest {n} tickets. Mark some ready to see the rest.",
   },
 };
 

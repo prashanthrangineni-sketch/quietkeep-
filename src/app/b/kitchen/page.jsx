@@ -87,10 +87,12 @@ export default function KitchenPage() {
 
         {state === 'ready' && data && (
           <>
+            {data.more && <p role="status" data-testid="kitchen-more" style={{ color: '#b45309' }}>{t('moreHidden', { n: data.tickets.length })}</p>}
             {data.tickets.length === 0 && <p data-testid="kitchen-empty" style={{ color: 'var(--text-muted)' }}>{t('empty')}</p>}
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))', gap: 12 }}>
               {data.tickets.map((k) => (
-                <div key={k.id} data-testid="kitchen-ticket" style={card}>
+                <div key={k.id} data-testid="kitchen-ticket" style={k.order_cancelled ? { ...card, border: '2px solid #b91c1c' } : card}>
+                  {k.order_cancelled && <div role="alert" data-testid="kitchen-order-cancelled" style={{ background: '#b91c1c', color: '#fff', fontWeight: 800, padding: '6px 8px', borderRadius: 8, marginBottom: 8 }}>{t('orderCancelled')}</div>}
                   <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 800, fontSize: 17 }}>
                     <span>{k.table || t('tableGone')}</span><span>KOT {k.kot_no}</span>
                   </div>
@@ -98,15 +100,16 @@ export default function KitchenPage() {
                     {bizTime(k.created_at, lang)} · {t('waiting', { n: minutesSince(k.created_at, now) ?? 0 })}
                   </div>
                   {k.lines.map((l) => (
-                    <div key={l.id} style={{ fontSize: 16, padding: '4px 0', textDecoration: l.cancelled ? 'line-through' : 'none', color: l.cancelled ? 'var(--text-muted)' : 'inherit' }}>
+                    <div key={l.id} style={{ fontSize: 16, padding: '4px 0', textDecoration: (l.cancelled || k.order_cancelled) ? 'line-through' : 'none', color: (l.cancelled || k.order_cancelled) ? 'var(--text-muted)' : 'inherit' }}>
                       <b>{qtyText(l.quantity)} ×</b> {l.name}{l.cancelled ? ` (${t('cancelled')})` : ''}
+                      {l.now != null && !l.cancelled && <span data-testid="kitchen-changed" style={{ marginLeft: 6, background: '#fde68a', color: '#000', fontWeight: 800, padding: '0 6px', borderRadius: 6 }}>{t('changedQty', { n: qtyText(l.now) })}</span>}
                       {l.note && <div style={{ fontSize: 13, color: '#b45309' }}>{l.note}</div>}
                     </div>
                   ))}
                   <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
                     <button type="button" onClick={() => ready(k)} disabled={!!busy} data-testid="kitchen-ready"
-                      style={{ flex: 1, padding: 12, borderRadius: 10, border: 'none', background: '#10b981', color: '#fff', fontWeight: 800, fontSize: 15 }}>
-                      {busy === k.id ? t('saving') : t('ready')}
+                      style={{ flex: 1, padding: 12, borderRadius: 10, border: 'none', background: k.order_cancelled ? '#6b7280' : '#10b981', color: '#fff', fontWeight: 800, fontSize: 15 }}>
+                      {busy === k.id ? t('saving') : k.order_cancelled ? t('clear') : t('ready')}
                     </button>
                     <Link href={`/b/kitchen/ticket/${k.id}`} style={{ padding: 12, borderRadius: 10, border: '1px solid var(--border)', color: 'var(--text)', fontSize: 14 }}>{t('print')}</Link>
                   </div>

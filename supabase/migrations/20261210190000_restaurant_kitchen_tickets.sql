@@ -39,6 +39,10 @@ create index if not exists business_kitchen_tickets_ws_idx
 
 alter table public.business_table_order_items
   add column if not exists ticket_id uuid references public.business_kitchen_tickets(id) on delete set null;
+-- What the kitchen was actually asked for: the quantity at the moment of
+-- sending. If the owner changes a sent dish later, the ticket shows both.
+alter table public.business_table_order_items
+  add column if not exists sent_quantity numeric(10,3);
 create index if not exists business_table_order_items_ticket_idx
   on public.business_table_order_items (ticket_id) where ticket_id is not null;
 
@@ -77,6 +81,14 @@ begin
   -- The table first (as every order change does), then the shop's KOT counter.
   perform 1 from business_tables where id = v_order.table_id for update;
   perform pg_advisory_xact_lock(hashtextextended('kot:' || p_workspace_id::text, 0));
+  -- A retry that was waiting on the lock while the first send finished.
+  select id, kot_no, workspace_id, order_id into v_prev from business_kitchen_tickets where id = p_ticket_id;
+  if found then
+    if v_prev.workspace_id = p_workspace_id and v_prev.order_id = p_order_id then
+      return jsonb_build_object('status', 'already', 'ticket_id', v_prev.id, 'kot_no', v_prev.kot_no);
+    end if;
+    raise exception 'ticket_id_taken' using errcode = 'P0001';
+  end if;
   select id, table_id, status into v_order from business_table_orders where id = p_order_id;
   if v_order.status <> 'open' then raise exception 'order_closed' using errcode = 'P0001'; end if;
 
@@ -88,7 +100,7 @@ begin
    where workspace_id = p_workspace_id and kot_date = v_day;
   insert into business_kitchen_tickets (id, workspace_id, order_id, table_id, kot_date, kot_no, status, created_by)
   values (p_ticket_id, p_workspace_id, p_order_id, v_order.table_id, v_day, v_no, 'new', p_user);
-  update business_table_order_items set status = 'sent', ticket_id = p_ticket_id, updated_at = now()
+  update business_table_order_items set status = 'sent', ticket_id = p_ticket_id, sent_quantity = quantity, updated_at = now()
    where order_id = p_order_id and status = 'new';
   return jsonb_build_object('status', 'sent', 'ticket_id', p_ticket_id, 'kot_no', v_no, 'lines', v_n);
 end $$;

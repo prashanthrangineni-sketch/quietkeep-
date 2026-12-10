@@ -10,14 +10,23 @@ export function kitchenMissing(e) {
   return /business_kitchen_tickets|ticket_id/.test(m) && /does not exist|schema cache/.test(m);
 }
 
-/** One ticket as the kitchen sees it: table name, number, time, dishes (cancelled ones marked). */
-export function ticketView(t, lines, tables) {
+/** One ticket as the kitchen sees it: table name, number, time, dishes.
+ *  A dish shows the quantity that was sent; if it was changed since, `now`
+ *  holds the new quantity. A cancelled dish or a cancelled order is marked,
+ *  so the cook never makes food nobody will eat. */
+export function ticketView(t, lines, tables, orders) {
   const table = (tables || []).find((x) => x.id === t.table_id);
+  const order = (orders || []).find((o) => o.id === t.order_id);
   return {
     id: t.id, order_id: t.order_id, table_id: t.table_id, table: table ? table.name : null,
     kot_no: t.kot_no, kot_date: t.kot_date, status: t.status, created_at: t.created_at, ready_at: t.ready_at || null,
+    order_cancelled: order?.status === 'cancelled',
     lines: (lines || []).filter((l) => l.ticket_id === t.id)
-      .map((l) => ({ id: l.id, name: l.name, quantity: Number(l.quantity), note: l.note || null, cancelled: l.status === 'cancelled' })),
+      .map((l) => {
+        const sent = l.sent_quantity == null ? Number(l.quantity) : Number(l.sent_quantity);
+        const cur = Number(l.quantity);
+        return { id: l.id, name: l.name, quantity: sent, now: cur !== sent ? cur : null, note: l.note || null, cancelled: l.status === 'cancelled' };
+      }),
   };
 }
 

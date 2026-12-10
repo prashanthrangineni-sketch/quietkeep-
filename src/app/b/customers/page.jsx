@@ -5,6 +5,7 @@ import { useAuth } from '@/lib/context/auth';
 import { useState, useEffect, useCallback } from 'react';
 import { supabase } from '@/lib/supabase';
 import BizNavbar from '@/components/biz/BizNavbar';
+import KhataPanel from '@/components/biz/KhataPanel';
 import { normalizePhoneNumber } from '@/lib/business-limits';
 import { useBizLang, useCustomerLang } from '@/lib/hooks/useBizLang';
 import { inr, bizDate, bizT } from '@/lib/biz-lang';
@@ -98,10 +99,23 @@ export default function CustomersPage() {
     setSelected(null);
   }
 
+  // The khata panel reports the balance after each entry; keep the list in step.
+  // (Returns the same list when nothing changed, so the page does not redraw.)
+  const KHATA_FIELDS = ['outstanding_balance', 'total_business', 'last_transaction_date'];
+  const setKhataFields = useCallback((id, fresh) => {
+    setCustomers(prev => {
+      const i = prev.findIndex(c => c.id === id);
+      if (i < 0 || KHATA_FIELDS.every(k => String(prev[i][k] ?? '') === String(fresh[k] ?? ''))) return prev;
+      const next = prev.slice();
+      next[i] = { ...prev[i], ...Object.fromEntries(KHATA_FIELDS.map(k => [k, fresh[k]])) };
+      return next;
+    });
+  }, []);
+
   const filtered = customers.filter(c =>
     c.name.toLowerCase().includes(search.toLowerCase()) || (c.phone || '').includes(search)
   );
-  const totalOutstanding = customers.reduce((s, c) => s + (parseFloat(c.outstanding_balance) || 0), 0);
+  const totalOutstanding = customers.reduce((s, c) => s + Math.max(0, parseFloat(c.outstanding_balance) || 0), 0);
 
   return (
     <div style={{ minHeight: '100dvh', background: 'var(--bg)', paddingTop: 56, paddingBottom: 'calc(52px + env(safe-area-inset-bottom,0px) + 16px)' }}>
@@ -211,6 +225,11 @@ export default function CustomersPage() {
                           <div style={{ fontSize: 13, fontWeight: 800, color: '#f59e0b' }}>{inr(outstanding)}</div>
                           <div style={{ fontSize: 10, color: '#f59e0b' }}>{t('outstanding')}</div>
                         </>
+                      ) : outstanding < 0 ? (
+                        <>
+                          <div style={{ fontSize: 13, fontWeight: 800, color: G }}>{inr(-outstanding)}</div>
+                          <div style={{ fontSize: 10, color: G }}>{t('advance')}</div>
+                        </>
                       ) : (
                         <span className="qk-badge qk-badge-accent" style={{ fontSize: 10 }}>{t('clear')}</span>
                       )}
@@ -235,6 +254,8 @@ export default function CustomersPage() {
                           </div>
                         ))}
                       </div>
+
+                      <KhataPanel customerId={c.id} accessToken={accessToken} onChange={fresh => setKhataFields(c.id, fresh)} />
 
                       {/* Notes */}
                       {c.notes && (

@@ -8,6 +8,8 @@ import BizNavbar from '@/components/biz/BizNavbar';
 import { calculateAvailabilityLabel } from '@/lib/cart2save/availability';
 import { useBizLang } from '@/lib/hooks/useBizLang';
 import { inr, bizDate } from '@/lib/biz-lang';
+import PurchaseSheet from '@/components/biz/PurchaseSheet';
+import { reorderGroups, reorderText } from '@/lib/low-stock';
 const G = '#10b981';
 const UNITS = ['pcs','kg','litre','box','metre','dozen','bag','bottle','sheet','roll'];
 
@@ -32,6 +34,7 @@ export default function InventoryPage() {
   const [filter, setFilter] = useState('all');
   const [stockAdj, setStockAdj] = useState({});
   const [bulkUpdating, setBulkUpdating] = useState(false);
+  const [purchase, setPurchase] = useState(null); // null, or the items to start the purchase with
 
   useEffect(() => {
     if (authLoading) return; // wait for auth context to resolve
@@ -143,16 +146,24 @@ export default function InventoryPage() {
     setBulkUpdating(false);
   }
 
+  // − / +: one recorded stock change on the server; the screen shows the
+  // server's new stock, or says it did not change.
   async function adjustStock(id, delta) {
-    const item = items.find(i => i.id === id);
-    if (!item) return;
-    const newStock = Math.max(0, parseFloat(item.current_stock) + delta);
-    await fetch('/api/business/inventory', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${accessToken}` },
-      body: JSON.stringify({ id, current_stock: newStock }),
-    });
-    setItems(prev => prev.map(i => i.id === id ? { ...i, current_stock: newStock } : i));
+    try {
+      const res = await fetch('/api/business/inventory/adjust', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${accessToken}` },
+        body: JSON.stringify({ item_id: id, delta }),
+      });
+      const json = await res.json().catch(() => null);
+      if (res.ok && json?.ok) {
+        setItems(prev => prev.map(i => i.id === id ? { ...i, current_stock: json.balance } : i));
+        return;
+      }
+      alert(res.status === 403 ? t('adjustNotAllowed') : t('adjustFailed'));
+    } catch {
+      alert(t('adjustFailed'));
+    }
   }
 
 
@@ -191,6 +202,7 @@ export default function InventoryPage() {
             >
               {t('privateAll')}
             </button>
+            <button onClick={() => setPurchase(purchase ? null : [])} className="qk-btn qk-btn-ghost qk-btn-sm" data-testid="purchase-open">{t('purchaseBtn')}</button>
             <button onClick={() => { setShowForm(!showForm); setEditId(null); }} className="qk-btn qk-btn-primary qk-btn-sm">{t('addBtn')}</button>
           </div>
         </div>
@@ -207,6 +219,36 @@ export default function InventoryPage() {
             </div>
           ))}
         </div>
+
+        {purchase && (
+          <PurchaseSheet
+            items={items}
+            accessToken={accessToken}
+            startWith={purchase}
+            onClose={() => setPurchase(null)}
+            onSaved={() => { setPurchase(null); alert(t('purchaseSaved')); if (workspace) loadItems(workspace.id); }}
+          />
+        )}
+
+        {/* Low-stock alert: one reorder list per supplier */}
+        {!loading && reorderGroups(items).length > 0 && (
+          <div className="qk-card" style={{ padding: 12, marginBottom: 14, borderColor: '#f59e0b' }} data-testid="low-stock-alert">
+            <div style={{ fontSize: 13, fontWeight: 800, color: '#b45309', marginBottom: 6 }}>⚠️ {t('lowAlertTitle', { n: reorderGroups(items).reduce((s, g) => s + g.items.length, 0) })}</div>
+            {reorderGroups(items).map((g) => (
+              <div key={g.phone || 'none'} style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', fontSize: 12, padding: '6px 0', borderTop: '1px solid var(--border)' }}>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ fontWeight: 700 }}>{g.phone ? (g.supplier || t('supplierNoName')) : t('noSupplierPhone')}</div>
+                  <div style={{ color: 'var(--text-subtle)' }}>{g.items.map(i => i.name).join(', ')}</div>
+                </div>
+                <a href={(g.phone ? `https://wa.me/${g.phone}` : 'https://wa.me/') + '?text=' + encodeURIComponent(reorderText(g, workspace?.name, t, unitName))}
+                  target="_blank" rel="noopener noreferrer" style={{ color: '#25D366', fontWeight: 700, textDecoration: 'none' }}>
+                  {g.phone ? t('sendReorder') : t('shareReorder')}
+                </a>
+                <button onClick={() => setPurchase(g.items)} className="qk-btn qk-btn-ghost qk-btn-sm">{t('gotStock')}</button>
+              </div>
+            ))}
+          </div>
+        )}
 
         {showForm && (
           <div className="qk-card" style={{ padding: 16, marginBottom: 14 }}>

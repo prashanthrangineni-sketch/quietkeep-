@@ -7,6 +7,7 @@
 
 export const dynamic = 'force-dynamic';
 import { resolveWorkspaceContext, getBizPermissions } from '@/lib/biz-rbac';
+import { DEFAULT_ROLE_PERMISSIONS } from '@/lib/biz-roles';
 import { createClient } from '@supabase/supabase-js';
 
 function svcSB() {
@@ -44,7 +45,13 @@ export async function GET(req) {
       accessRole = member.access_role;
     }
 
-    const permissions = await getBizPermissions(user.id, workspace.id);
+    let permissions = await getBizPermissions(user.id, workspace.id);
+
+    // The owner may do everything: check_biz_permission always says yes to
+    // them, whatever the shop's 'owner' settings hold. So the screens get the
+    // full set too (an empty or partial owner setting used to hide buttons the
+    // server would have allowed).
+    if (isOwner) permissions = DEFAULT_ROLE_PERMISSIONS.owner;
 
     return Response.json({
       permissions,

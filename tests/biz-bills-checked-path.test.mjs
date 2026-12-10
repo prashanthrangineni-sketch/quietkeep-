@@ -266,6 +266,41 @@ let invId;
   const lib = fs.readFileSync('src/lib/inventory-stock.js', 'utf8');
   check('stock code never writes into rows the database handed back', !/\.current_stock = res\.balance/.test(lib));
 }
+// ── Fourth independent check: who may undo, and undo by the phone's id ──────
+{
+  const { recordCounterSale } = await import('../src/lib/inventory-stock.js');
+  const { createClient } = await import('./mock-supabase.mjs');
+  const { POST: UNDO } = await import('../src/app/api/business/counter/undo/route.js');
+  const undoReq = (body) => new Request('http://localhost/api/business/counter/undo', {
+    method: 'POST', headers: { Authorization: 'Bearer t', 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const db = createClient('x', 'y');
+  const staffOnly = () => { mockDb.rpcHandlers.check_biz_permission = (a) => ({ data: a.p_action !== 'edit', error: null }); };
+
+  freshShop(); staffOnly();
+  const own = await recordCounterSale(db, 'ws1', { clientSaleId: 'c3', items: [{ name: 'Soap', qty: 2 }], createdBy: 'u1' });
+  const r1 = await UNDO(undoReq({ client_sale_id: 'c3' }));
+  check('a seller can undo their own sale just made, found by the phone\'s sale id', r1.status === 200 && stockOf('soap') === 50, `${r1.status} ${stockOf('soap')}`);
+
+  freshShop(); staffOnly();
+  const other = await recordCounterSale(db, 'ws1', { clientSaleId: 'c4', items: [{ name: 'Soap', qty: 2 }], createdBy: 'someone-else' });
+  const r2 = await UNDO(undoReq({ sale_id: other.sale.id }));
+  check('a seller without "edit" cannot undo someone else\'s sale', r2.status === 403 && stockOf('soap') === 48, `${r2.status} ${stockOf('soap')}`);
+
+  freshShop(); staffOnly();
+  const old = await recordCounterSale(db, 'ws1', { clientSaleId: 'c5', items: [{ name: 'Soap', qty: 1 }], createdBy: 'u1' });
+  mockDb.tables.business_sales.find(x => x.id === old.sale.id).created_at = new Date(Date.now() - 3600e3).toISOString();
+  const r3 = await UNDO(undoReq({ sale_id: old.sale.id }));
+  check('an hour-old sale needs "edit" to undo', r3.status === 403 && stockOf('soap') === 49, `${r3.status}`);
+
+  freshShop(); mockDb.rpcHandlers = {};
+  const r4 = await UNDO(undoReq({ client_sale_id: 'never-arrived' }));
+  check('undo of a sale that never reached the server says "not found"', r4.status === 404);
+
+  const page = fs.readFileSync('src/app/b/counter/page.jsx', 'utf8');
+  check('undo tapped early waits for the sale to reach the server', page.includes('pendingSalesRef.current.get(clientSaleId)'));
+  check('an unfinished undo stays on screen with a Finish button', page.includes("t('finishUndo')") && page.includes('UNDO_RETRY_KEY'));
+  check('a refused undo says "not allowed", not "try again"', page.includes("t('undoNotAllowed')"));
+}
 {
   const src = fs.readFileSync('src/app/b/invoices/page.jsx', 'utf8');
   check('a half-done cancel can be finished from the bill', src.includes("t('returnStockAgain')"));

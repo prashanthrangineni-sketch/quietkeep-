@@ -232,6 +232,9 @@ const words = {
     complianceDesc: "GST, PF and IT dates, with reminders before each deadline.",
   },
   onboarding: {
+    alreadyHaveShop: "You already have a shop, \"{name}\". Nothing new was saved; opening its details now.",
+    failedWhy: "Could not save: {why}",
+    notAllowed: "You are not allowed to change shop details. Ask the shop owner.",
     titleEdit: "Shop settings",
     titleNew: "Set up your shop",
     subEdit: "Shop details, phone, UPI ID and languages",

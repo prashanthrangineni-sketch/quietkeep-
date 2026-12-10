@@ -111,3 +111,31 @@ test('in an Android browser the Emergency screen offers to open SOS in the app',
   const page = read('src/app/emergency/page.jsx')
   assert.match(page, /data-testid="open-in-app"/)
 })
+
+// ── Fixes from the independent check ───────────────────────────────────────
+const gate = read('src/components/BiometricGate.jsx')
+const countdown = read(J + 'activities/SosCountdownActivity.java')
+
+test('the Emergency screen is never covered by the fingerprint prompt', () => {
+  // On /emergency the gate shows the lock screen (with its own SOS) instead of asking.
+  assert.match(gate, /if \(!ask && typeof window !== 'undefined' && \/\^\\\/emergency\\\/\?\$\/\.test\(window\.location\.pathname\)\) \{\s*setStatus\('locked'\);\s*return;/)
+  assert.match(gate, /onClick=\{\(\) => runGate\(\{ ask: true \}\)\}/)   // "Try Again" still asks
+  assert.match(gate, /<SosOnLock \/>/)
+})
+
+test('the sign-in pages render at once, so their SOS button is in the server HTML', () => {
+  assert.match(gate, /const PUBLIC_PATHS = \[[^\]]*'\/login', '\/biz-login'\]/)
+  assert.doesNotMatch(gate, /PUBLIC_PATHS = \[[^\]]*'\/emergency'/)   // saved contacts stay behind the lock
+})
+
+test('an SOS link opens the Emergency screen once, with no battery prompt over it', () => {
+  assert.match(main, /if \(intent == mHandledSosIntent\) return;\s*mHandledSosIntent = intent;/)
+  assert.match(main, /boolean sosLaunch = sosPageFor\(getIntent\(\)\) != null;\s*if \(!sosLaunch && Build\.VERSION\.SDK_INT >= Build\.VERSION_CODES\.M\)/)
+})
+
+test('the SOS countdown always offers a call to 112 (signed out there are no contacts)', () => {
+  assert.match(countdown, /call112\.setText\("Call 112 now"\)/)
+  assert.match(countdown, /root\.addView\(call112\)/)
+  assert.match(countdown, /new Intent\(Intent\.ACTION_DIAL, Uri\.parse\("tel:112"\)\)/)
+  assert.match(countdown, /No emergency contacts saved, so no SMS was sent\. Tap \\"Call 112 now\\"\./)
+})

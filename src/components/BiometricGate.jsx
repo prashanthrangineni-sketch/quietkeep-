@@ -59,7 +59,9 @@ function SosOnLock() {
 // is only the "Verifying…" screen, so anyone reading the page without running
 // JavaScript (search engines, program reviewers) sees an empty page. A locked app
 // (status 'locked') still shows the lock screen on every page.
-const PUBLIC_PATHS = ['/', '/about', '/pricing', '/contact', '/privacy', '/terms', '/refunds', '/trust', '/guides'];
+// The sign-in pages hold no personal data either, and they carry the
+// signed-out SOS button, which must be in the server HTML too.
+const PUBLIC_PATHS = ['/', '/about', '/pricing', '/contact', '/privacy', '/terms', '/refunds', '/trust', '/guides', '/login', '/biz-login'];
 function isPublicPath(pathname) {
   if (!pathname) return false;
   return PUBLIC_PATHS.some((p) => pathname === p || (p !== '/' && pathname.startsWith(`${p}/`)));
@@ -78,12 +80,19 @@ export default function BiometricGate({ children }) {
   const pathname = usePathname();
   const backgroundTimeRef = useRef(null);
 
-  const runGate = useCallback(async () => {
+  const runGate = useCallback(async ({ ask = false } = {}) => {
     try {
       const { checkBiometricGate, getBiometricEnabled, isBiometricEnabled } = await import('@/lib/biometricLock');
       const enabled = typeof getBiometricEnabled === 'function' ? await getBiometricEnabled() : isBiometricEnabled();
       if (!enabled) {
         setStatus('unlocked');
+        return;
+      }
+      // Opened on the Emergency screen (an SOS link, or a reload there): the
+      // fingerprint prompt must not cover it. Show the lock screen, which has
+      // its own SOS button needing no fingerprint; "Try Again" asks for it.
+      if (!ask && typeof window !== 'undefined' && /^\/emergency\/?$/.test(window.location.pathname)) {
+        setStatus('locked');
         return;
       }
       const allowed = await checkBiometricGate();
@@ -205,7 +214,7 @@ export default function BiometricGate({ children }) {
           Use your fingerprint or device PIN to unlock
         </p>
         <button
-          onClick={runGate}
+          onClick={() => runGate({ ask: true })}
           style={{
             background: 'var(--accent, #6366f1)', color: '#fff',
             border: 'none', borderRadius: 10, padding: '12px 28px',

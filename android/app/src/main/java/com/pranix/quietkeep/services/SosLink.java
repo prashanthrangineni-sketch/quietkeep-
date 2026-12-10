@@ -4,8 +4,7 @@ package com.pranix.quietkeep.services;
  * Which links open the app's SOS screen.
  *
  * SAFETY RULE: help never sits behind a sign-in. A link to
- * https://quietkeep.com/emergency (a text from family, a QR card, the
- * "SOS" app shortcut) must open QuietKeep straight on the Emergency screen,
+ * https://quietkeep.com/emergency (a text from family, a QR card) must open QuietKeep straight on the Emergency screen,
  * signed in or not. Capacitor always loads the home page on start and ignores
  * the link, so MainActivity asks this class which page to open instead.
  *

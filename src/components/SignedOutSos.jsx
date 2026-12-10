@@ -13,6 +13,9 @@
 // checks it is there).
 export default function SignedOutSos() {
   return (
+    <>
+    {/* Room at the end of the page, so the button never hides the last thing on it. */}
+    <div aria-hidden="true" style={{ height: 84 }} />
     <a
       href="/emergency"
       data-testid="signed-out-sos"
@@ -39,5 +42,6 @@ export default function SignedOutSos() {
     >
       <span aria-hidden="true">🆘</span> SOS
     </a>
+    </>
   );
 }

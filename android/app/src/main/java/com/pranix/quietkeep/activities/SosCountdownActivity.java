@@ -151,7 +151,35 @@ public class SosCountdownActivity extends Activity {
         cancelButton.setOnClickListener(v -> cancel());
         root.addView(cancelButton);
 
+        // Always on this screen: a call to 112. Signed out, or with no
+        // emergency contacts saved, the SMS has nobody to go to, and this is
+        // the help that is left. It does not stop the countdown.
+        Button call112 = new Button(this);
+        call112.setText("Call 112 now");
+        call112.setTextSize(20);
+        call112.setAllCaps(false);
+        call112.setTextColor(Color.WHITE);
+        call112.setBackgroundColor(Color.parseColor("#7F0E0A"));
+        LinearLayout.LayoutParams lp2 = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(72));
+        lp2.topMargin = dp(16);
+        call112.setLayoutParams(lp2);
+        call112.setOnClickListener(v -> call112());
+        root.addView(call112);
+
         setContentView(root);
+    }
+
+    /** Opens the phone's dialler with 112 filled in (no permission needed). */
+    private void call112() {
+        journal("call_112", new JSONObject(), null);
+        try {
+            Intent i = new Intent(Intent.ACTION_DIAL, Uri.parse("tel:112"));
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(i);
+        } catch (Exception e) {
+            Log.e(TAG, "could not open the dialler for 112", e);
+            if (detailView != null) detailView.setText("Could not open the dialler. Dial 112.");
+        }
     }
 
     private void cancel() {
@@ -171,7 +199,7 @@ public class SosCountdownActivity extends Activity {
 
         List<JSONObject> contacts = loadContacts(this);
         if (contacts.isEmpty()) {
-            detailView.setText("No emergency contacts saved. Add them on the Emergency screen.");
+            detailView.setText("No emergency contacts saved, so no SMS was sent. Tap \"Call 112 now\".");
             journal("not_sent", kv("reason", "no_contacts"), null);
             active = false;
             return;

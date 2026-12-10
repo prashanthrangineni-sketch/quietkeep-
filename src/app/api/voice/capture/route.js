@@ -12,6 +12,7 @@
 export const dynamic = 'force-dynamic'
 
 import { NextResponse }   from 'next/server'
+import { chosenReminderAt } from '@/lib/chosen-time'
 import { createClient }   from '@supabase/supabase-js'
 import { parseIntent, stripWakePhrase }    from '@/lib/intent-parser'
 import { collapseRepeats } from '@/lib/transcript-clean'
@@ -133,6 +134,9 @@ export async function POST(request) {
     // switch on the older ledger path below for every money sentence.
     business_workspace_id = null,
     auto_turn     = false,
+    // A reminder time picked by hand in the dashboard's "Remind at" box
+    // (ISO string). Wins over the time read from the words; see chosen-time.js.
+    chosen_remind_at = null,
   } = body
   const autoTurn = auto_turn === true || body?.auto_turn === true
 
@@ -1493,6 +1497,13 @@ export async function POST(request) {
   // dial. Read off the user's own words, in the scripts they actually use.
   parsed.wants_call = /\b(call|ring|dial|phone)\b|కాల్|ఫోన్|कॉल|काल|फ़ोन|फोन/i.test(text)
 
+  // A time the person picked by hand wins: it used to be ignored completely.
+  const chosenAt = chosenReminderAt(chosen_remind_at)
+  if (chosenAt) {
+    reminderAt = chosenAt
+    if (parsed.type === 'note') parsed.type = 'reminder'
+  }
+
   const followUp = computeFollowUp(parsed, matchedContact, reminderAt)
 
   // T33 (30 Nov 2026): when several contacts match, the one the person usually
@@ -2209,7 +2220,7 @@ export async function POST(request) {
   // when the regex found no time token — otherwise every Indic-language
   // reminder came back with the quick-time overlay on a correct reminder.
   const brainResolvedTime = Boolean(llmAssist?.entities?.datetimeISO);
-  const timeAmbiguous   = parsed.type === 'reminder' && reminderAt && !hasSpecificTime && !brainResolvedTime;
+  const timeAmbiguous   = parsed.type === 'reminder' && reminderAt && !hasSpecificTime && !brainResolvedTime && !chosenAt;
   const needsReminderPrompt = (parsed.type === 'note' || parsed.type === 'task') && !reminderAt && /remind|remember|later/i.test(text);
 
   // DRV-02 speed gate, last word on what is SAID while moving. Anything that

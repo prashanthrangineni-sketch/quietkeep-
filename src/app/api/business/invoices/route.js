@@ -20,7 +20,7 @@ export const dynamic = 'force-dynamic';
 import { requireBizPermission } from '@/lib/biz-rbac';
 import { createWriteClient } from '@/lib/supabase-bearer';
 import crypto from 'crypto';
-import { cleanPrefix, financialYear, formatInvoiceNumber, cleanHsn, isValidHsn } from '@/lib/gst-invoice-number';
+import { MAX_NUMBER_LENGTH, cleanPrefix, financialYear, formatInvoiceNumber, cleanHsn, isValidHsn } from '@/lib/gst-invoice-number';
 import { GST_STATES } from '@/lib/gst-place-of-supply';
 
 // Fields a client may set on a bill. Anything else (workspace_id, pdf_url,
@@ -80,8 +80,12 @@ async function nextNumber(db, wsId, prefix, fy) {
   throw new Error('bill number not given: ' + (error?.message || 'no number'));
 }
 
+// Time plus random letters, cut to GST's 16-character limit.
 function oneOffNumber(prefix) {
-  return `${prefix}-${Date.now().toString(36).toUpperCase()}${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+  const time = Date.now().toString(36).toUpperCase();
+  const room = Math.max(2, MAX_NUMBER_LENGTH - prefix.length - 1 - time.length);
+  const rand = Array.from(crypto.randomBytes(room), (b) => '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ'[b % 36]).join('');
+  return `${prefix}-${time}${rand}`.slice(0, MAX_NUMBER_LENGTH);
 }
 
 const isSale = (inv) => String(inv?.invoice_type || 'sales').toLowerCase() === 'sales';

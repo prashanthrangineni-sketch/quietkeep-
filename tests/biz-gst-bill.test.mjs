@@ -126,7 +126,7 @@ check('HSN: anything else is refused', !['34', '34011', 'ABCD', '3401-1'].some(N
   const all = await Promise.all(Array.from({ length: 10 }, () => CREATE(req(bill()))));
   const nums = mockDb.tables.business_invoices.map(r => r.invoice_number);
   check('before the database step, ten bills made together get ten different one-off numbers',
-    all.every(r => r.status === 200) && new Set(nums).size === 10 && nums.every(n => /^INV-[0-9A-Z]+$/.test(n)), JSON.stringify(nums));
+    all.every(r => r.status === 200) && new Set(nums).size === 10 && nums.every(n => /^INV-[0-9A-Z]+$/.test(n) && n.length <= 16), JSON.stringify(nums));
 
   // Any other counter failure: the bill is not saved with a made-up number.
   freshShop();

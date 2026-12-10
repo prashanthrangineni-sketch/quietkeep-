@@ -26,10 +26,14 @@ export function shouldSayNothingHeard({ auto = false, conversation = false, erro
   return !auto && !conversation && !errored;
 }
 
-// What to put back in the text box: the words, trimmed; never an empty box
-// over something the person is already typing.
+// What to put back in the text box: the words, trimmed. If the person was
+// already typing something, their draft stays first and the words are added
+// after it, so neither is lost and "your words are in the box" stays true.
 export function refillBox(current, unsent) {
   const words = String(unsent || '').trim();
   if (!words) return current;
-  return String(current || '').trim() ? current : words;
+  const draft = String(current || '').trim();
+  if (!draft) return words;
+  if (draft.includes(words)) return current;
+  return `${draft} ${words}`;
 }

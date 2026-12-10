@@ -36,9 +36,11 @@ test('nothing heard: said on a tap; not on Aaria\'s own turn, in conversation, o
   assert.equal(shouldSayNothingHeard({ errored: true }), false);
 });
 
-test('refill: puts the words back, never over what the person is typing', () => {
+test('refill: puts the words back; a draft being typed stays, with the words after it', () => {
   assert.equal(refillBox('', '  call mom at 5 '), 'call mom at 5');
-  assert.equal(refillBox('half typed', 'call mom at 5'), 'half typed');
+  assert.equal(refillBox('half typed', 'call mom at 5'), 'half typed call mom at 5');
+  assert.equal(refillBox('half typed call mom at 5', 'call mom at 5'), 'half typed call mom at 5'); // not twice
+  assert.equal(refillBox('half typed', ''), 'half typed');
   assert.equal(refillBox('', ''), '');
 });
 

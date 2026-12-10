@@ -46,7 +46,7 @@ export default function AariaDock() {
 
   const [typed, setTyped] = useState('');
   // RV-QK-2: words Aaria could not save come back into the box, so one tap on
-  // Send retries them exactly. Never over something the person is typing.
+  // Send retries them. A draft being typed stays, with the words after it.
   useEffect(() => {
     if (!unsent?.text) return;
     setTyped((cur) => refillBox(cur, unsent.text));

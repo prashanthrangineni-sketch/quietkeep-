@@ -268,7 +268,20 @@ export default function CounterPage() {
     try {
       const res = await fetch('/api/business/counter', { headers: { Authorization: `Bearer ${accessToken}` } });
       const data = await res.json();
-      if (data.ok && Array.isArray(data.items)) setItems(data.items);
+      if (data.ok && Array.isArray(data.items)) {
+        // Sales still waiting on this phone are not on the server yet: keep
+        // them off the tiles, as the screen showed before the refresh.
+        let queued = [];
+        try { queued = JSON.parse(localStorage.getItem(OFFLINE_STORAGE_KEY) || '[]'); } catch (_) {}
+        const waiting = {};
+        for (const sale of Array.isArray(queued) ? queued : []) {
+          for (const li of sale?.items || []) {
+            if (li?.item_id) waiting[li.item_id] = (waiting[li.item_id] || 0) + (Number(li.quantity) || 0);
+          }
+        }
+        setItems(data.items.map((it) => (waiting[it.id]
+          ? { ...it, current_stock: Math.max(0, Number(it.current_stock || 0) - waiting[it.id]) } : it)));
+      }
     } catch (_) {}
   };
 
@@ -531,9 +544,9 @@ export default function CounterPage() {
 
     const result = await sendUndo(body);
     if (result === 'ok' || result === 'gone') {
-      // Show the server's stock: the screen never shows below 0, so adding
-      // the undone amount back on screen could overshoot.
-      if (workspace?.id) loadCounterData(accessToken, workspace.id);
+      // Show the server's stock (quietly, no spinner): the screen never shows
+      // below 0, so adding the undone amount back on screen could overshoot.
+      refreshItemsQuietly();
       return;
     }
     if (result === 'denied') {

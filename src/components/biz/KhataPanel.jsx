@@ -12,7 +12,7 @@ function newEntryId() {
   try { return crypto.randomUUID(); } catch { return 'k' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10); }
 }
 
-export default function KhataPanel({ customerId, accessToken, onBalance }) {
+export default function KhataPanel({ customerId, accessToken, onChange }) {
   const { t, lang } = useBizLang('khata');
   const [state, setState] = useState({ loading: true, entries: [], ready: true, error: '' });
   const [kind, setKind] = useState(null);           // 'credit' | 'payment' | null
@@ -20,7 +20,13 @@ export default function KhataPanel({ customerId, accessToken, onBalance }) {
   const [note, setNote] = useState('');
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState('');
-  const entryIdRef = useRef(null);                  // kept until the entry is saved, so a retry is never counted twice
+  // The entry waiting to be saved: { id, kind, amount }. The same entry sent
+  // again (a retry, or Cancel and the same amount again) keeps its id, so it
+  // is never counted twice; a different entry gets a new id.
+  const pendingRef = useRef(null);
+  // Kept in a ref so a new function from the page never reloads the khata.
+  const onChangeRef = useRef(onChange);
+  useEffect(() => { onChangeRef.current = onChange; }, [onChange]);
 
   const load = useCallback(async () => {
     setState(s => ({ ...s, loading: true, error: '' }));
@@ -31,33 +37,37 @@ export default function KhataPanel({ customerId, accessToken, onBalance }) {
       const json = await res.json().catch(() => ({}));
       if (!res.ok) { setState({ loading: false, entries: [], ready: true, error: res.status === 403 ? t('notAllowed') : t('loadFailed') }); return; }
       setState({ loading: false, entries: json.entries || [], ready: json.ready !== false, error: '' });
-      if (json.customer && onBalance) onBalance(Number(json.customer.outstanding_balance) || 0);
+      if (json.customer && onChangeRef.current) onChangeRef.current(json.customer);
     } catch {
       setState({ loading: false, entries: [], ready: true, error: t('loadFailed') });
     }
-  }, [customerId, accessToken, t, onBalance]);
+  }, [customerId, accessToken, t]);
 
   useEffect(() => { if (customerId && accessToken) load(); }, [customerId, accessToken, load]);
 
-  function open(k) { setKind(k); setAmount(''); setNote(''); setMsg(''); entryIdRef.current = newEntryId(); }
+  function open(k) { setKind(k); setAmount(''); setNote(''); setMsg(''); }
 
   async function save() {
     const value = Number(amount);
     if (!(value > 0)) { setMsg(t('amountNeeded')); return; }
     setSaving(true); setMsg('');
+    const p = pendingRef.current;
+    if (!p || p.kind !== kind || p.amount !== value) pendingRef.current = { id: newEntryId(), kind, amount: value };
     try {
       const res = await fetch('/api/business/khata', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${accessToken}` },
-        body: JSON.stringify({ customer_id: customerId, kind, amount: value, note: note.trim() || null, client_entry_id: entryIdRef.current }),
+        body: JSON.stringify({ customer_id: customerId, kind, amount: value, note: note.trim() || null, client_entry_id: pendingRef.current.id }),
       });
       const json = await res.json().catch(() => ({}));
       if (res.ok && json.ok) {
-        setKind(null); entryIdRef.current = null;
-        if (onBalance) onBalance(Number(json.balance) || 0);
-        await load();
+        setKind(null); pendingRef.current = null;
+        await load();   // fresh balance, totals and list from the server
       } else if (res.status === 503) {
         setMsg(t('notReady'));
+      } else if (res.status === 409) {
+        pendingRef.current = null;   // that id was used for another entry: the next Save gets a new one
+        setMsg(t('saveFailed'));
       } else if (res.status === 403) {
         setMsg(t('notAllowed'));
       } else {
@@ -84,7 +94,7 @@ export default function KhataPanel({ customerId, accessToken, onBalance }) {
         <div style={{ fontSize: 12, padding: '8px 10px', borderRadius: 8, background: 'rgba(245,158,11,0.1)', color: '#b45309', marginBottom: 8 }}>{t('notReady')}</div>
       )}
 
-      {state.ready && !kind && (
+      {state.ready && !kind && !state.error && !state.loading && (
         <div style={{ display: 'flex', gap: 8, marginBottom: 8 }}>
           {btn('credit', t('gaveCredit'), '#f59e0b')}
           {btn('payment', t('gotPayment'), '#16a34a')}

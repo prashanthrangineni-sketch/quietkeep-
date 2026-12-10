@@ -44,7 +44,7 @@ export async function POST(req) {
 
     const result = await undoCounterSale(db, ctx.workspace.id, sale.id);
     if (!result.ok) {
-      const status = result.error === 'stock_not_returned' ? 500 : 400;
+      const status = (result.error === 'stock_not_returned' || result.error === 'ledger_not_reversed') ? 500 : 400;
       return Response.json({ ...result, error: result.error || 'Failed to undo sale' }, { status });
     }
     return Response.json(result);

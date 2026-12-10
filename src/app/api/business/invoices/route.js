@@ -17,7 +17,6 @@
 // billing.delete; list = billing.view.
 
 export const dynamic = 'force-dynamic';
-import crypto from 'crypto';
 import { requireBizPermission } from '@/lib/biz-rbac';
 import { createWriteClient } from '@/lib/supabase-bearer';
 import { cleanPrefix, financialYear, formatInvoiceNumber, seqOf, cleanHsn, isValidHsn } from '@/lib/gst-invoice-number';
@@ -96,39 +95,10 @@ async function takeStock(db, wsId, inv) {
   }
 }
 
-// One fixed id per (bill, item) for the "returned" record. The database
-// refuses a second record with the same id, so even two cancels arriving at
-// the same moment return each item's stock exactly once.
-function returnRecordId(invId, itemId) {
-  const h = crypto.createHash('sha1').update(`invoice_cancel:${invId}:${itemId}`).digest('hex');
-  return `${h.slice(0, 8)}-${h.slice(8, 12)}-5${h.slice(13, 16)}-${(8 | (parseInt(h[16], 16) & 3)).toString(16)}${h.slice(17, 20)}-${h.slice(20, 32)}`;
-}
-
-// Puts back exactly what this bill took (its own stock movements). Each item
-// is returned at most once (see returnRecordId); if returning an item fails,
-// its record is removed, so tapping cancel again finishes the rest.
+// Puts back exactly what this bill took; safe to repeat (see returnTakenStock).
 async function returnStock(db, wsId, invId) {
-  const { data: moves, error } = await db.from('stock_movements')
-    .select('id,item_id,change,reason')
-    .eq('workspace_id', wsId).eq('reference_id', invId);
-  if (error) return { error: 'stock_not_returned' };
-  const taken = new Map();
-  for (const m of moves || []) {
-    if (m.reason === 'invoice_sale' || m.reason === 'recipe_sale') {
-      taken.set(m.item_id, (taken.get(m.item_id) || 0) - Number(m.change));
-    }
-  }
-  const { moveStock } = await import('@/lib/inventory-stock');
-  let returned = 0, failed = 0;
-  for (const [itemId, back] of taken) {
-    if (!(back > 0)) continue;
-    const res = await moveStock(db, wsId, itemId, back, {
-      reason: 'invoice_cancel', referenceId: invId, id: returnRecordId(invId, itemId),
-    });
-    if (res.ok) returned++;
-    else if (!res.duplicate) failed++; // duplicate = already returned
-  }
-  return failed ? { returned, error: 'stock_not_returned' } : { returned };
+  const { returnTakenStock } = await import('@/lib/inventory-stock');
+  return returnTakenStock(db, wsId, invId, { takenReasons: ['invoice_sale', 'recipe_sale'], returnReason: 'invoice_cancel' });
 }
 
 export async function GET(req) {

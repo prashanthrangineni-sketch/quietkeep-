@@ -334,8 +334,9 @@ export default function CounterPage() {
 
     // If already posted to server, call undo endpoint
     if (serverSaleId && isOnline) {
+      let ok = false;
       try {
-        await fetch('/api/business/counter/undo', {
+        const res = await fetch('/api/business/counter/undo', {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -343,7 +344,17 @@ export default function CounterPage() {
           },
           body: JSON.stringify({ sale_id: serverSaleId }),
         });
+        const json = await res.json().catch(() => ({}));
+        ok = res.ok && json.ok !== false;
       } catch (_) {}
+      if (!ok) {
+        // The stock did not all go back. Show the real stock and keep Undo
+        // on screen so tapping it again finishes the job (it never doubles).
+        alert(t('undoFailed'));
+        if (workspace?.id) loadCounterData(accessToken, workspace.id);
+        setActiveUndo((prev) => (prev ? { ...prev, secondsLeft: prev.totalSeconds || 10 } : prev));
+        return;
+      }
     }
 
     setActiveUndo(null);

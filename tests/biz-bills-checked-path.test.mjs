@@ -231,6 +231,41 @@ let invId;
   check('two undos of one counter sale at once put the stock back once', stockOf('soap') === 50 && [u1, u2].filter(u => u.undone).length === 1,
     `${stockOf('soap')} ${JSON.stringify([u1, u2])}`);
 }
+// ── Third independent check (10 Dec 2026) ──────────────────────────────────
+{
+  const { recordCounterSale, undoCounterSale } = await import('../src/lib/inventory-stock.js');
+  const { createClient } = await import('./mock-supabase.mjs');
+  freshShop();
+  const db = createClient('x', 'y');
+  const sale = await recordCounterSale(db, 'ws1', { clientSaleId: 'c2', items: [{ name: 'Soap', qty: 2 }], totalAmount: 80 });
+  mockDb.failQueries.add('inventory_items');
+  const u = await undoCounterSale(db, 'ws1', sale.sale.id);
+  mockDb.failQueries.delete('inventory_items');
+  check('an undo that cannot put the stock back says so (not "undone")', u.ok === false && u.error === 'stock_not_returned' && stockOf('soap') === 48,
+    `${stockOf('soap')} ${JSON.stringify(u)}`);
+  const again = await undoCounterSale(db, 'ws1', sale.sale.id);
+  check('tapping undo again finishes it', again.ok && stockOf('soap') === 50, `${stockOf('soap')} ${JSON.stringify(again)}`);
+  const third = await undoCounterSale(db, 'ws1', sale.sale.id);
+  check('a further undo changes nothing', third.ok && third.returned === 0 && stockOf('soap') === 50, `${stockOf('soap')}`);
+
+  // A cancel recorded by older code (record with a random id) is not repeated.
+  freshShop();
+  const o = (await (await POST(req('POST', bill))).json()).data.id;
+  await PATCH(req('PATCH', { id: o, status: 'paid' }));
+  await PATCH(req('PATCH', { id: o, status: 'cancelled' }));
+  for (const m of mockDb.tables.stock_movements) if (m.reason === 'invoice_cancel') m.id = 'older-random-' + m.item_id;
+  const r = await (await PATCH(req('PATCH', { id: o, status: 'cancelled' }))).json();
+  check('cancelling again after an older-style return gives nothing back twice', stockOf('soap') === 50 && stockOf('rice') === 20,
+    `${stockOf('soap')} ${stockOf('rice')} ${JSON.stringify(r.stock)}`);
+
+  const src = fs.readFileSync('src/app/b/counter/page.jsx', 'utf8');
+  check('the counter screen tells the shopkeeper when undo failed', src.includes("t('undoFailed')"));
+  const inv = fs.readFileSync('src/app/b/invoices/page.jsx', 'utf8');
+  check('the stock check is offered on any cancelled sales bill, not only right after cancelling',
+    !inv.includes("{stockRetry && selectedInv.status === 'cancelled'") && inv.includes("t('checkStockBack')"));
+  const lib = fs.readFileSync('src/lib/inventory-stock.js', 'utf8');
+  check('stock code never writes into rows the database handed back', !/\.current_stock = res\.balance/.test(lib));
+}
 {
   const src = fs.readFileSync('src/app/b/invoices/page.jsx', 'utf8');
   check('a half-done cancel can be finished from the bill', src.includes("t('returnStockAgain')"));

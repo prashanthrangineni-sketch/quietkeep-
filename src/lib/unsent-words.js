@@ -15,6 +15,8 @@ export const UNSENT = {
   network: 'Network problem. Your words are in the box below — tap Send to try again.',
   // A second sentence arrived while the first was still being saved.
   busy: 'Still saving the last one. Your new words are in the box below — tap Send when it is done.',
+  // ...and once that save has finished.
+  busy_done: 'Done with the last one. Your new words are in the box below — tap Send.',
   // A tap turn ended with nothing heard (the phone's own recogniser).
   nothing_heard: 'I did not hear anything. Tap the mic and try again.',
 };

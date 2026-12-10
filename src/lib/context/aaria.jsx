@@ -1255,6 +1255,8 @@ export function AariaProvider({ children }) {
       await askBrain(text, auto ? { answering: true, auto_turn: true } : null);
     } finally {
       submittingRef.current = false;
+      // The "still saving" note is out of date once the save is done.
+      setError((e) => (e === UNSENT.busy ? UNSENT.busy_done : e));
     }
   }, [here, pathname, router, say, stopAll, askBrain, scheduleConversationReopen, voiceLang]);
 

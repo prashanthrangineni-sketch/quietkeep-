@@ -50,6 +50,8 @@ test('Aaria hands unsaved words back on every failure path', () => {
   assert.match(saveFail, /setUnsent\(\{ text, at: Date\.now\(\) \}\);\s*setError\(UNSENT\.save_failed\)/);
   assert.match(a, /\} catch \{\n\s*setUnsent\(\{ text, at: Date\.now\(\) \}\);\n\s*setError\(UNSENT\.network\);/);
   assert.match(a, /if \(submittingRef\.current\) \{[\s\S]{0,200}if \(!autoTurnRef\.current\) \{ setUnsent\(\{ text, at: Date\.now\(\) \}\); setError\(UNSENT\.busy\); \}/);
+  assert.match(a, /submittingRef\.current = false;\n\s*\/\/[^\n]*\n\s*setError\(\(e\) => \(e === UNSENT\.busy \? UNSENT\.busy_done : e\)\);/);
+  assert.match(UNSENT.busy_done, /box below/);
   assert.match(a, /shouldSayNothingHeard\(\{ auto: autoTurnRef\.current, conversation: conversationActiveRef\.current, errored \}\)/);
   assert.match(a, /let errored = false;/);
   assert.match(a, /if \(ev\.error !== 'no-speech' && ev\.error !== 'aborted'\) errored = true;/);

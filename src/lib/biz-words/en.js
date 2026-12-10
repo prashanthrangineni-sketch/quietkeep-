@@ -1447,6 +1447,8 @@ const words = {
     print: "Print",
     whatsapp: "Send on WhatsApp",
     close: "Close",
+    totalChanged: "The order changed on another phone. Check the new total and tap Bill again.",
+    keyTaken: "This bill could not be finished: a sale with its number already exists. Ask the shop owner to check the day's sales.",
   },
 };
 

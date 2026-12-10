@@ -15,6 +15,8 @@ process.env.SUPABASE_SERVICE_ROLE_KEY = 'service_role_test_secret';
 const { mockDb } = await import('./mock-supabase.mjs');
 const B = await import('../src/app/api/business/tables/bill/route.js');
 const L = await import('../src/lib/table-bill.js');
+const { tableSaleId } = await import('../src/lib/table-sale.js');
+const C = await import('../src/app/api/business/counter/route.js');
 const { receiptLines } = await import('../src/lib/biz-bill.js');
 
 let pass = 0, fail = 0;
@@ -34,13 +36,15 @@ const T1 = U(1), T2 = U(2), O1 = U(11), O2 = U(12), OX = U(19), OEMPTY = U(14);
 const ERR = (message, code = 'P0001') => ({ data: null, error: { code, message } });
 let roles, missing;
 const T = () => mockDb.tables;
+const stock = (id) => T().inventory_items.find((i) => i.id === id).current_stock;
 const paise = (l) => Math.round(Math.round(Number(l.unit_price) * 100) * Math.round(Number(l.quantity) * 1000) / 1000);
 
 function fresh() {
   mockDb.reset();
   missing = false;
   for (const k of ['business_tables', 'business_table_orders', 'business_table_order_items', 'business_sales', 'business_ledger', 'inventory_items']) T()[k] = T()[k] || [];
-  for (const k of ['business_tables', 'business_table_orders', 'business_table_order_items', 'business_sales']) T()[k] = [];
+  for (const k of ['business_tables', 'business_table_orders', 'business_table_order_items', 'business_sales', 'business_ledger', 'stock_movements', 'inventory_items']) T()[k] = [];
+  T().inventory_items.push({ id: 'coffee', workspace_id: 'ws1', name: 'Coffee', current_stock: 10, status: 'active' }, { id: 'idli', workspace_id: 'ws1', name: 'Idli', current_stock: 50, status: 'active' });
   T().business_workspaces.push(
     { id: 'ws1', owner_user_id: 'u1', name: 'Sri Sai Tiffins', upi_id: 'srisai@upi', customer_languages: ['te'], phone: '9000000000', secret_note: 'not for receipts' },
     { id: 'ws2', owner_user_id: 'u9', name: 'Other' });
@@ -58,7 +62,7 @@ function fresh() {
   const line = (id, order, name, price, q, status = 'sent', item_id = null) => ({ id: U(id), order_id: order, workspace_id: order === OX ? 'ws2' : 'ws1', item_id, name, unit_price: price, quantity: q, status, created_at: new Date(Date.now() + id).toISOString() });
   T().business_table_order_items.push(
     line(101, O1, 'Idli', 30, 2), line(102, O1, 'Dosa', 1, 0.575), line(103, O1, 'Tea', 12, 1, 'cancelled'), line(104, O1, 'Vada', 25, 1, 'new'),
-    line(105, O2, 'Coffee', 20, 1), line(106, OEMPTY, 'Gone', 10, 1, 'cancelled'), line(109, OX, 'Their dish', 99, 1));
+    line(105, O2, 'Coffee', 20, 2, 'sent', 'coffee'), line(106, OEMPTY, 'Gone', 10, 1, 'cancelled'), line(109, OX, 'Their dish', 99, 1));
   // Stand-in for table_order_bill (same rules as the SQL).
   mockDb.rpcHandlers.table_order_bill = (a) => {
     if (missing) return { data: null, error: { code: 'PGRST202', message: 'Could not find the function public.table_order_bill' } };
@@ -70,6 +74,7 @@ function fresh() {
     const live = T().business_table_order_items.filter((l) => l.order_id === o.id && l.status !== 'cancelled');
     if (!live.length) return ERR('nothing_to_bill');
     const total = live.reduce((s, l) => s + paise(l), 0) / 100;
+    if (a.p_expected_total !== null && a.p_expected_total !== undefined && Math.round(a.p_expected_total * 100) !== Math.round(total * 100)) return ERR('total_changed');
     Object.assign(o, { status: 'billed', closed_at: new Date().toISOString(), closed_by: a.p_user, bill_total: total, payment_mode: a.p_payment_mode, sale_id: null });
     return { data: { status: 'billed', order_id: o.id, table_id: o.table_id, total, payment_mode: a.p_payment_mode, sale_id: null, lines: live.length }, error: null };
   };
@@ -81,7 +86,7 @@ function fresh() {
   check('the bill leaves out cancelled dishes and rounds each dish to the paisa (₹1 × 0.575 is ₹0.58)', r.total === 60.58 && r.items.length === 2 && r.items[0].total_price === 0.58 && r.items[1].item_id === 'i1' && !('item_id' in r.items[0]));
   check('the receipt lines add up to the bill total', receiptLines({ items: r.items }).reduce((s, l) => s + Math.round(l.amount * 100), 0) === 6058);
   check('an old counter receipt (no stored line amount) still rounds exactly', receiptLines({ items: [{ name: 'X', quantity: 0.575, unit_price: 1 }] })[0].amount === 0.58);
-  check('the sale key is the order, so a retry finds the same sale', L.billClientId(O1.toUpperCase()) === `table:${O1}`);
+  check('the sale key is the order, so a retry finds the same sale', L.billClientId(O1.toUpperCase()) === `table:${O1}` && tableSaleId(O1.toUpperCase()) === tableSaleId(O1) && /^[0-9a-f-]{36}$/.test(tableSaleId(O1)));
   check('the bill step or columns missing are recognised', L.billMissing({ code: 'PGRST202', message: 'Could not find the function public.table_order_bill' }) && L.billMissing({ code: '42703', message: 'column business_table_orders.sale_id does not exist' }) && !L.billMissing({ code: '23505', message: 'dup' }));
 }
 
@@ -121,12 +126,55 @@ function fresh() {
   check('if the sale cannot be saved the bill is not called done (no made-up sale)', r.status === 500 && r.json.error === 'bill_not_saved' && o.status === 'billed' && o.sale_id == null && T().business_sales.length === 0, JSON.stringify(r.json));
   const g = await call('GET', undefined, `?table_id=${T2}`);
   const all = await call('GET');
-  check('...the table and the Tables screen show "bill not finished"', g.json.unfinished.length === 1 && g.json.unfinished[0].order_id === O2 && g.json.unfinished[0].total === 20 && all.json.unfinished.some((u) => u.table_id === T2));
+  check('...and nothing was taken from stock or booked as income', stock('coffee') === 10 && T().business_ledger.length === 0 && T().stock_movements.length === 0);
+  check('...the table and the Tables screen show "bill not finished"', g.json.unfinished.length === 1 && g.json.unfinished[0].order_id === O2 && g.json.unfinished[0].total === 40 && all.json.unfinished.some((u) => u.table_id === T2));
   mockDb.failInserts.delete('business_sales');
   const fin = await call('POST', { order_id: O2, payment_mode: 'upi' });
   check('"Finish the bill" records the sale once, with the payment mode chosen at billing', fin.status === 200 && fin.json.sale?.payment_mode === 'cash' && T().business_sales.length === 1 && T().business_table_orders.find((x) => x.id === O2).sale_id === T().business_sales[0].id);
   const g2 = await call('GET', undefined, `?table_id=${T2}`);
   check('...and then nothing is left to finish', g2.json.unfinished.length === 0);
+  check('...stock taken once (10 → 8) and income booked once', stock('coffee') === 8 && T().business_ledger.filter((x) => x.amount === 40).length === 1);
+  const fin2 = await call('POST', { order_id: O2, payment_mode: 'cash' });
+  check('finishing again changes nothing', fin2.status === 200 && stock('coffee') === 8 && T().business_ledger.length === 1 && T().business_sales.length === 1);
+}
+
+// ── Stock or income not saved: the bill stays unfinished, Finish does the rest once ──
+{
+  fresh(); mockDb.mockUser = { id: 'u1', email: 'owner@example.com' };
+  mockDb.failInserts.add('stock_movements'); mockDb.failInserts.add('business_ledger');
+  const r = await call('POST', { order_id: O2, payment_mode: 'upi' });
+  const o = T().business_table_orders.find((x) => x.id === O2);
+  check('if the stock could not be taken, the bill is not called done', r.status === 500 && r.json.error === 'bill_not_saved' && o.sale_id == null && stock('coffee') === 10 && T().business_sales.length === 1);
+  mockDb.failInserts.delete('stock_movements');
+  const r2 = await call('POST', { order_id: O2, payment_mode: 'upi' });
+  check('if the income could not be booked, the bill is still not done (stock now taken once)', r2.status === 500 && o.sale_id == null && stock('coffee') === 8);
+  mockDb.failInserts.delete('business_ledger');
+  const r3 = await call('POST', { order_id: O2, payment_mode: 'upi' });
+  check('Finish then books the income; stock is not taken again; one sale', r3.status === 200 && o.sale_id === T().business_sales[0].id && stock('coffee') === 8 && T().business_ledger.length === 1 && T().business_sales.length === 1);
+}
+
+// ── A sale that is not this bill's is never accepted ──────────────────────
+{
+  fresh(); mockDb.mockUser = { id: 'u2', email: 'w@example.com' };
+  const planted = await C.POST(new Request('http://localhost/api/business/counter', { method: 'POST', headers: { Authorization: 'Bearer t', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ client_sale_id: `table:${O2}`, items: [{ name: 'Coffee', quantity: 1, unit_price: 1 }] }) }));
+  check('the counter refuses a sale key that belongs to a table bill', planted.status === 400 && T().business_sales.length === 0);
+  T().business_sales.push({ id: tableSaleId(O2), workspace_id: 'ws1', client_sale_id: `table:${O2}`, items: [], total_amount: 1, payment_mode: 'cash', status: 'completed', source: 'table' });
+  const r = await call('POST', { order_id: O2, payment_mode: 'cash' });
+  check('a stored sale that does not match the bill is refused; nothing is taken or booked', r.status === 409 && r.json.error === 'bill_key_taken' && T().business_table_orders.find((x) => x.id === O2).sale_id == null && stock('coffee') === 10 && T().business_ledger.length === 0);
+}
+
+// ── The total the waiter saw ───────────────────────────────────────────────
+{
+  fresh(); mockDb.mockUser = { id: 'u2', email: 'w@example.com' };
+  const r = await call('POST', { order_id: O1, payment_mode: 'cash', expected_total: 60 });
+  check('if the order changed since the waiter looked, nothing is billed', r.status === 409 && r.json.error === 'total_changed' && T().business_table_orders.find((x) => x.id === O1).status === 'open');
+  const ok = await call('POST', { order_id: O1, payment_mode: 'cash', expected_total: 85.58 });
+  check('...with the right total it bills', ok.status === 200 && ok.json.sale.total_amount === 85.58);
+  // The counter's undo (owner) takes a table bill back; it is then not offered for printing.
+  T().business_sales[0].status = 'cancelled';
+  const g = await call('GET', undefined, `?table_id=${T1}`);
+  check('a bill taken back is not offered as the last bill', g.json.last === null);
 }
 
 // ── Who may bill ───────────────────────────────────────────────────────────
@@ -155,7 +203,7 @@ function fresh() {
   const sql = fs.readFileSync(new URL('../supabase/migrations/20261210200000_restaurant_table_bill.sql', import.meta.url), 'utf8');
   check('billing locks the table first, so no dish is added or changed while it bills', /perform 1 from business_tables where id = v_order\.table_id for update/.test(sql));
   check('the database adds up each dish rounded to the paisa, without cancelled ones', /sum\(round\(unit_price \* quantity, 2\)\)/.test(sql) && /status <> 'cancelled'/.test(sql));
-  check('only the server can bill (phones cannot call the step)', /revoke all on function public\.table_order_bill\(uuid, uuid, text, uuid\) from public, anon, authenticated/.test(sql) && /grant execute on function public\.table_order_bill\(uuid, uuid, text, uuid\) to service_role/.test(sql));
+  check('only the server can bill (phones cannot call the step)', /revoke all on function public\.table_order_bill\(uuid, uuid, text, uuid, numeric\) from public, anon, authenticated/.test(sql) && /grant execute on function public\.table_order_bill\(uuid, uuid, text, uuid, numeric\) to service_role/.test(sql));
   check('a billed order always has its total and payment mode', /check \(status <> 'billed' or \(bill_total is not null and payment_mode is not null\)\)/.test(sql));
   const comp = fs.readFileSync(new URL('../src/components/biz/TableBill.jsx', import.meta.url), 'utf8');
   check('the bill asks before closing the table and shows the UPI QR on a UPI bill', /window\.confirm\(t\('confirm'/.test(comp) && /<PayQr /.test(comp));

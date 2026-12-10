@@ -42,7 +42,8 @@ export default function TableBill({ tableId, tableName, order, total, canBill, a
       const res = await fetch(API, {
         method: 'POST',
         headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ order_id: orderId, payment_mode: payMode }),
+        // A new bill carries the total the waiter confirmed; "Finish" does not.
+        body: JSON.stringify({ order_id: orderId, payment_mode: payMode, ...(ask ? { expected_total: Number(total) } : {}) }),
       });
       const json = await res.json().catch(() => null);
       if (res.ok && json?.ok && json.sale) {
@@ -55,6 +56,8 @@ export default function TableBill({ tableId, tableName, order, total, canBill, a
         setMsg(t('notReady'));
       } else if (res.status < 500 && typeof json?.error === 'string') {
         setMsg(json.error === 'nothing_to_bill' ? t('nothingToBill')
+          : json.error === 'total_changed' ? t('totalChanged')
+          : json.error === 'bill_key_taken' ? t('keyTaken')
           : json.error === 'order_closed' || json.error === 'order_not_found' ? t('orderClosed')
           : t('notBilled'));
       } else {
@@ -96,10 +99,10 @@ export default function TableBill({ tableId, tableName, order, total, canBill, a
       {unfinished.map((u) => (
         <div key={u.order_id} role="alert" data-testid="bill-unfinished" style={{ padding: 12, borderRadius: 12, border: '2px solid #b45309', marginBottom: 10 }}>
           <div style={{ fontWeight: 700 }}>{t('unfinished', { amount: inr(u.total, { decimals: 2 }), mode: u.payment_mode === 'upi' ? t('upi') : t('cash') })}</div>
-          <button type="button" onClick={() => bill(u.order_id, u.payment_mode, false)} disabled={busy} data-testid="bill-finish"
+          {canBill && <button type="button" onClick={() => bill(u.order_id, u.payment_mode, false)} disabled={busy} data-testid="bill-finish"
             style={{ ...btn, marginTop: 8, width: '100%', background: '#b45309', color: '#fff', border: 'none' }}>
             {busy ? t('saving') : t('finish')}
-          </button>
+          </button>}
         </div>
       ))}
 

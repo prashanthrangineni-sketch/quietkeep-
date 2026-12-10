@@ -20,6 +20,7 @@ export function billSaleItems(lines) {
     const p = linePaise(l);
     paise += p;
     items.push({
+      ...(l.id ? { line_id: String(l.id) } : {}),
       ...(l.item_id ? { item_id: String(l.item_id) } : {}),
       name: String(l.name || ''),
       quantity: Number(l.quantity),

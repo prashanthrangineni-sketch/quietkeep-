@@ -30,8 +30,11 @@ create index if not exists business_table_orders_unfinished_idx
 -- Answers { status: 'billed' | 'already', order_id, table_id, total, payment_mode, sale_id }.
 -- 'already': this order was billed before (a retry); its stored total and
 -- payment mode are returned, whatever this call asked for.
+-- p_expected_total: the total the waiter saw. If given and the dishes now add
+-- up to something else (another phone changed the order), nothing is billed.
+drop function if exists public.table_order_bill(uuid, uuid, text, uuid);
 create or replace function public.table_order_bill(
-  p_workspace_id uuid, p_order_id uuid, p_payment_mode text, p_user uuid
+  p_workspace_id uuid, p_order_id uuid, p_payment_mode text, p_user uuid, p_expected_total numeric default null
 ) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare v_order record; v_total numeric; v_n int;
@@ -56,6 +59,9 @@ begin
   select count(*), coalesce(sum(round(unit_price * quantity, 2)), 0) into v_n, v_total
     from business_table_order_items where order_id = p_order_id and status <> 'cancelled';
   if v_n = 0 then raise exception 'nothing_to_bill' using errcode = 'P0001'; end if;
+  if p_expected_total is not null and round(p_expected_total, 2) <> v_total then
+    raise exception 'total_changed' using errcode = 'P0001';
+  end if;
 
   update business_table_orders
      set status = 'billed', closed_at = now(), closed_by = p_user, updated_at = now(),
@@ -65,5 +71,5 @@ begin
     'total', v_total, 'payment_mode', p_payment_mode, 'sale_id', null, 'lines', v_n);
 end $$;
 
-revoke all on function public.table_order_bill(uuid, uuid, text, uuid) from public, anon, authenticated;
-grant execute on function public.table_order_bill(uuid, uuid, text, uuid) to service_role;
+revoke all on function public.table_order_bill(uuid, uuid, text, uuid, numeric) from public, anon, authenticated;
+grant execute on function public.table_order_bill(uuid, uuid, text, uuid, numeric) to service_role;

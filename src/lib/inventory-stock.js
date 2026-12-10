@@ -197,7 +197,11 @@ export async function decrementStockForSale(db, workspaceId, lineItems, options 
     return { updated: 0, missed: 0, movements: [] };
   }
 
-  const { referenceId = null, reason = 'sale', paymentMode = 'cash' } = options;
+  const { referenceId = null, reason = 'sale', paymentMode = 'cash', onceKey = null } = options;
+  // onceKey(line) → a fixed text per line: each stock record then gets a fixed
+  // id, so running this again (to finish a half-done sale) changes stock once.
+  const fixedId = (li, why, itemId) => (onceKey ? returnRecordId(why, `${referenceId}:${onceKey(li)}`, itemId) : undefined);
+  const done = (res) => res.ok || (onceKey && res.duplicate);
 
   // Fetch all inventory items for this workspace. A failed read is an
   // error, not "nothing in stock" (it used to report a quiet miss).
@@ -271,9 +275,9 @@ export async function decrementStockForSale(db, workspaceId, lineItems, options 
         if (!ingMatch) continue;
 
         const res = await moveStock(db, workspaceId, ingMatch.id, -totalIngredientQty,
-          { reason: 'recipe_sale', referenceId });
-        if (!res.ok) { errors++; console.error('[stock] not changed:', res.error); continue; }
-        movements.push(res.mvt);
+          { reason: 'recipe_sale', referenceId, id: fixedId(li, 'recipe_sale', `${ingMatch.id}:${rawRecipe.indexOf(ingredient)}`) });
+        if (!done(res)) { errors++; console.error('[stock] not changed:', res.error); continue; }
+        if (res.mvt) movements.push(res.mvt);
         recipeUpdated++;
       }
 
@@ -285,9 +289,9 @@ export async function decrementStockForSale(db, workspaceId, lineItems, options 
     } else {
       // Standard packaged item (no recipe): decrement its own stock directly
       const res = await moveStock(db, workspaceId, match.id, -qty,
-        { reason: reason || 'sale', referenceId, extra: { last_sale_at: nowIso } });
-      if (!res.ok) { errors++; console.error('[stock] not changed:', res.error); continue; }
-      movements.push(res.mvt);
+        { reason: reason || 'sale', referenceId, extra: { last_sale_at: nowIso }, id: fixedId(li, reason || 'sale', match.id) });
+      if (!done(res)) { errors++; console.error('[stock] not changed:', res.error); continue; }
+      if (res.mvt) movements.push(res.mvt);
       updated++;
     }
   }

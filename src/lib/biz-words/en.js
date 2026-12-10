@@ -420,6 +420,9 @@ const words = {
     qaComply: "GST dates",
   },
   invoices: {
+    hsnPh: "HSN / SAC code (if any)",
+    hsn: "HSN code",
+    hsnBad: "HSN/SAC code must be 4, 6 or 8 digits.",
     permsFailed: "Could not check what you are allowed to do, so bill buttons are hidden. Check the internet.",
     checkStockBack: "Check this bill's stock was put back",
     stockReturnedNow: "The stock for this bill has been put back.",
@@ -483,6 +486,10 @@ const words = {
     saveFailed: "The bill was not saved. Check the internet and try again.",
   },
   bill: {
+    taxInvoice: "TAX INVOICE",
+    billTitle: "BILL",
+    hsn: "HSN/SAC",
+    placeOfSupply: "Place of supply",
     business: "Business",
     date: "Date: {date}",
     due: "Pay by: {date}",

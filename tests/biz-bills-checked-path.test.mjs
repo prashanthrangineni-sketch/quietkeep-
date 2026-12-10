@@ -34,6 +34,9 @@ function freshShop() {
     { id: 'soap', workspace_id: 'ws1', name: 'Soap', current_stock: 50 },
     { id: 'rice', workspace_id: 'ws1', name: 'Rice 1kg', current_stock: 20 },
   );
+  // The bill-number counter (next_invoice_number, readiness item 3).
+  let last = 0;
+  mockDb.rpcHandlers.next_invoice_number = () => ({ data: ++last, error: null });
 }
 const bill = {
   customer_name: 'Lakshmi', invoice_type: 'sales',

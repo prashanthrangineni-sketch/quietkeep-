@@ -420,6 +420,9 @@ const words = {
     qaComply: "GST తేదీలు",
   },
   invoices: {
+    hsnPh: "HSN / SAC కోడ్ (ఉంటే)",
+    hsn: "HSN కోడ్",
+    hsnBad: "HSN/SAC కోడ్ 4, 6 లేదా 8 అంకెలు ఉండాలి.",
     permsFailed: "మీకు ఏమి అనుమతి ఉందో చూడలేకపోయాం, అందుకే బిల్లు బటన్లు దాచబడ్డాయి. ఇంటర్నెట్ చూడండి.",
     checkStockBack: "ఈ బిల్లు స్టాక్ తిరిగి చేరిందో చూడండి",
     stockReturnedNow: "ఈ బిల్లు స్టాక్ తిరిగి చేర్చబడింది.",
@@ -483,6 +486,10 @@ const words = {
     saveFailed: "బిల్లు సేవ్ కాలేదు. ఇంటర్నెట్ చూసి మళ్ళీ ప్రయత్నించండి.",
   },
   bill: {
+    taxInvoice: "పన్ను ఇన్‌వాయిస్",
+    billTitle: "బిల్లు",
+    hsn: "HSN/SAC",
+    placeOfSupply: "సరఫరా స్థలం",
     business: "వ్యాపారం",
     date: "తేదీ: {date}",
     due: "కట్టాల్సిన తేదీ: {date}",

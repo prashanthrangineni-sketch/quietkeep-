@@ -12,6 +12,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 import { bizT, bizDate, inr, normalizeBizLang, BIZ_FONT_URL, BIZ_FONT_STACK } from './biz-lang.js';
+import { stateName } from './gst-place-of-supply.js';
 
 export function escHtml(s) {
   return String(s ?? '')
@@ -39,9 +40,18 @@ export function buildInvoiceHTML(inv, ws, lang = 'en') {
   const statusKey = `st_${inv?.status || 'draft'}`;
   const statusText = t(statusKey) === statusKey ? (inv?.status || '') : t(statusKey);
 
-  const rows = (inv?.line_items || []).map((i) =>
+  // GST invoice details (CGST Rules, rule 46): the document is a "Tax
+  // Invoice" when the shop has a GSTIN, each line shows its HSN/SAC code when
+  // one was given, and the place of supply is printed.
+  const lines = inv?.line_items || [];
+  const showHsn = lines.some((i) => String(i?.hsn || '').trim() !== '');
+  const docTitle = ws?.gstin ? t('taxInvoice') : t('billTitle');
+  const pos = inv?.place_of_supply ? String(inv.place_of_supply) : '';
+  const posText = pos ? `${stateName(pos) || ''} (${pos})`.trim() : '';
+  const rows = lines.map((i) =>
     '<tr>' +
     '<td>' + esc(i.name) + '</td>' +
+    (showHsn ? '<td style="text-align:center">' + esc(i.hsn || '') + '</td>' : '') +
     '<td style="text-align:center">' + esc(i.qty) + ' ' + esc(unit(i.unit)) + '</td>' +
     '<td style="text-align:right">' + money(i.rate) + '</td>' +
     '<td style="text-align:center">' + esc(i.gst_rate) + '%</td>' +
@@ -88,6 +98,7 @@ ${fontLink}
     ${ws?.address ? `<div class="meta">${esc(ws.address)}</div>` : ''}
   </div>
   <div>
+    <div class="meta" style="text-align:right;font-weight:800;letter-spacing:.04em;color:#1a1a1a">${esc(docTitle)}</div>
     <div class="inv-num">${esc(inv?.invoice_number || '')}</div>
     <div class="meta" style="text-align:right">${esc(t('date', { date: day(inv?.invoice_date) }))}</div>
     ${inv?.due_date ? `<div class="meta" style="text-align:right">${esc(t('due', { date: day(inv.due_date) }))}</div>` : ''}
@@ -107,11 +118,13 @@ ${fontLink}
     ${inv?.customer_phone ? `<p>☎ ${esc(inv.customer_phone)}</p>` : ''}
     ${inv?.customer_gstin ? `<p>GSTIN: ${esc(inv.customer_gstin)}</p>` : ''}
     ${inv?.customer_address ? `<p>${esc(inv.customer_address)}</p>` : ''}
+    ${posText ? `<p>${esc(t('placeOfSupply'))}: ${esc(posText)}</p>` : ''}
   </div>
 </div>
 <table>
   <thead><tr>
     <th>${esc(t('description'))}</th>
+    ${showHsn ? `<th style="text-align:center">${esc(t('hsn'))}</th>` : ''}
     <th style="text-align:center">${esc(t('qty'))}</th>
     <th style="text-align:right">${esc(t('rate'))}</th>
     <th style="text-align:center">${esc(t('gst'))}</th>

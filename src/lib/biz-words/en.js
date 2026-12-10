@@ -1254,6 +1254,7 @@ const words = {
     serverError: "Something went wrong. The order below is what is saved now.",
     unknownResult: "Not sure this was saved. The order below is the latest. You can send a dish again: it will not be added twice.",
     lineGone: "This dish is not on the order any more.",
+    itemPriceInvalid: "This dish's price under Stock is not a valid price. Fix it under Stock first.",
   },
 };
 

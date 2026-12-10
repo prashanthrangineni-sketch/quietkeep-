@@ -24,7 +24,7 @@ const missing = (e) => ordersMissing(e) || tablesMissing(e)
 // What a function refused, by the name it raised.
 const REFUSALS = {
   table_not_found: 404, item_not_found: 404, line_not_found: 404, order_not_found: 404,
-  price_missing: 400, price_invalid: 400, too_many_lines: 400,
+  price_missing: 400, price_invalid: 400, item_price_invalid: 400, too_many_lines: 400,
   order_closed: 409, line_cancelled: 409, line_id_taken: 409, line_sent: 403,
 };
 function refusal(e) {

@@ -127,6 +127,7 @@ already voice intents in `/api/voice/capture` (step 4).
 | `/b/ledger` | khata | Open; Brain (ledger credit / debit: spoken yes) |
 | `/b/collections` | dues | Open; Brain (app queries) |
 | `/b/team` | staff | Open |
+| `/b/tables` | restaurant tables | not by voice yet: tap from More (restaurants only) |
 | `/b/team/invite` | invite staff | Open team; sending an invite is a tap |
 | `/b/attendance` | attendance | Open; Brain (attendance: spoken yes) |
 | `/b/payroll` | payroll | Open; Brain (draft pay summary; paying is never by voice) |

@@ -309,6 +309,12 @@ let invId;
   check('undo waits for offline sales being sent, so it never arrives before its sale',
     page.includes('if (syncRef.current) await syncRef.current;'));
   check('sending offline sales clears only what was sent', page.includes('!sent.has(q.client_sale_id)'));
+  {
+    // The sync marker must be cleared even when the queue is empty (seventh check).
+    const body = page.slice(page.indexOf('const run = (async () => {'), page.indexOf('syncRef.current = run;'));
+    check('an empty offline sync does not block every later sync',
+      body.indexOf('await Promise.resolve();') > -1 && body.indexOf('await Promise.resolve();') < body.indexOf('return;'));
+  }
 }
 {
   const src = fs.readFileSync('src/app/b/invoices/page.jsx', 'utf8');

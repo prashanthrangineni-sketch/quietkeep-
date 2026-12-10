@@ -21,7 +21,10 @@
 -- moment (two tabs, the navbar's repair and a repeat create) could each add
 -- the owner's staff row. No duplicates existed on the live database on
 -- 10 Dec 2026 (checked), so the rule can be added as is. Invites not yet
--- accepted (user_id empty) are not affected. The server treats "already
+-- accepted (user_id empty) can be created as before; claiming them at
+-- sign-in goes row by row and skips a shop the person is already in
+-- (claim-membership), and a second invite to the same shop answers 409
+-- (accept-invite). The server treats "already
 -- there" (23505) as success (ensureOwnerRow in src/lib/shop-details.js).
 -- Safe to run twice.
 

@@ -217,5 +217,36 @@ function fresh() {
   check('the migration allows one staff row per person per shop', /create unique index if not exists business_members_workspace_user_key\s+on public\.business_members \(workspace_id, user_id\)\s+where user_id is not null;/.test(mig));
 }
 
+// ── Staff sign-in claiming under the one-row-per-shop rule ─────────────────
+{
+  const CLAIM = await import('../src/app/api/business/claim-membership/route.js');
+  mockDb.reset();
+  mockDb.mockUser = { id: 'u9', phone: '919876543210', email: null };
+  const M = mockDb.tables.business_members;
+  M.push({ id: 'm1', workspace_id: 'W', user_id: null, phone: '9876543210', name: 'Asha' });
+  M.push({ id: 'm2', workspace_id: 'W', user_id: null, phone: '+91 98765 43210', name: 'Asha again' });
+  M.push({ id: 'm3', workspace_id: 'W3', user_id: null, phone: '09876543210', name: 'Asha' });
+  M.push({ id: 'm4', workspace_id: 'W2', user_id: 'u9', phone: '9876543210', name: 'Asha (already in)' });
+  M.push({ id: 'm5', workspace_id: 'W2', user_id: null, phone: '9876543210', name: 'Asha dup' });
+  const r = await CLAIM.POST(req('/api/business/claim-membership', {}));
+  const j = await r.json();
+  const mineNow = M.filter(m => m.user_id === 'u9');
+  const perShop = new Map(); for (const m of mineNow) perShop.set(m.workspace_id, (perShop.get(m.workspace_id) || 0) + 1);
+  check('signing in claims one row in each shop, never two in one shop, and other shops are not blocked',
+    r.status === 200 && j.claimed === 2 && j.skipped === 2 && perShop.get('W') === 1 && perShop.get('W3') === 1 && perShop.get('W2') === 1,
+    `${r.status} ${JSON.stringify(j)} ${JSON.stringify([...perShop])}`);
+  // The database refusing one claim (23505) skips that shop only.
+  mockDb.reset();
+  mockDb.mockUser = { id: 'u9', phone: '919876543210', email: null };
+  mockDb.tables.business_members.push({ id: 'n1', workspace_id: 'A', user_id: null, phone: '9876543210' },
+    { id: 'n2', workspace_id: 'B', user_id: null, phone: '9876543210' });
+  const src = fs.readFileSync('src/app/api/business/claim-membership/route.js', 'utf8');
+  check('a refused claim (already in that shop) is skipped, not an error for every shop',
+    /if \(updErr && updErr\.code === '23505'\) \{ taken\.add\(m\.workspace_id\); skipped\+\+; continue; \}/.test(src) && !/\.in\('id', ids\)/.test(src));
+  const acc = fs.readFileSync('src/app/api/business/team/accept-invite/route.js', 'utf8');
+  check('accepting a second invite to the same shop answers 409 in plain words', /error\.code === '23505'[\s\S]{0,120}already_member[\s\S]{0,120}status: 409/.test(acc));
+  mockDb.mockUser = { id: 'u1', email: 'owner@example.com' };
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);

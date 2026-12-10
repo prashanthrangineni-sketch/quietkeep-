@@ -103,8 +103,10 @@ for (const page of ['src/app/b/invoices/page.jsx', 'src/app/b/ledger/page.jsx', 
     /if \(error\) \{ alert\(status === 403 \? tr\('noAccess'\) : tr\('saveFailed'\)\); return; \}/.test(led));
   const inv = fs.readFileSync('src/app/b/invoices/page.jsx', 'utf8');
   check('bills: New, Mark paid, Mark sent and Cancel are each gated by a permission',
-    inv.includes("{canDo('billing', 'create') && <button") && (inv.match(/canDo\('billing', 'create'\) && \(/g) || []).length === 2
+    inv.includes("{canDo('billing', 'create') && <button") && (inv.match(/canDo\('billing', 'edit'\) && \(/g) || []).length === 2
     && inv.includes("canDo('billing', 'delete') && ("));
+  check('bills: a status change the database silently refuses (0 rows) is reported',
+    (inv.match(/if \(error \|\| !changed\?\.length\) \{ alert\(t\('noPermissionChange'\)\); return; \}/g) || []).length === 3);
 }
 {
   const src = fs.readFileSync('src/app/b/invoices/page.jsx', 'utf8');
@@ -165,6 +167,9 @@ for (const [page, table] of [['src/app/b/attendance/page.jsx', 'attendance_logs'
   res = await payrollPost(req({ ...month, net_salary: 1 }));
   check('a paid month cannot be made again (it used to reset to pending)',
     res.status === 409 && mockDb.tables.payroll_records[0].payment_status === 'paid' && mockDb.tables.payroll_records[0].net_salary === 9500);
+
+  res = await payrollPost(req({ ...month, id: mockDb.tables.payroll_records[0].id, net_salary: 999 }));
+  check('a paid month cannot be rewritten by its id either', res.status === 409 && mockDb.tables.payroll_records[0].net_salary === 9500);
 
   res = await payrollPost(req({ action: 'mark_paid', member_id: 'm1', pay_period_start: '2026-11-01' }));
   check('mark paid for a month never generated says so (no silent success)', res.status === 404);

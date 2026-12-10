@@ -605,12 +605,14 @@ export default function InvoicesPage() {
               </button>
             </div>
             <div style={{ display:'flex', gap:8 }}>
-              {selectedInv.status !== 'paid' && selectedInv.status !== 'cancelled' && canDo('billing', 'create') && (
+              {selectedInv.status !== 'paid' && selectedInv.status !== 'cancelled' && canDo('billing', 'edit') && (
                 <button onClick={async () => {
-                  const { error } = await supabase.from('business_invoices').update({
+                  // A write the database refuses changes 0 rows without an
+                  // error, so check that the bill really changed.
+                  const { data: changed, error } = await supabase.from('business_invoices').update({
                     status:'paid', amount_paid:selectedInv.total_amount, amount_due:0,
-                  }).eq('id', selectedInv.id);
-                  if (error) { alert(t('noPermissionChange')); return; }
+                  }).eq('id', selectedInv.id).select('id');
+                  if (error || !changed?.length) { alert(t('noPermissionChange')); return; }
                   setSelectedInv({ ...selectedInv, status:'paid' });
                   loadInvoices(workspace.id);
                 }} style={{ flex:1, padding:'12px', borderRadius:10, border:'none',
@@ -619,10 +621,10 @@ export default function InvoicesPage() {
                   {t('markPaid')}
                 </button>
               )}
-              {selectedInv.status === 'draft' && canDo('billing', 'create') && (
+              {selectedInv.status === 'draft' && canDo('billing', 'edit') && (
                 <button onClick={async () => {
-                  const { error } = await supabase.from('business_invoices').update({ status:'sent' }).eq('id', selectedInv.id);
-                  if (error) { alert(t('noPermissionChange')); return; }
+                  const { data: changed, error } = await supabase.from('business_invoices').update({ status:'sent' }).eq('id', selectedInv.id).select('id');
+                  if (error || !changed?.length) { alert(t('noPermissionChange')); return; }
                   setSelectedInv({ ...selectedInv, status:'sent' });
                   loadInvoices(workspace.id);
                 }} style={{ flex:1, padding:'12px', borderRadius:10,
@@ -634,8 +636,8 @@ export default function InvoicesPage() {
               {selectedInv.status !== 'cancelled' && canDo('billing', 'delete') && (
               <button onClick={async () => {
                 if (!confirm(t('confirmCancel'))) return;
-                const { error } = await supabase.from('business_invoices').update({ status:'cancelled' }).eq('id', selectedInv.id);
-                if (error) { alert(t('noPermissionChange')); return; }
+                const { data: changed, error } = await supabase.from('business_invoices').update({ status:'cancelled' }).eq('id', selectedInv.id).select('id');
+                if (error || !changed?.length) { alert(t('noPermissionChange')); return; }
                 setView('list'); loadInvoices(workspace.id);
               }} style={{ width:42, padding:'12px', borderRadius:10,
                 border:'1px solid rgba(239,68,68,0.2)', background:'rgba(239,68,68,0.06)',

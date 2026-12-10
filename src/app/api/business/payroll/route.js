@@ -37,9 +37,13 @@ export async function POST(req) {
     // Cross-tenant guard: an id, if supplied, must belong to this workspace.
     if (body.id) {
       const { data: existing } = await db
-        .from('payroll_records').select('workspace_id').eq('id', body.id).maybeSingle();
+        .from('payroll_records').select('workspace_id,payment_status').eq('id', body.id).maybeSingle();
       if (existing && existing.workspace_id !== ctx.workspace.id) {
         return Response.json({ error: 'Forbidden' }, { status: 403 });
+      }
+      // A paid month is final, however it is addressed.
+      if (existing && existing.payment_status === 'paid') {
+        return Response.json({ error: 'This month is already paid' }, { status: 409 });
       }
     }
 

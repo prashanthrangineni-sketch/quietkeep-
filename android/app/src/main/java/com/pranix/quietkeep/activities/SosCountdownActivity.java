@@ -19,7 +19,6 @@ import android.os.Bundle;
 import android.os.CountDownTimer;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
-import android.telecom.TelecomManager;
 import android.telephony.SmsManager;
 import android.util.Log;
 import android.view.Gravity;
@@ -190,14 +189,6 @@ public class SosCountdownActivity extends Activity {
             KeyguardManager km = (KeyguardManager) getSystemService(Context.KEYGUARD_SERVICE);
             locked = km != null && km.isKeyguardLocked();
         } catch (Exception ignored) { /* treated as unlocked: the normal dialler */ }
-        // Android 10 and later name the phone's own emergency dialler (any
-        // maker); older phones and makers without it get the stock one.
-        if (locked && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            try {
-                TelecomManager tm = (TelecomManager) getSystemService(Context.TELECOM_SERVICE);
-                if (tm != null && openDialler(tm.createLaunchEmergencyDialerIntent("112"))) return;
-            } catch (Exception e) { Log.e(TAG, "no emergency dialler from Telecom", e); }
-        }
         if (locked && openDialler(new Intent("com.android.phone.EmergencyDialer.DIAL", Uri.parse("tel:112")))) return;
         if (openDialler(new Intent(Intent.ACTION_DIAL, Uri.parse("tel:112")))) return;
         if (detailView != null) detailView.setText("Could not open the dialler. Dial 112.");

@@ -384,6 +384,10 @@ export default function Dashboard() {
   // True only when the person set "Remind at" by hand. A time guessed from
   // the words (English-only parseDateTime) is a hint on screen, never sent.
   const [remindAtTouched, setRemindAtTouched] = useState(false);
+  // The same flag for callbacks made in an earlier render (the recogniser's
+  // onresult): a guessed time must never replace a time picked by hand.
+  const remindAtTouchedRef = useRef(false);
+  useEffect(() => { remindAtTouchedRef.current = remindAtTouched; }, [remindAtTouched]);
   const [contactInfo, setContactInfo] = useState('');
   const [showContactPicker, setShowContactPicker] = useState(false);
   const [assistMode, setAssistMode] = useState('note');
@@ -481,7 +485,7 @@ export default function Dashboard() {
       const detectedDate = parseDateTime(transcript);
       const detectedCategory = detectCategory(transcript);
       const detected = [];
-      if (detectedDate) { setRemindAt(detectedDate); detected.push('reminder time'); }
+      if (detectedDate && !remindAtTouchedRef.current) { setRemindAt(detectedDate); detected.push('reminder time'); }
       if (detectedCategory !== 'note') { setAssistMode(detectedCategory); detected.push('type -> ' + detectedCategory); }
       if (detected.length > 0) { setAutoDetected(detected.join(' / ')); setTimeout(() => setAutoDetected(null), 4000); }
     };
@@ -561,7 +565,7 @@ export default function Dashboard() {
     setContent(val);
     if (val.length > 8) {
       const detectedDate = parseDateTime(val);
-      if (detectedDate) { setRemindAt(detectedDate); setAutoDetected('reminder time auto-detected'); setTimeout(() => setAutoDetected(null), 3000); }
+      if (detectedDate && !remindAtTouchedRef.current) { setRemindAt(detectedDate); setAutoDetected('reminder time auto-detected'); setTimeout(() => setAutoDetected(null), 3000); }
     }
   }
 

@@ -76,6 +76,9 @@ test('dashboard: Voice starts Aaria; only a hand-set "Remind at" is sent', () =>
   assert.match(d, /onChange=\{e => \{ setRemindAt\(e\.target\.value\); setRemindAtTouched\(!!e\.target\.value\); \}\}/);
   assert.match(d, /if \(!remindAtTouched \|\| !remindAt\) return \{\};/);
   assert.equal((d.match(/\.\.\.chosenTimeField\(\)/g) || []).length, 2);   // the save and the fingerprint re-send
-  // the words' guessed time (parseDateTime) only fills the box; it never marks it as hand-set
+  // the words' guessed time (parseDateTime) only fills the box; it never marks it as
+  // hand-set, and never replaces a time picked by hand
+  assert.equal((d.match(/if \(detectedDate && !remindAtTouchedRef\.current\) \{ setRemindAt\(detectedDate\);/g) || []).length, 2);
+  assert.equal((d.match(/if \(detectedDate\) \{ setRemindAt/g) || []).length, 0);
   assert.doesNotMatch(d, /setRemindAt\(detectedDate\);[^\n]*setRemindAtTouched\(true\)/);
 });

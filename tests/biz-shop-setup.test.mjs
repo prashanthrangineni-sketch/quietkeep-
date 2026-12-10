@@ -121,12 +121,72 @@ function fresh() {
   check('Shop details no longer makes the owner staff row from the phone', !/from\('business_members'\)\s*\.insert/.test(page));
   check('editing and creating go to the server, and a failure is shown',
     page.includes("saveShop('/api/business/workspace', updateBody)") && page.includes("saveShop('/api/business/workspace/create'")
-    && page.includes("t('failedWhy'") && /if \(res\.ok && json\?\.data\) return json\.data;/.test(page));
+    && page.includes("t('failedWhy'") && /if \(res\.ok && json\?\.data\) return json;/.test(page));
+  check('a new-shop save that finds the person already has a shop says so (not "ready")',
+    page.includes("if (made.existing) {") && page.includes("t('alreadyHaveShop'"));
+  const nav = fs.readFileSync('src/components/biz/BizNavbar.jsx', 'utf8');
+  check('the navbar no longer writes staff rows from the phone; the server makes a missing owner row',
+    !/from\('business_members'\)\s*\.insert/.test(nav) && nav.includes("fetch('/api/business/workspace/owner-row'"));
   const lang = fs.readFileSync('src/components/biz/BizLanguageSettings.jsx', 'utf8');
   check('the customer-language switch saves through the server', lang.includes('saveCustomerLangsViaServer(accessToken, next)'));
   const sql = fs.readFileSync('supabase/migrations/20261210140000_business_shop_details_server_only.sql', 'utf8');
   check('the database step takes away direct shop writes from signed-in users',
     /revoke insert, update on public\.business_workspaces from anon, authenticated;/.test(sql));
+}
+
+
+// ── Second round: fixes from the independent check ─────────────────────────
+{
+  const { tenDigitPhone } = await import('../src/lib/shop-details.js');
+  check('half a location is refused, even when only one side is sent', !!cleanShopDetails({ lat: null }).error
+    && !!cleanShopDetails({ lng: '' }).error && !!cleanShopDetails({ lat: 17 }).error && !cleanShopDetails({ lat: null, lng: null }).error);
+  check('phone numbers starting with 91 keep their digits', tenDigitPhone('9123456789') === '9123456789'
+    && tenDigitPhone('+91 98765 43210') === '9876543210' && tenDigitPhone('919876543210') === '9876543210' && tenDigitPhone('') === null);
+  check('PAN is checked, logo must be an https link, GSTIN must be text',
+    !!cleanShopDetails({ pan: '123' }).error && cleanShopDetails({ pan: 'abcde1234f' }).fields?.pan === 'ABCDE1234F'
+    && !!cleanShopDetails({ logo_url: 'javascript:alert(1)' }).error && !!cleanShopDetails({ gstin: 123456789012345 }).error);
+  check('garbage customer languages are refused, not saved as English', !!cleanShopDetails({ customer_languages: 'te' }).error
+    && !!cleanShopDetails({ customer_languages: null }).error && !!cleanShopDetails({ customer_languages: [5] }).error);
+
+  fresh();
+  const shopBefore = { ...shop() };
+  const half = await WS.POST(req('/api/business/workspace', { lat: null }));
+  check('the edit route refuses half a location and changes nothing', half.status === 400 && shop().lat === shopBefore.lat && shop().lng === shopBefore.lng);
+
+  mockDb.reset();
+  const r = await CREATE.POST(req('/api/business/workspace/create', { name: 'S', phone: '9123456789' }));
+  check('a new owner\'s staff phone starting with 91 is kept whole', r.status === 200 && mockDb.tables.business_members[0].phone === '9123456789', mockDb.tables.business_members[0]?.phone);
+
+  // Two taps at once while the owner row fails: nobody is told "created".
+  mockDb.reset();
+  mockDb.failInserts.add('business_members');
+  const [x, y] = await Promise.all([
+    CREATE.POST(req('/api/business/workspace/create', { name: 'Twin' })),
+    CREATE.POST(req('/api/business/workspace/create', { name: 'Twin' })),
+  ]);
+  mockDb.failInserts.clear();
+  check('two taps at once when the shop cannot be set up: neither says it worked', x.status === 500 && y.status === 500
+    && mockDb.tables.business_workspaces.length === 0, `${x.status} ${y.status} ${mockDb.tables.business_workspaces.length}`);
+  check('...and no owner rows were left behind', mockDb.tables.business_members.length === 0);
+
+  // Owner-row repair through the server.
+  const OWN = await import('../src/app/api/business/workspace/owner-row/route.js');
+  mockDb.reset();
+  mockDb.tables.business_workspaces.push({ id: 'old', owner_user_id: 'u1', name: 'Old Shop', created_at: '2026-03-23T00:00:00Z' });
+  const o1 = await OWN.POST(req('/api/business/workspace/owner-row', {}));
+  const o2 = await OWN.POST(req('/api/business/workspace/owner-row', {}));
+  check('an old shop without an owner row gets one from the server, once', o1.status === 200 && o2.status === 200
+    && mockDb.tables.business_members.length === 1 && mockDb.tables.business_members[0].role === 'owner'
+    && mockDb.tables.business_members[0].workspace_id === 'old');
+  mockDb.reset();
+  const none = await OWN.POST(req('/api/business/workspace/owner-row', {}));
+  check('someone with no shop gets 404 and nothing is written', none.status === 404 && mockDb.tables.business_members.length === 0);
+  // An older shop found by a repeat create gets its owner row repaired.
+  mockDb.reset();
+  mockDb.tables.business_workspaces.push({ id: 'old', owner_user_id: 'u1', name: 'Old Shop', created_at: '2026-03-23T00:00:00Z' });
+  const rep = await CREATE.POST(req('/api/business/workspace/create', { name: 'Old Shop' }));
+  check('a repeat create for an old shop answers "existing" and repairs its owner row', rep.status === 200
+    && (await rep.json()).existing && mockDb.tables.business_members.length === 1);
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

@@ -118,7 +118,13 @@ const countdown = read(J + 'activities/SosCountdownActivity.java')
 
 test('the Emergency screen is never covered by the fingerprint prompt', () => {
   // On /emergency the gate shows the lock screen (with its own SOS) instead of asking.
-  assert.match(gate, /if \(!ask && typeof window !== 'undefined' && \/\^\\\/emergency\\\/\?\$\/\.test\(window\.location\.pathname\)\) \{\s*setStatus\('locked'\);\s*return;/)
+  // On /emergency the gate never prompts: unlocked recently, the Emergency
+  // screen; otherwise the lock screen.
+  const branch = gate.slice(gate.indexOf("if (!ask && typeof window !== 'undefined' && /^\\/emergency"), gate.indexOf('const allowed = await checkBiometricGate()'))
+  assert.ok(branch.length > 0)
+  assert.match(branch, /wasUnlockedRecently\(BACKGROUND_LOCK_MS\)/)
+  assert.match(branch, /setStatus\(recent \? 'unlocked' : 'locked'\);\s*return;/)
+  assert.doesNotMatch(branch, /checkBiometricGate|promptBiometric|authenticate/)
   assert.match(gate, /onClick=\{\(\) => runGate\(\{ ask: true \}\)\}/)   // "Try Again" still asks
   assert.match(gate, /<SosOnLock \/>/)
 })
@@ -137,5 +143,19 @@ test('the SOS countdown always offers a call to 112 (signed out there are no con
   assert.match(countdown, /call112\.setText\("Call 112 now"\)/)
   assert.match(countdown, /root\.addView\(call112\)/)
   assert.match(countdown, /new Intent\(Intent\.ACTION_DIAL, Uri\.parse\("tel:112"\)\)/)
+  // Locked phone: the emergency dialler, which opens over the lock screen.
+  assert.match(countdown, /if \(locked && openDialler\(new Intent\("com\.android\.phone\.EmergencyDialer\.DIAL", Uri\.parse\("tel:112"\)\)\)\) return;/)
+  // The screen scrolls, so large text never pushes the buttons off it.
+  assert.match(countdown, /scroll\.addView\(root,[\s\S]*setContentView\(scroll\)/)
   assert.match(countdown, /No emergency contacts saved, so no SMS was sent\. Tap \\"Call 112 now\\"\./)
+})
+
+test('a recent unlock is read back after a reload (kept on the phone)', () => {
+  const lock = read('src/lib/biometricLock.ts')
+  assert.match(lock, /export async function wasUnlockedRecently\(withinMs: number\)/)
+  assert.match(lock, /Preferences\.get\(\{ key: PREF_LAST_AUTH_KEY \}\)/)
+})
+
+test('no stray screenshots in the repository root', () => {
+  for (const f of ['sos_.png', 'sos_login.png', 'sos_biz-login.png', 'sos_emergency.png']) assert.equal(existsSync(new URL('../' + f, import.meta.url)), false, f)
 })

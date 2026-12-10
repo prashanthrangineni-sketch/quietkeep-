@@ -89,10 +89,17 @@ export default function BiometricGate({ children }) {
         return;
       }
       // Opened on the Emergency screen (an SOS link, or a reload there): the
-      // fingerprint prompt must not cover it. Show the lock screen, which has
-      // its own SOS button needing no fingerprint; "Try Again" asks for it.
+      // fingerprint prompt must not cover it. Unlocked within the last few
+      // minutes (the same time the app stays open in the background): show
+      // the Emergency screen. Otherwise the lock screen, which has its own
+      // SOS button needing no fingerprint; "Try Again" asks for it.
       if (!ask && typeof window !== 'undefined' && /^\/emergency\/?$/.test(window.location.pathname)) {
-        setStatus('locked');
+        let recent = false;
+        try {
+          const { wasUnlockedRecently } = await import('@/lib/biometricLock');
+          recent = typeof wasUnlockedRecently === 'function' && await wasUnlockedRecently(BACKGROUND_LOCK_MS);
+        } catch { recent = false; }
+        setStatus(recent ? 'unlocked' : 'locked');
         return;
       }
       const allowed = await checkBiometricGate();

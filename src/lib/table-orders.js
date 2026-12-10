@@ -69,7 +69,11 @@ export function lineName(name) {
 
 /** One dish's amount in paise: price × quantity, rounded to the paisa (as the database does). */
 export function linePaise(l) {
-  return Math.round(Math.round(Number(l.unit_price) * 100) * Number(l.quantity));
+  // Whole paise × whole thousandths of a unit, so no decimal error creeps in
+  // (₹1.00 × 0.575 is 57.5 paise, rounded up to 58, as Postgres rounds).
+  const paise = Math.round(Number(l.unit_price) * 100);
+  const milli = Math.round(Number(l.quantity) * 1000);
+  return Math.round((paise * milli) / 1000);
 }
 
 /** The running total of an order in rupees: each dish rounded to the paisa, then added. Cancelled dishes are left out. */

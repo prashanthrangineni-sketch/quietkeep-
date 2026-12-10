@@ -141,6 +141,9 @@ begin
     if v_item.selling_price is null then
       raise exception 'price_missing' using errcode = 'P0001';
     end if;
+    if v_item.selling_price < 0 or v_item.selling_price > 1000000 then
+      raise exception 'item_price_invalid' using errcode = 'P0001';
+    end if;
     v_name := left(regexp_replace(btrim(v_item.name), '\s+', ' ', 'g'), 80);
     v_price := v_item.selling_price;
   end if;

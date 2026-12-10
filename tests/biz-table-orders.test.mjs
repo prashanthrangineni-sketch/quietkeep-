@@ -158,6 +158,13 @@ const orders = () => mockDb.tables.business_table_orders;
     L.orderTotal([{ unit_price: 0.1, quantity: 3 }, { unit_price: 0.2, quantity: 1 }, { unit_price: 99, quantity: 1, status: 'cancelled' }]) === 0.5);
   check('each dish is rounded to the paisa before adding (₹9.99 × ½ twice is ₹10.00, as on the bill)',
     L.orderTotal([{ unit_price: 9.99, quantity: 0.5 }, { unit_price: 9.99, quantity: 0.5 }]) === 10);
+  // Same rounding as the database for every price ₹0.01–₹20 × quantities 0.001–3 (round half away from zero, exact).
+  let mism = 0;
+  for (let p = 1; p <= 2000; p += 7) for (let q = 1; q <= 3000; q += 13) {
+    const exact = (BigInt(p) * BigInt(q) * 2n + 1000n) / 2000n;   // paise, half up, in whole numbers
+    if (L.linePaise({ unit_price: p / 100, quantity: q / 1000 }) !== Number(exact)) mism++;
+  }
+  check('each dish rounds exactly as the database does (₹1.00 × 0.575 is ₹0.58)', mism === 0 && L.linePaise({ unit_price: 1, quantity: 0.575 }) === 58, String(mism));
   check('the item list shows active items, sorted, with their price', JSON.stringify(L.menuItems([{ id: 'b', name: 'Tea', selling_price: '12.50' }, { id: 'a', name: 'Dosa', selling_price: null, status: 'active' }, { id: 'c', name: 'Gone', status: 'inactive' }]))
     === JSON.stringify([{ id: 'a', name: 'Dosa', price: null, unit: null }, { id: 'b', name: 'Tea', price: 12.5, unit: null }]));
   const ids = new Set(Array.from({ length: 50 }, () => L.newLineId({ getRandomValues: (b) => { for (let i = 0; i < b.length; i++) b[i] = Math.floor(Math.random() * 256); } })));

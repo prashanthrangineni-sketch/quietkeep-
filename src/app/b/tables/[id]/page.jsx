@@ -71,6 +71,7 @@ export default function TableOrderPage() {
     if (k === 'line_not_found') return t('lineGone');
     if (k === 'item_not_found') return t('itemGone');
     if (k === 'price_missing') return t('priceMissing');
+    if (k === 'item_price_invalid') return t('itemPriceInvalid');
     if (k === 'price_invalid') return t('priceInvalid');
     if (k === 'quantity_invalid') return t('qtyInvalid');
     if (k === 'name_required') return t('nameRequired');

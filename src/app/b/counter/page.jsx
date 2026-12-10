@@ -228,7 +228,8 @@ export default function CounterPage() {
 
     (async () => {
       loadOfflineQueue();
-      const ws = await resolveWorkspace(supabase, user.id, 'id');
+      // The whole shop row: the receipt needs its name, phone, GSTIN and language.
+      const ws = await resolveWorkspace(supabase, user.id, '*');
       if (ws) {
         setWorkspace(ws);
         await loadCounterData(accessToken, ws.id);

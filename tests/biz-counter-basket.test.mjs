@@ -111,6 +111,8 @@ const basket = (extra = {}) => ({
   check('a refused basket is given back', page.includes('else setBasket(lines);'));
   check('Undo puts back every item of a basket', page.includes('const line = lines.find((l) => l.item.id === it.id);'));
   check('a typed sale that is refused is no longer dropped quietly', (page.match(/t\('saleNotAllowed'\)/g) || []).length >= 2);
+  check('the counter loads the whole shop row, so the receipt has the shop name and language',
+    page.includes("resolveWorkspace(supabase, user.id, '*')"));
   check('the receipt can be printed and sent on WhatsApp', page.includes('buildCounterReceiptHTML(') && page.includes('buildCounterReceiptText('));
 }
 

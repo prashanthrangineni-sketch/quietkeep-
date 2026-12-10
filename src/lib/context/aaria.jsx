@@ -33,6 +33,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 import { createContext, useContext, useState, useRef, useCallback, useEffect, useMemo } from 'react';
+import { UNSENT, shouldSayNothingHeard } from '@/lib/unsent-words';
 import { usePathname, useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/context/auth';
 import { useLanguage } from '@/lib/context/language';
@@ -263,6 +264,9 @@ export function AariaProvider({ children }) {
   const [transcript, setTranscript] = useState('');
   const [reply, setReply] = useState(null);
   const [error, setError] = useState('');
+  // RV-QK-2: words that could not be saved, handed back to the dock's text box.
+  // `at` makes the same words twice in a row still count as a new hand-back.
+  const [unsent, setUnsent] = useState(null);   // {text, at} or null
   const [wakeInfo, setWakeInfo] = useState(null);
   const [notice, setNotice] = useState(null);   // {text, count} or null
   // Which listener heard the last turn - shown in the dock so "did Aaria hear
@@ -881,7 +885,8 @@ export function AariaProvider({ children }) {
       }
       endFiller();   // the reply is here: the thinking sound stops now
       if (!res.ok || !json) {
-        setError('I could not save that. It is still in the box — try again.');
+        setUnsent({ text, at: Date.now() });
+        setError(UNSENT.save_failed);
         setStatus('idle');
         reportOutcome(outcomeFromCapture(null, false));
         return;
@@ -1091,7 +1096,8 @@ export function AariaProvider({ children }) {
         } catch { /* arming is best-effort; the keep is already saved */ }
       }
     } catch {
-      setError('Network problem. Nothing was lost — try again.');
+      setUnsent({ text, at: Date.now() });
+      setError(UNSENT.network);
       setStatus('idle');
       reportOutcome(outcomeFromCapture(null, false));
     } finally {
@@ -1122,7 +1128,13 @@ export function AariaProvider({ children }) {
   // ── the single entry point for everything Aaria hears or is typed ──────────
   const submit = useCallback(async (raw) => {
     const text = String(raw || '').trim();
-    if (!text || submittingRef.current) return;
+    if (!text) return;
+    if (submittingRef.current) {
+      // A second sentence while the first is still being saved. Aaria's own
+      // turns (auto) are dropped as before; the person's words are kept.
+      if (!autoTurnRef.current) { setUnsent({ text, at: Date.now() }); setError(UNSENT.busy); }
+      return;
+    }
     // A turn Aaria opened herself can catch the tail of her own question.
     // Hearing her own words is not an answer.
     const auto = autoTurnRef.current;
@@ -1301,6 +1313,7 @@ export function AariaProvider({ children }) {
     let silenceTimer = null;
     let maxTimer = null;
     let finished = false;
+    let errored = false;     // an error the person was already told about
 
     const clearTimers = () => {
       if (silenceTimer) { clearTimeout(silenceTimer); silenceTimer = null; }
@@ -1359,6 +1372,7 @@ export function AariaProvider({ children }) {
     };
 
     rec.onerror = (ev) => {
+      if (ev.error !== 'no-speech' && ev.error !== 'aborted') errored = true;
       listeningRef.current = false;
       clearTimers();
       setStatus('idle');
@@ -1384,6 +1398,10 @@ export function AariaProvider({ children }) {
           setTranscript(text);
           submit(text);
         } else {
+          // RV-QK-2: a tap that heard nothing says so (it used to end in silence).
+          if (shouldSayNothingHeard({ auto: autoTurnRef.current, conversation: conversationActiveRef.current, errored })) {
+            setError(UNSENT.nothing_heard);
+          }
           handleSilence();
         }
       }
@@ -1759,10 +1777,11 @@ export function AariaProvider({ children }) {
     notice, here, silent, signedIn, heardBy, micLive, choices, choose,
     submit, say, stopAll, startListening, toggleListening,
     setError, setReply,
+    unsent,
     conversationMode: conversationActive,
     conversationSetting,
     startConversationMode,
-  }), [status, open, interim, transcript, reply, error, wakeInfo, hotwordOn, notice, heardBy, micLive, choices, choose,
+  }), [status, open, interim, transcript, reply, error, unsent, wakeInfo, hotwordOn, notice, heardBy, micLive, choices, choose,
     here, silent, signedIn, submit, say, stopAll, startListening, toggleListening,
     conversationActive, conversationSetting, startConversationMode]);
 
@@ -1781,6 +1800,7 @@ export function useAaria() {
       submit: async () => { }, say: () => { }, stopAll: () => { },
       startListening: () => { }, toggleListening: () => { },
       setError: () => { }, setReply: () => { },
+      unsent: null,
       conversationMode: false,
       conversationSetting: false,
       startConversationMode: () => { },

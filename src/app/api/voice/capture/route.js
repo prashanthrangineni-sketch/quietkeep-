@@ -1856,8 +1856,11 @@ export async function POST(request) {
       domainType: workspace_id ? 'business' : 'personal',
     }).catch(() => null)
 
-    try {
-      const { data: rem } = await supabase
+    // RV-QK-2: the reminder row used to be inserted once, and a refused insert
+    // ({error}, which does not throw) went unnoticed. Now an error is seen,
+    // logged, and tried once more; the keep's own reminder_at still arms the
+    // alarm if both tries fail (src/lib/reminder-voice.js reads keeps too).
+    const reminderInsert = () => supabase
         .from('reminders')
         .insert({
           user_id:       user.id,
@@ -1877,9 +1880,16 @@ export async function POST(request) {
         })
         .select('*')
         .maybeSingle()
-      reminderRow = rem
-    } catch (remErr) {
-      console.error('[capture] reminders table insert failed:', remErr)
+    // Only a refusal or a throw is retried: an accepted insert is never sent
+    // twice, even if it returned no row, so a reminder can't be saved twice.
+    for (let attempt = 1, saved = false; attempt <= 2 && !saved; attempt++) {
+      try {
+        const { data: rem, error: remErr } = await reminderInsert()
+        if (remErr) console.error(`[capture] reminders insert refused (try ${attempt}):`, remErr.message || remErr)
+        else { reminderRow = rem; saved = true }
+      } catch (remErr) {
+        console.error(`[capture] reminders insert failed (try ${attempt}):`, remErr)
+      }
     }
   }
 

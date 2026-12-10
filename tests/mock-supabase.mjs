@@ -61,6 +61,7 @@ function createQueryBuilder(table) {
   let orderCol = null;
   let orderAsc = true;
   let limitVal = null;
+  let rangeVal = null;
 
   const builder = {
     select(cols, opts = {}) {
@@ -143,7 +144,7 @@ function createQueryBuilder(table) {
     },
     order(col, opts = {}) { orderCol = col; orderAsc = opts.ascending !== false; return builder; },
     limit(n) { limitVal = n; return builder; },
-    range() { return builder; },
+    range(from, to) { rangeVal = [from, to]; return builder; },
     single() { isSingle = true; return builder; },
     maybeSingle() { isMaybeSingle = true; return builder; },
     then(resolve, reject) {
@@ -246,6 +247,9 @@ function createQueryBuilder(table) {
           if (a[orderCol] > b[orderCol]) return orderAsc ? 1 : -1;
           return 0;
         });
+      }
+      if (rangeVal !== null) {
+        rows = rows.slice(rangeVal[0], rangeVal[1] + 1);
       }
       if (limitVal !== null) {
         rows = rows.slice(0, limitVal);

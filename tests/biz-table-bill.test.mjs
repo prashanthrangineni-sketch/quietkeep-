@@ -203,6 +203,31 @@ const billIt = (orderId, mode, extra = {}) => call('POST', { order_id: orderId, 
   check('if the shop\'s items cannot be read, no sale is recorded without its stock; the bill waits to be finished', r.status === 500 && r.json.error === 'bill_not_saved' && !called && T().business_sales.length === 0 && T().business_table_orders.find((x) => x.id === O2).sale_id == null, JSON.stringify(r.json));
 }
 
+// ── A shop with more than 1,000 items: every one is read ─────────────────
+{
+  fresh(); mockDb.mockUser = { id: 'u1', email: 'owner@example.com' };
+  const many = [];
+  for (let i = 0; i < 2500; i++) many.push({ id: `a${String(i).padStart(5, '0')}`, workspace_id: 'ws1', name: `Thing ${i}`, current_stock: 5 });
+  // Coffee sorts after all of them, so it is on the third page.
+  T().inventory_items.find((x) => x.id === 'coffee').id = 'zcoffee';
+  T().business_table_order_items.find((l) => l.id === U(105)).item_id = 'zcoffee';
+  T().inventory_items.push(...many);
+  const r = await billIt(O2, 'cash');
+  check('a dish whose item is past the first 1,000 still takes its stock', r.status === 200 && stock('zcoffee') === 8, JSON.stringify(r.json));
+}
+{
+  fresh(); mockDb.mockUser = { id: 'u1', email: 'owner@example.com' };
+  for (let i = 0; i < 1500; i++) T().inventory_items.push({ id: `a${String(i).padStart(5, '0')}`, workspace_id: 'ws1', name: `Thing ${i}`, current_stock: 5 });
+  let calls = 0;
+  const realFrom = mockDb.failQueries;
+  const orig = Set.prototype.has;
+  // The second page of items fails.
+  mockDb.failQueries = new (class extends Set { has(t) { if (t === 'inventory_items' && ++calls === 2) return true; return orig.call(this, t); } })();
+  const r = await billIt(O2, 'cash');
+  mockDb.failQueries = realFrom;
+  check('if any page of items cannot be read, nothing is recorded and the bill waits to be finished', r.status === 500 && T().business_sales.length === 0 && stock('coffee') === 10 && T().business_table_orders.find((x) => x.id === O2).sale_id == null, JSON.stringify(r.json));
+}
+
 // ── A sale taken back with the counter's undo ─────────────────────────────
 {
   fresh(); mockDb.mockUser = { id: 'u2', email: 'w@example.com' };
@@ -291,9 +316,7 @@ const billIt = (orderId, mode, extra = {}) => call('POST', { order_id: orderId, 
   const comp = fs.readFileSync(new URL('../src/components/biz/TableBill.jsx', import.meta.url), 'utf8');
   check('the bill asks before closing the table and shows the UPI QR on a UPI bill', /window\.confirm\(t\('confirm'/.test(comp) && /<PayQr /.test(comp));
   check('an unclear answer never says "billed"; the to-finish list decides', /setMsg\(t\('notSure'\)\)/.test(comp) && /data-testid="bill-finish"/.test(comp));
-  check('a waiter whose screen was out of date is told what was really billed', /json\.already && ask/.test(comp) && /t\('alreadyBilled'/.test(comp));
-  const saleSrc = fs.readFileSync(new URL('../src/lib/table-sale.js', import.meta.url), 'utf8');
-  check('every shop item is read for the stock, page by page (not only the first 1,000)', /\.range\(from, from \+ 999\)/.test(saleSrc) && /\.order\('id'/.test(saleSrc));
+  check('a waiter whose screen was out of date is told, on the receipt itself, what was really billed', /already: !!\(json\.already && ask\)/.test(comp) && /receipt\.already && \(/.test(comp) && /data-testid="bill-already"/.test(comp));
   check('a new bill sends the dishes the waiter saw and their total', /expected_lines: \(lines \|\| \[\]\)\.map/.test(comp) && /expected_total: Number\(total\)/.test(comp));
   const page = fs.readFileSync(new URL('../src/app/b/tables/[id]/page.jsx', import.meta.url), 'utf8');
   check('the table screen shows the bill, and only to staff who may take orders', /<TableBill /.test(page) && /lines=\{live\}/.test(page) && /canBill=\{st\.can_take !== false\}/.test(page));

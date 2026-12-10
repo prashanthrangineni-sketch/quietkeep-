@@ -66,17 +66,18 @@ export function planTableStock(lines, inventory) {
  */
 export async function recordTableSale(db, workspaceId, p) {
   const orderId = String(p.orderId).toLowerCase();
-  // Every item of the shop, page by page (the database answers at most 1,000
-  // rows at a time). Without them the stock cannot be worked out: record nothing.
+  // Every item of the shop, page by page: the database may answer fewer rows
+  // than asked for, so only an empty page ends the reading. Without all of
+  // them the stock cannot be worked out: record nothing.
   const inventory = [];
-  for (let from = 0; ; from += 1000) {
+  for (let from = 0; ;) {
     const inv = await db.from('inventory_items')
       .select('id,name,sku,barcode,recipe').eq('workspace_id', workspaceId)
       .order('id', { ascending: true }).range(from, from + 999);
-    if (inv.error) return { ok: false, error: 'stock_not_read' };
-    inventory.push(...(inv.data || []));
-    if (!inv.data || inv.data.length < 1000) break;
-    if (from >= 50000) return { ok: false, error: 'stock_not_read' };
+    if (inv.error || !Array.isArray(inv.data)) return { ok: false, error: 'stock_not_read' };
+    if (inv.data.length === 0) break;
+    inventory.push(...inv.data);
+    from += inv.data.length;
   }
   const moves = planTableStock(p.items, inventory);
   const id = tableSaleId(orderId);

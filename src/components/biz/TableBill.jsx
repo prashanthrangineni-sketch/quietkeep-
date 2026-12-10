@@ -55,12 +55,10 @@ export default function TableBill({ tableId, tableName, order, lines, total, can
       });
       const json = await res.json().catch(() => null);
       if (res.ok && json?.ok && json.sale) {
-        setReceipt({ sale: json.sale, shop: json.shop });
-        // Someone else billed this table first (this screen was out of date):
-        // say what was actually billed, so the right amount is collected.
-        if (json.already && ask) {
-          setMsg(t('alreadyBilled', { amount: inr(json.sale.total_amount, { decimals: 2 }), mode: json.sale.payment_mode === 'upi' ? t('upi') : t('cash') }));
-        }
+        // Already billed before this tap (from another phone, or an earlier tap
+        // whose answer was lost): the receipt itself says so, with what was
+        // really billed, so the right amount is collected.
+        setReceipt({ sale: json.sale, shop: json.shop, already: !!(json.already && ask) });
       } else if (res.status === 401) {
         setMsg(t('signedOut'));
       } else if (res.status === 403) {
@@ -152,6 +150,11 @@ export default function TableBill({ tableId, tableName, order, lines, total, can
             style={{ background: 'var(--surface)', color: 'var(--text)', width: '100%', maxWidth: 500, borderRadius: '16px 16px 0 0', padding: 18, maxHeight: '85vh', overflowY: 'auto' }}>
             <div style={{ fontSize: 16, fontWeight: 800, marginBottom: 2 }}>{t('receiptTitle', { n: receiptNumber(receipt.sale), table: tableName || '' })}</div>
             <div style={{ fontSize: 12, color: 'var(--text-subtle)', marginBottom: 10 }}>{receipt.sale.payment_mode === 'upi' ? t('upi') : t('cash')}</div>
+            {receipt.already && (
+              <p role="alert" data-testid="bill-already" style={{ margin: '0 0 10px', padding: 10, borderRadius: 8, background: '#fef3c7', color: '#92400e', fontSize: 14, fontWeight: 700 }}>
+                {t('alreadyBilled', { amount: inr(receipt.sale.total_amount, { decimals: 2 }), mode: receipt.sale.payment_mode === 'upi' ? t('upi') : t('cash') })}
+              </p>
+            )}
             {receipt.sale.payment_mode === 'upi' && shop && (
               <PayQr ws={shop} amount={receipt.sale.total_amount} note={t('receiptTitle', { n: receiptNumber(receipt.sale), table: tableName || '' })} />
             )}

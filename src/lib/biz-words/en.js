@@ -1449,6 +1449,7 @@ const words = {
     close: "Close",
     totalChanged: "The order changed on another phone. Check the new total and tap Bill again.",
     keyTaken: "This bill could not be finished: a sale with its number already exists. Ask the shop owner to check the day's sales.",
+    billCancelled: "This bill was taken back (undone), so it is not shown again. Bill the table again if needed.",
   },
 };
 

@@ -14,7 +14,7 @@ import { buildCounterReceiptHTML, buildCounterReceiptText, receiptNumber, receip
 
 const API = '/api/business/tables/bill';
 
-export default function TableBill({ tableId, tableName, order, total, canBill, accessToken, onChanged, refreshKey }) {
+export default function TableBill({ tableId, tableName, order, lines, total, canBill, accessToken, onChanged, refreshKey }) {
   const { t } = useBizLang('tableBill');
   const [info, setInfo] = useState(null);        // { unfinished, last, shop }
   const [state, setState] = useState('loading'); // loading | ready | not_ready | error
@@ -42,8 +42,16 @@ export default function TableBill({ tableId, tableName, order, total, canBill, a
       const res = await fetch(API, {
         method: 'POST',
         headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
-        // A new bill carries the total the waiter confirmed; "Finish" does not.
-        body: JSON.stringify({ order_id: orderId, payment_mode: payMode, ...(ask ? { expected_total: Number(total) } : {}) }),
+        // A new bill carries the dishes and total the waiter confirmed, so a
+        // change made meanwhile on another phone is never billed unseen.
+        // "Finish" does not: that bill is already closed.
+        body: JSON.stringify({
+          order_id: orderId, payment_mode: payMode,
+          ...(ask ? {
+            expected_total: Number(total),
+            expected_lines: (lines || []).map((l) => ({ id: l.id, quantity: Number(l.quantity), unit_price: Number(l.unit_price) })),
+          } : {}),
+        }),
       });
       const json = await res.json().catch(() => null);
       if (res.ok && json?.ok && json.sale) {
@@ -58,6 +66,7 @@ export default function TableBill({ tableId, tableName, order, total, canBill, a
         setMsg(json.error === 'nothing_to_bill' ? t('nothingToBill')
           : json.error === 'total_changed' ? t('totalChanged')
           : json.error === 'bill_key_taken' ? t('keyTaken')
+          : json.error === 'bill_cancelled' ? t('billCancelled')
           : json.error === 'order_closed' || json.error === 'order_not_found' ? t('orderClosed')
           : t('notBilled'));
       } else {

@@ -1,16 +1,19 @@
 // src/app/api/business/tables/bill/route.js — the bill from a table
 // (readiness item 10, part 4).
-//   POST { order_id, payment_mode: 'cash' | 'upi' }   bill the table's order (billing create)
+//   POST { order_id, payment_mode: 'cash' | 'upi', expected_total, expected_lines }
+//                                                      bill the table's order (billing create);
+//                                                      expected_*: the dishes the waiter saw, needed
+//                                                      to bill an open order, not to finish a bill
 //   GET                                                every table with a bill not finished yet
 //   GET  ?table_id=…                                   bills of this table not finished yet,
 //                                                       and its latest bill, with the shop details
 //                                                       a receipt needs (billing create or view)
-// Billing is two steps. (1) One locked database step closes the order and
-// keeps its total and payment mode (migration 20261210200000). (2) The sale, the
-// stock it takes and its income are recorded by src/lib/table-sale.js, each
-// with a fixed id made from the order, so a retry does only what is missing
-// and never anything twice. The order keeps sale_id empty until all of (2)
-// has really happened; such a bill shows on the table screen as "Finish the bill".
+// Billing is two locked database steps (migration 20261210200000). (1) Close
+// the order and keep its total and payment mode, only if its dishes are still
+// the ones the waiter saw. (2) Record the sale, the stock it takes and its
+// income in one transaction (src/lib/table-sale.js): all or nothing, and the
+// order is marked finished (sale_id) in the same step. If (2) fails, the bill
+// shows on the table screen as "Finish the bill", which runs (2) again.
 export const dynamic = 'force-dynamic';
 import { requireBizPermission } from '@/lib/biz-rbac';
 import { createWriteClient } from '@/lib/supabase-bearer';
@@ -19,9 +22,21 @@ import { UUID, ordersMissing } from '@/lib/table-orders';
 import { billSaleItems, billMissing } from '@/lib/table-bill';
 
 const NOT_READY = () => Response.json({ error: 'bill_not_ready', message: 'Table bills need a database update first.' }, { status: 503 });
-const REFUSALS = { order_not_found: 404, order_closed: 409, nothing_to_bill: 409, payment_mode_invalid: 400, total_changed: 409 };
-const SALE_COLS = 'id,client_sale_id,items,total_amount,payment_mode,status,created_at';
+const REFUSALS = { order_not_found: 404, order_closed: 409, nothing_to_bill: 409, payment_mode_invalid: 400, total_changed: 409, expected_missing: 400 };
+const SALE_COLS = 'id,client_sale_id,items,total_amount,payment_mode,status,source,created_at';
 const SHOP_COLS = 'name,address,phone,gstin,upi_id,customer_languages';
+// [{ id, quantity, unit_price }] with real ids and numbers, or null.
+function cleanExpectedLines(v) {
+  if (!Array.isArray(v) || v.length === 0 || v.length > 1000) return null;
+  const out = [];
+  for (const l of v) {
+    if (!l || typeof l.id !== 'string' || !UUID.test(l.id)) return null;
+    const quantity = Number(l.quantity), unit_price = Number(l.unit_price);
+    if (!Number.isFinite(quantity) || !Number.isFinite(unit_price)) return null;
+    out.push({ id: l.id.toLowerCase(), quantity, unit_price });
+  }
+  return out;
+}
 class DbError extends Error { constructor(e) { super(e?.message || 'db'); this.db = e; } }
 const must = ({ data, error }) => { if (error) throw new DbError(error); return data; };
 
@@ -83,50 +98,49 @@ export async function POST(req) {
     const wsId = ctx.workspace.id;
     const orderId = b.order_id.toLowerCase();
 
-    // The total the waiter saw; the database refuses the bill if the order
-    // changed since (another phone added or removed a dish).
-    let expected = null;
+    // The dishes the waiter saw and their total; the database refuses the bill
+    // if the order changed since (another phone added, removed or changed a dish).
+    let expected = null, expectedLines = null;
     if (b.expected_total !== undefined && b.expected_total !== null) {
       expected = Number(b.expected_total);
       if (!Number.isFinite(expected) || expected < 0) return Response.json({ error: 'total_invalid' }, { status: 400 });
     }
+    if (b.expected_lines !== undefined && b.expected_lines !== null) {
+      expectedLines = cleanExpectedLines(b.expected_lines);
+      if (!expectedLines) return Response.json({ error: 'total_invalid' }, { status: 400 });
+    }
 
     // (1) Close the order with its bill. A retry gets the stored bill back.
-    const r = must(await db.rpc('table_order_bill', { p_workspace_id: wsId, p_order_id: orderId, p_payment_mode: b.payment_mode, p_user: ctx.user.id, p_expected_total: expected }));
+    const r = must(await db.rpc('table_order_bill', {
+      p_workspace_id: wsId, p_order_id: orderId, p_payment_mode: b.payment_mode, p_user: ctx.user.id,
+      p_expected_total: expected, p_expected_lines: expectedLines,
+    }));
 
-    let sale;
-    if (r.sale_id) {
-      // Finished before: give the same sale back, and record nothing again.
-      sale = must(await db.from('business_sales').select(SALE_COLS).eq('workspace_id', wsId).eq('id', r.sale_id).maybeSingle());
-      if (!sale) return Response.json({ error: 'bill_not_loaded' }, { status: 500 });
-    } else {
+    let saleId = r.sale_id || null;
+    if (!saleId) {
       // (2) The sale, its stock and its income, from the dishes as the database has them.
       const lines = must(await db.from('business_table_order_items').select('id,item_id,name,unit_price,quantity,status,created_at')
         .eq('workspace_id', wsId).eq('order_id', orderId).neq('status', 'cancelled')
         .order('created_at', { ascending: true }).order('id', { ascending: true }).limit(1000));
       const { items, total } = billSaleItems(lines || []);
-      // The order's stored total and these dishes must agree to the paisa; if
-      // they do not, nothing is recorded and the bill stays unfinished.
-      if (Math.round(total * 100) !== Math.round(Number(r.total) * 100)) {
-        console.error('[TABLE BILL POST] total mismatch', orderId, total, r.total);
-        return Response.json({ error: 'bill_not_saved', order_id: orderId }, { status: 500 });
-      }
       const table = must(await db.from('business_tables').select('name').eq('workspace_id', wsId).eq('id', r.table_id).maybeSingle());
       const res = await recordTableSale(db, wsId, {
-        orderId, items, total: Number(r.total), paymentMode: r.payment_mode, createdBy: ctx.user.id,
+        orderId, items, total, paymentMode: r.payment_mode, createdBy: ctx.user.id,
         tableName: table?.name || null, metadata: { table_id: r.table_id, table_name: table?.name || null, order_id: orderId },
       });
       if (!res.ok) {
-        // Not done: the bill stays "not finished" on the table, and Finish
-        // does only what is still missing.
-        console.error('[TABLE BILL POST]', res.error, orderId);
+        if (res.db && billMissing(res.db)) return NOT_READY();
+        // Nothing was recorded: the bill stays "not finished" on the table.
+        console.error('[TABLE BILL POST]', res.error, res.db?.code, orderId);
         return Response.json({ error: res.error === 'bill_key_taken' ? 'bill_key_taken' : 'bill_not_saved', order_id: orderId },
           { status: res.error === 'bill_key_taken' ? 409 : 500 });
       }
-      sale = res.sale;
-      must(await db.from('business_table_orders').update({ sale_id: sale.id, updated_at: new Date().toISOString() })
-        .eq('workspace_id', wsId).eq('id', orderId).eq('status', 'billed').is('sale_id', null));
+      saleId = res.saleId;
     }
+    const sale = must(await db.from('business_sales').select(SALE_COLS).eq('workspace_id', wsId).eq('id', saleId).maybeSingle());
+    if (!sale) return Response.json({ error: 'bill_not_loaded' }, { status: 500 });
+    // Taken back with the counter's undo: not a bill to hand out again.
+    if (sale.status === 'cancelled') return Response.json({ error: 'bill_cancelled', order_id: orderId }, { status: 409 });
     const shop = must(await db.from('business_workspaces').select(SHOP_COLS).eq('id', wsId).maybeSingle());
     return Response.json({ ok: true, ...(r.status === 'already' ? { already: true } : {}), sale, shop: shop || null });
   } catch (e) { return fail(e, 'POST'); }

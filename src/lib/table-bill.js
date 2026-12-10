@@ -35,7 +35,7 @@ export function billSaleItems(lines) {
 export function billMissing(e) {
   if (!e) return false;
   const m = String(e.message || '');
-  if ((e.code === 'PGRST202' || e.code === '42883') && /table_order_bill/.test(m)) return true;
+  if ((e.code === 'PGRST202' || e.code === '42883') && /table_order_bill|table_bill_record/.test(m)) return true;
   if ((e.code === '42703' || e.code === 'PGRST204') && /bill_total|sale_id|payment_mode/.test(m)) return true;
   return false;
 }

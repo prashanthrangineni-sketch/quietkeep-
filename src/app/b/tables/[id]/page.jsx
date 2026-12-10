@@ -240,7 +240,7 @@ export default function TableOrderPage() {
               </div>
             </section>
 
-            <TableBill tableId={tableId} tableName={st.table?.name} order={live.length ? st.order : null} total={st.total}
+            <TableBill tableId={tableId} tableName={st.table?.name} order={live.length ? st.order : null} lines={live} total={st.total}
               canBill={st.can_take !== false} accessToken={accessToken} onChanged={load} refreshKey={st.order?.id || 'none'} />
 
             {st.order && (newCount > 0 || kotMsg) && (

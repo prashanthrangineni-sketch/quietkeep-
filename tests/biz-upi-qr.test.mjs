@@ -75,5 +75,14 @@ const ws = { name: 'Sri Ram Stores', upi_id: 'SriRam.Stores@okaxis', gstin: '36A
   check('without a UPI ID the screen says where to add one', pq.includes("t('qrNoUpi')") && pq.includes('/b/onboarding'));
 }
 
+// Second independent check: a long name cut through an emoji crashed the pay link.
+{
+  const ws = { upi_id: 'shop@okaxis', name: 'x'.repeat(49) + '😀 Store' };
+  let uri = null, err = '';
+  try { uri = Q.billUpiUri(ws, 10, 'y'.repeat(49) + '😀 note'); } catch (e) { err = e.message; }
+  check('a long shop name with an emoji at the cut still makes a pay link (no crash)', !!uri && !err && uri.includes('%F0%9F%98%80'), err || uri);
+  check('an endless amount gives no pay link', Q.billUpiUri({ upi_id: 'shop@okaxis', name: 'S' }, Infinity) === null);
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);

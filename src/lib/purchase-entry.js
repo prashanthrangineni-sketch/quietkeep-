@@ -11,6 +11,18 @@ const PLAIN = /^\s*\d+(\.\d+)?\s*$/;
 const plainNumber = (v) => (typeof v === 'number' ? v : (typeof v === 'string' && PLAIN.test(v) ? Number(v) : NaN));
 const round2 = (n) => Math.round(n * 100) / 100;
 
+const LEFTOVER_AFTER_MS = 2 * 60 * 1000;
+// 'finished': the stock was raised. 'leftover': a record with no balance,
+// older than two minutes (an attempt that was cut off). 'busy': too new to
+// tell (another save may be finishing it right now). 'error': could not read.
+async function leftoverRecord(db, recId) {
+  const { data, error } = await db.from('stock_movements').select('id,balance_after,created_at').eq('id', recId).maybeSingle();
+  if (error) return 'error';
+  if (!data) return 'leftover';
+  if (data.balance_after !== null && data.balance_after !== undefined) return 'finished';
+  return Date.now() - Date.parse(data.created_at || 0) > LEFTOVER_AFTER_MS ? 'leftover' : 'busy';
+}
+
 /** A fixed id for this shop's purchase, from the phone's purchase id. */
 export function purchaseId(workspaceId, clientPurchaseId) {
   return returnRecordId('purchase', workspaceId, String(clientPurchaseId));
@@ -44,6 +56,7 @@ export function checkPurchase(p) {
   const byItem = new Map();
   for (const li of p.lines) {
     if (!li || typeof li !== 'object' || !li.item_id) return { error: 'every line needs an item' };
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(li.item_id))) return { error: 'unknown item' };
     const quantity = plainNumber(li.quantity);
     if (!Number.isFinite(quantity) || quantity <= 0 || quantity > 1000000) return { error: 'quantity must be above 0' };
     const hasCost = li.unit_cost !== undefined && li.unit_cost !== null && li.unit_cost !== '';
@@ -82,12 +95,27 @@ export async function recordPurchase(db, workspaceId, userId, purchase) {
   let added = 0, already = 0;
   const failed = [];
   for (const l of purchase.lines) {
-    const res = await moveStock(db, workspaceId, l.item_id, l.quantity, {
-      reason: 'purchase', referenceId: pid, id: returnRecordId('purchase', pid, l.item_id),
+    const recId = returnRecordId('purchase', pid, l.item_id);
+    const opts = {
+      reason: 'purchase', referenceId: pid, id: recId,
       extra: l.unit_cost != null ? { purchase_price: l.unit_cost } : undefined,
-    });
+    };
+    let res = await moveStock(db, workspaceId, l.item_id, l.quantity, opts);
+    if (!res.ok && res.duplicate) {
+      // Already done, unless an earlier attempt was cut off between writing
+      // the record and raising the stock (the record then has no balance).
+      const state = await leftoverRecord(db, recId);
+      if (state === 'finished') { already++; continue; }
+      if (state === 'leftover') {
+        await db.from('stock_movements').delete().eq('id', recId).is('balance_after', null);
+        res = await moveStock(db, workspaceId, l.item_id, l.quantity, opts);
+        if (res.ok) { added++; continue; }
+        if (res.duplicate) { already++; continue; }
+      }
+      failed.push(l.item_id);
+      continue;
+    }
     if (res.ok) added++;
-    else if (res.duplicate) already++;
     else failed.push(l.item_id);
   }
 

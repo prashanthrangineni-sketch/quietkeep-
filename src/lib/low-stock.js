@@ -17,11 +17,13 @@ export function lowStockItems(items) {
 export function reorderGroups(items) {
   const groups = new Map();
   for (const it of lowStockItems(items)) {
-    const digits = String(it.supplier_phone || '').replace(/[^0-9]/g, '');
+    const digits = String(it.supplier_phone || '').replace(/[^0-9]/g, '').replace(/^0+/, '');
     const phone = digits.length >= 10 ? (digits.length === 10 ? `91${digits}` : digits) : null;
     const key = phone || '';
     if (!groups.has(key)) groups.set(key, { phone, supplier: phone ? (it.supplier_name || null) : null, items: [] });
-    groups.get(key).items.push(it);
+    const g = groups.get(key);
+    if (phone && !g.supplier && it.supplier_name) g.supplier = it.supplier_name;
+    g.items.push(it);
   }
   return [...groups.values()].sort((a, b) => (a.phone ? 0 : 1) - (b.phone ? 0 : 1));
 }

@@ -7,6 +7,7 @@
 import { useState, useRef } from 'react';
 import { inr } from '@/lib/biz-lang';
 import { useBizLang } from '@/lib/hooks/useBizLang';
+import { suggestedQty } from '@/lib/low-stock';
 
 function newId() {
   try { return crypto.randomUUID(); } catch { return 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10); }
@@ -15,12 +16,12 @@ const emptyLine = () => ({ item_id: '', quantity: '', unit_cost: '' });
 
 export default function PurchaseSheet({ items, accessToken, onSaved, onClose, startWith = [] }) {
   const { t } = useBizLang('inventory');
-  const [supplierName, setSupplierName] = useState(startWith[0]?.supplier_name || '');
-  const [supplierPhone, setSupplierPhone] = useState(startWith[0]?.supplier_phone || '');
+  const [supplierName, setSupplierName] = useState(startWith.find((it) => it.supplier_name)?.supplier_name || '');
+  const [supplierPhone, setSupplierPhone] = useState(startWith.find((it) => it.supplier_phone)?.supplier_phone || '');
   const [billNo, setBillNo] = useState('');
   const [paidBy, setPaidBy] = useState('cash');
   const [lines, setLines] = useState(startWith.length
-    ? startWith.map((it) => ({ item_id: it.id, quantity: '', unit_cost: it.purchase_price != null ? String(it.purchase_price) : '' }))
+    ? startWith.map((it) => ({ item_id: it.id, quantity: String(suggestedQty(it)), unit_cost: it.purchase_price != null ? String(it.purchase_price) : '' }))
     : [emptyLine()]);
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState('');

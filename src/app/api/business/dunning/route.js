@@ -32,6 +32,7 @@ async function loadCandidates(db, workspaceId) {
     db.from('business_ledger')
       .select('id,party_name,amount,amount_pending,due_date,transaction_date,payment_status')
       .eq('workspace_id', workspaceId)
+      .eq('entry_type', 'credit')   // money owed to the shop, never what the shop owes a supplier
       .eq('payment_status', 'pending'),
     db.from('business_customers')
       .select('id,name,phone,whatsapp_opted_in,outstanding_balance')

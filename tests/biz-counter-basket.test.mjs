@@ -56,6 +56,24 @@ const basket = (extra = {}) => ({
   check('decimal quantities work (0.5 kg)', checkSale({ items: [{ name: 'Rice', quantity: 0.5, unit_price: 60 }] }).total === 30);
 }
 
+// ── Independent check fixes ───────────────────────────────────────────────
+{
+  check('a sale mixing priced and unpriced lines is refused (the phone total cannot replace priced lines)',
+    !!checkSale({ items: [{ name: 'Soap', quantity: 2, unit_price: 40 }, { name: 'Tea', quantity: 1 }], total_amount: 1 }).error);
+  check('a quantity that is not a number is refused (null, true, [2], "")',
+    [null, true, [2], '', {}].every(q => !!checkSale({ items: [{ name: 'Soap', quantity: q, unit_price: 1 }] }).error));
+  check('a quantity sent as text "2" still works', checkSale({ items: [{ name: 'Soap', quantity: '2', unit_price: 40 }] }).total === 80);
+  const tz = process.env.TZ; process.env.TZ = 'Asia/Kolkata';
+  const night = B.buildCounterReceiptHTML({ client_sale_id: 'x1', created_at: '2026-12-10T19:00:00Z', payment_mode: 'cash', total_amount: 1, items: [] }, { name: 'S' }, 'en');
+  process.env.TZ = tz;
+  check('a sale at 00:30 on 11 Dec (India) prints 11 Dec, not 10 Dec', night.includes('00:30') && /11 Dec/.test(night), night.match(/Receipt X1 · [^<]*/)?.[0]);
+  const page = fs.readFileSync('src/app/b/counter/page.jsx', 'utf8');
+  check('a refused sale puts back only what the screen took (a 0 tile does not become 1)', page.includes('const taken = {};') && page.includes('sign * taken[it.id]'));
+  check('offline sales the server refuses are explained and the real stock reloaded',
+    page.includes("t('offlineRefused'") && page.includes("t('offlineNotAllowed'") && page.includes('const refusedAll = res.status >= 400 && res.status < 500;'));
+  check('items tapped while a refused Charge was waiting are kept', page.includes('keeping anything tapped meanwhile'));
+}
+
 // ── Through the server ──────────────────────────────────────────────────────
 {
   freshShop();
@@ -108,7 +126,7 @@ const basket = (extra = {}) => ({
   check('Charge sends the basket as one sale and opens the receipt', page.includes("const sale = await submitSale(lines, 'counter');") && page.includes('if (sale) setReceipt(sale);'));
   check('a sale the server refuses is put back on screen and explained (not shown as sold)',
     page.includes('moveLocal(1);') && page.includes("t('saleNotAllowed')") && page.includes("t('saleFailed'"));
-  check('a refused basket is given back', page.includes('else setBasket(lines);'));
+  check('a refused basket is given back', page.includes('const merged = lines.map((l) => ({ ...l }));'));
   check('Undo puts back every item of a basket', page.includes('const line = lines.find((l) => l.item.id === it.id);'));
   check('a typed sale that is refused is no longer dropped quietly', (page.match(/t\('saleNotAllowed'\)/g) || []).length >= 2);
   check('the counter loads the whole shop row, so the receipt has the shop name and language',

@@ -184,12 +184,21 @@ export default function CounterPage() {
           body: JSON.stringify({ batch: queue }),
         });
 
-        if (res.ok) {
+        const refusedAll = res.status >= 400 && res.status < 500;
+        if (res.ok || refusedAll) {
           // Clear only what was sent: a sale queued meanwhile stays queued.
           const sent = new Set(queue.map((q) => q.client_sale_id));
           let now = [];
           try { now = JSON.parse(localStorage.getItem(OFFLINE_STORAGE_KEY) || '[]'); } catch (_) {}
           saveOfflineQueue((Array.isArray(now) ? now : []).filter((q) => !sent.has(q.client_sale_id)));
+          // Sales the server would not save are not sold: say so, and show
+          // the real stock again (the screen had lowered it).
+          const json = res.ok ? await res.json().catch(() => null) : null;
+          const refused = refusedAll ? queue.length : (json?.results || []).filter((r) => r && r.ok === false).length;
+          if (refused > 0) {
+            alert(res.status === 403 ? t('offlineNotAllowed', { n: refused }) : t('offlineRefused', { n: refused }));
+            loadCounterData(token, wsId);
+          }
         }
       } catch (e) {
         console.warn('[COUNTER SYNC ERROR]', e.message);
@@ -344,11 +353,17 @@ export default function CounterPage() {
       source,
       created_at: new Date().toISOString(),
     };
+    // What the screen actually took off each tile (it never shows below 0),
+    // so a refused sale puts back exactly that and no more.
+    const taken = {};
+    for (const l of lines) {
+      const shown = Number(items.find((it) => it.id === l.item.id)?.current_stock || 0);
+      taken[l.item.id] = (taken[l.item.id] || 0) + Math.max(0, Math.min(l.qty, shown - (taken[l.item.id] || 0)));
+    }
     const moveLocal = (sign) => setItems((prev) => prev.map((it) => {
-      const line = lines.find((l) => l.item.id === it.id);
-      if (!line) return it;
-      const next = Number(it.current_stock || 0) + sign * line.qty;
-      return { ...it, current_stock: sign < 0 ? Math.max(0, next) : next };
+      if (!(it.id in taken)) return it;
+      const next = Number(it.current_stock || 0) + sign * taken[it.id];
+      return { ...it, current_stock: Math.max(0, next) };
     }));
 
     moveLocal(-1);
@@ -423,7 +438,17 @@ export default function CounterPage() {
     const sale = await submitSale(lines, 'counter');
     setCharging(false);
     if (sale) setReceipt(sale);
-    else setBasket(lines); // refused: give the basket back
+    else {
+      // Refused: give the basket back, keeping anything tapped meanwhile.
+      setBasket((now) => {
+        const merged = lines.map((l) => ({ ...l }));
+        for (const n of now) {
+          const m = merged.find((x) => x.item.id === n.item.id);
+          if (m) m.qty += n.qty; else merged.push(n);
+        }
+        return merged;
+      });
+    }
   };
 
   // One Tap = One Sale (or add to the basket)

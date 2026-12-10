@@ -14,7 +14,9 @@ export function checkSale(sale) {
   let total = 0, priced = true;
   for (const li of raw) {
     if (!li || typeof li !== 'object') return { error: 'bad item' };
-    const quantity = Number(li.quantity ?? li.qty ?? 1);
+    const q = ('quantity' in li) ? li.quantity : (('qty' in li) ? li.qty : 1);
+    if (typeof q !== 'number' && !(typeof q === 'string' && q.trim() !== '')) return { error: 'quantity must be a number' };
+    const quantity = Number(q);
     if (!Number.isFinite(quantity) || quantity <= 0 || quantity > 100000) return { error: 'quantity must be above 0' };
     const hasPrice = li.unit_price !== undefined && li.unit_price !== null && li.unit_price !== '';
     const unit_price = hasPrice ? Number(li.unit_price) : null;
@@ -26,6 +28,10 @@ export function checkSale(sale) {
     items.push({ ...(item_id ? { item_id } : {}), name, quantity, ...(hasPrice ? { unit_price, total_price: Math.round(quantity * unit_price * 100) / 100 } : {}) });
     if (hasPrice) total += quantity * unit_price;
   }
+  // Either every line has a price (the total is worked out here) or none has
+  // (an old typed sale: its total is taken as sent). Mixed is refused, so a
+  // total sent by the phone can never replace the priced lines.
+  if (!priced && items.some((i) => i.unit_price !== undefined)) return { error: 'every item needs a price' };
   if (!priced) {
     const sent = Number(sale.total_amount ?? sale.amount ?? 0);
     if (!Number.isFinite(sent) || sent < 0) return { error: 'total must be 0 or more' };

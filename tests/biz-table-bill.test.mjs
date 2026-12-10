@@ -156,6 +156,8 @@ const billIt = (orderId, mode, extra = {}) => call('POST', { order_id: orderId, 
   check('billing again (a retry) gives the same bill and makes no second sale; the first payment mode stays',
     again.status === 200 && again.json.already === true && again.json.sale?.id === sales[0]?.id && T().business_sales.filter((s) => s.client_sale_id === `table:${O1}`).length === 1 && again.json.sale.payment_mode === 'upi');
 
+  const stale = await billIt(O1, 'cash', { expected_total: 1 });
+  check('a second phone billing the same table gets the real bill back, marked as already billed', stale.status === 200 && stale.json.already === true && stale.json.sale?.payment_mode === 'upi' && stale.json.sale?.total_amount === 85.58);
   const empty = await call('POST', { order_id: OEMPTY, payment_mode: 'cash' });
   check('an order with every dish cancelled is not billed', empty.status === 409 && empty.json.error === 'nothing_to_bill');
   const theirs = await call('POST', { order_id: OX, payment_mode: 'cash' });
@@ -289,6 +291,9 @@ const billIt = (orderId, mode, extra = {}) => call('POST', { order_id: orderId, 
   const comp = fs.readFileSync(new URL('../src/components/biz/TableBill.jsx', import.meta.url), 'utf8');
   check('the bill asks before closing the table and shows the UPI QR on a UPI bill', /window\.confirm\(t\('confirm'/.test(comp) && /<PayQr /.test(comp));
   check('an unclear answer never says "billed"; the to-finish list decides', /setMsg\(t\('notSure'\)\)/.test(comp) && /data-testid="bill-finish"/.test(comp));
+  check('a waiter whose screen was out of date is told what was really billed', /json\.already && ask/.test(comp) && /t\('alreadyBilled'/.test(comp));
+  const saleSrc = fs.readFileSync(new URL('../src/lib/table-sale.js', import.meta.url), 'utf8');
+  check('every shop item is read for the stock, page by page (not only the first 1,000)', /\.range\(from, from \+ 999\)/.test(saleSrc) && /\.order\('id'/.test(saleSrc));
   check('a new bill sends the dishes the waiter saw and their total', /expected_lines: \(lines \|\| \[\]\)\.map/.test(comp) && /expected_total: Number\(total\)/.test(comp));
   const page = fs.readFileSync(new URL('../src/app/b/tables/[id]/page.jsx', import.meta.url), 'utf8');
   check('the table screen shows the bill, and only to staff who may take orders', /<TableBill /.test(page) && /lines=\{live\}/.test(page) && /canBill=\{st\.can_take !== false\}/.test(page));

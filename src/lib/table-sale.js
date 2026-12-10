@@ -66,11 +66,19 @@ export function planTableStock(lines, inventory) {
  */
 export async function recordTableSale(db, workspaceId, p) {
   const orderId = String(p.orderId).toLowerCase();
-  const inv = await db.from('inventory_items')
-    .select('id,name,sku,barcode,recipe').eq('workspace_id', workspaceId);
-  // Without the shop's items the stock cannot be worked out: record nothing.
-  if (inv.error) return { ok: false, error: 'stock_not_read' };
-  const moves = planTableStock(p.items, inv.data || []);
+  // Every item of the shop, page by page (the database answers at most 1,000
+  // rows at a time). Without them the stock cannot be worked out: record nothing.
+  const inventory = [];
+  for (let from = 0; ; from += 1000) {
+    const inv = await db.from('inventory_items')
+      .select('id,name,sku,barcode,recipe').eq('workspace_id', workspaceId)
+      .order('id', { ascending: true }).range(from, from + 999);
+    if (inv.error) return { ok: false, error: 'stock_not_read' };
+    inventory.push(...(inv.data || []));
+    if (!inv.data || inv.data.length < 1000) break;
+    if (from >= 50000) return { ok: false, error: 'stock_not_read' };
+  }
+  const moves = planTableStock(p.items, inventory);
   const id = tableSaleId(orderId);
   const r = await db.rpc('table_bill_record', {
     p_workspace_id: workspaceId,

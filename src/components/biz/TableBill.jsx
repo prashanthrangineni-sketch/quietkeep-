@@ -56,6 +56,11 @@ export default function TableBill({ tableId, tableName, order, lines, total, can
       const json = await res.json().catch(() => null);
       if (res.ok && json?.ok && json.sale) {
         setReceipt({ sale: json.sale, shop: json.shop });
+        // Someone else billed this table first (this screen was out of date):
+        // say what was actually billed, so the right amount is collected.
+        if (json.already && ask) {
+          setMsg(t('alreadyBilled', { amount: inr(json.sale.total_amount, { decimals: 2 }), mode: json.sale.payment_mode === 'upi' ? t('upi') : t('cash') }));
+        }
       } else if (res.status === 401) {
         setMsg(t('signedOut'));
       } else if (res.status === 403) {

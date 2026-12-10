@@ -113,13 +113,16 @@ const waiter = () => { mockDb.mockUser = { id: 'u2', email: 'waiter@example.com'
   const row = mockDb.tables.business_tables.find((t) => t.name === 'Family corner');
   check('the owner adds a table', r.status === 200 && r.json.table.name === 'Family corner' && row
     && row.workspace_id === 'ws1' && row.seats === 6, JSON.stringify(r));
-  check('...placed after the tables in use', row.sort_order === 2, String(row?.sort_order));
+  check('...listed by the number in its name (Table 2 before Table 10), whatever order they were added in', row.sort_order === 0, String(row?.sort_order));
+  await call('POST', { name: 'Table 1' });
+  const order = (await call('GET')).json.tables.map((t) => t.name).join(',');
+  check('...so "Table 1" added last still comes first', order.startsWith('Table 1,Table 2,Table 10'), order);
   const bad = await call('POST', { name: '' });
   const bs = await call('POST', { name: 'X', seats: 500 });
   const bj = await call('POST', '{not json');
   check('a bad table is refused and nothing is saved', bad.status === 400 && bad.json.error === 'name_required'
     && bs.status === 400 && bs.json.error === 'seats_invalid' && bj.status === 400
-    && mockDb.tables.business_tables.length === 5);
+    && mockDb.tables.business_tables.length === 6);
   const ws = await call('POST', { name: 'Sneaky', workspace_id: 'ws2' });
   check('a table cannot be put in another shop', ws.status === 200 && mockDb.tables.business_tables.find((t) => t.name === 'Sneaky').workspace_id === 'ws1');
   waiter();
@@ -128,7 +131,20 @@ const waiter = () => { mockDb.mockUser = { id: 'u2', email: 'waiter@example.com'
   fresh();
   for (let i = 0; i < 198; i++) mockDb.tables.business_tables.push({ id: `x${i}`, workspace_id: 'ws1', name: `T${i}`, is_active: true });
   const full = await call('POST', { name: 'One too many' });
+  const all = await call('GET');
+  check('the list is never cut short, even past 200', all.json.tables.length === 200, String(all.json.tables.length));
   check('a shop stops at 200 tables', full.status === 400 && full.json.error === 'too_many_tables', JSON.stringify(full));
+}
+
+// ── Only restaurants add tables ────────────────────────────────────────────
+{
+  fresh();
+  mockDb.tables.business_workspaces[0].business_type = 'retail';
+  const r = await call('POST', { name: 'Table 5' });
+  check('a shop that is not a restaurant cannot add tables', r.status === 400 && r.json.error === 'not_restaurant'
+    && !mockDb.tables.business_tables.some((t) => t.name === 'Table 5'), JSON.stringify(r));
+  const g = await call('GET');
+  check('...but tables it already has still show (nothing is hidden by a type change)', g.status === 200 && g.json.tables.length === 2);
 }
 
 // ── Changing and removing ───────────────────────────────────────────────────
@@ -178,6 +194,10 @@ const waiter = () => { mockDb.mockUser = { id: 'u2', email: 'waiter@example.com'
     const missingKeys = keys.filter((k) => typeof words.tables?.[k] !== 'string' || !words.tables[k].trim());
     check(`every Tables word is there in ${lang}`, keys.length > 20 && missingKeys.length === 0, missingKeys.join(','));
   }
+  check('the screen says when it is not a restaurant, and has no retry when access is refused',
+    /isRestaurant\(ws\.business_type\)\) \{ setState\('not_restaurant'\)/.test(page) && /res\.status === 403\) \{ setState\('no_access'\)/.test(page));
+  check('a removed-elsewhere table, an expired sign-in and a server error each get their own message (not "check the internet")',
+    /status === 404\) return t\('gone'\)/.test(page) && /status === 401\) return t\('signedOut'\)/.test(page) && /return t\('serverError'\);/.test(page));
   check('the owner always gets the change buttons, even with no owner permission list', /d\?\.is_owner === true \|\| d\?\.permissions\?\.settings\?\.edit === true/.test(page));
   check('the More menu shows Tables only for a restaurant', /isRestaurant\(workspace\?\.business_type\)[\s\S]{0,80}'\/b\/tables'/.test(more));
 }

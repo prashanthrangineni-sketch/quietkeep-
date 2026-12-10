@@ -8,7 +8,7 @@
 export const dynamic = 'force-dynamic';
 import { requireBizPermission } from '@/lib/biz-rbac';
 import { createWriteClient } from '@/lib/supabase-bearer';
-import { cleanTable, sortTables, MAX_TABLES, tablesMissing as missing, isDuplicate as dup } from '@/lib/restaurant-tables';
+import { cleanTable, sortTables, MAX_TABLES, isRestaurant, tablesMissing as missing, isDuplicate as dup } from '@/lib/restaurant-tables';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const NOT_READY = Response.json.bind(null, { error: 'tables_not_ready', message: 'Tables need a database update first.' }, { status: 503 });
@@ -23,7 +23,7 @@ export async function GET(req) {
     const db = createWriteClient();
     const { data, error } = await db.from('business_tables')
       .select('id,name,seats,sort_order').eq('workspace_id', ctx.workspace.id).eq('is_active', true)
-      .order('sort_order', { ascending: true }).limit(MAX_TABLES);
+      .order('sort_order', { ascending: true }).limit(MAX_TABLES * 5);   // never cut short: two adds at once can pass 200
     if (missing(error)) return NOT_READY();
     if (error) return Response.json({ error: 'tables_not_loaded' }, { status: 500 });
     return Response.json({ tables: sortTables(data || []) });
@@ -42,13 +42,18 @@ export async function POST(req) {
     const c = cleanTable(b, { creating: true });
     if (c.error) return Response.json({ error: c.error }, { status: 400 });
     const db = createWriteClient();
+    // Tables are for restaurants: new tables only when the shop type is restaurant.
+    const { data: shop, error: shopErr } = await db.from('business_workspaces')
+      .select('business_type').eq('id', ctx.workspace.id).maybeSingle();
+    if (shopErr || !shop) return Response.json({ error: 'tables_not_loaded' }, { status: 500 });
+    if (!isRestaurant(shop.business_type)) return Response.json({ error: 'not_restaurant' }, { status: 400 });
     const { count, error: cntErr } = await db.from('business_tables')
       .select('id', { count: 'exact', head: true }).eq('workspace_id', ctx.workspace.id).eq('is_active', true);
     if (missing(cntErr)) return NOT_READY();
     if (cntErr) return Response.json({ error: 'tables_not_loaded' }, { status: 500 });
     if ((count || 0) >= MAX_TABLES) return Response.json({ error: 'too_many_tables' }, { status: 400 });
     const { data, error } = await db.from('business_tables')
-      .insert({ workspace_id: ctx.workspace.id, ...c.fields, sort_order: c.fields.sort_order ?? (count || 0) })
+      .insert({ workspace_id: ctx.workspace.id, ...c.fields, is_active: true, sort_order: c.fields.sort_order ?? 0 })   // 0: listed by the number in the name
       .select('id,name,seats,sort_order').single();
     if (missing(error)) return NOT_READY();
     if (dup(error)) return Response.json({ error: 'name_taken' }, { status: 409 });

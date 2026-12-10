@@ -5,10 +5,12 @@
 -- the pull request is merged. Until then the Tables screen says it needs a
 -- database update and changes nothing.
 --
--- A table is never deleted: "Remove" only hides it (is_active false), so
--- orders that later point at it (part 2) always keep their table.
--- Read: the shop owner and its active members. Writes: only through the
--- server (/api/business/tables). Safe to run twice.
+-- "Remove" only hides a table (is_active false), so orders that later point
+-- at it (part 2) always keep their table. Rows go only if the whole shop is
+-- deleted. The 200-table limit is kept by the server, not here.
+-- Read: the shop owner and its active members (hidden tables included; it is
+-- their own shop's list). Writes: only through the server
+-- (/api/business/tables). Safe to run twice.
 
 create table if not exists public.business_tables (
   id            uuid primary key default gen_random_uuid(),

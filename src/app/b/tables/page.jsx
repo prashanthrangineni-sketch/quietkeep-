@@ -11,7 +11,7 @@ import { resolveWorkspace } from '@/lib/resolve-workspace';
 import { supabase } from '@/lib/supabase';
 import BizNavbar from '@/components/biz/BizNavbar';
 import { useBizLang } from '@/lib/hooks/useBizLang';
-import { nextTableName } from '@/lib/restaurant-tables';
+import { nextTableName, isRestaurant } from '@/lib/restaurant-tables';
 
 const G = '#10b981';
 
@@ -20,7 +20,7 @@ export default function TablesPage() {
   const { user, accessToken, loading: authLoading } = useAuth();
   const { t } = useBizLang('tables');
   const [tables, setTables] = useState([]);
-  const [state, setState] = useState('loading'); // loading | ready | not_ready | error
+  const [state, setState] = useState('loading'); // loading | ready | not_ready | no_access | not_restaurant | error
   const [canEdit, setCanEdit] = useState(false);
   const [editing, setEditing] = useState(null);   // { id?, name, seats }
   const [busy, setBusy] = useState(false);
@@ -40,20 +40,25 @@ export default function TablesPage() {
     try {
       const { res, json } = await call('GET');
       if (res.status === 503 && json?.error === 'tables_not_ready') { setState('not_ready'); return; }
+      // Trying again cannot help here, so no "Try again" button.
+      if (res.status === 403) { setState('no_access'); return; }
+      if (res.status === 401) { router.replace('/biz-login'); return; }
       if (!res.ok || !Array.isArray(json?.tables)) { setState('error'); return; }
       setTables(json.tables);
       setState('ready');
     } catch {
       setState('error');
     }
-  }, [call]);
+  }, [call, router]);
 
   useEffect(() => {
     if (authLoading) return;
     if (!user) { router.replace('/biz-login'); return; }
     (async () => {
-      const ws = await resolveWorkspace(supabase, user.id, 'id');
+      const ws = await resolveWorkspace(supabase, user.id, 'id,business_type');
       if (!ws) { router.replace('/b/onboarding'); return; }
+      // Tables are for restaurants (the shop type chosen at set-up).
+      if (!isRestaurant(ws.business_type)) { setState('not_restaurant'); return; }
       load();
       fetch('/api/business/permissions', { headers: { Authorization: `Bearer ${accessToken}` } })
         .then((r) => (r.ok ? r.json() : null))
@@ -67,13 +72,16 @@ export default function TablesPage() {
   const why = (json, status) => {
     const k = json?.error;
     if (status === 403) return t('notAllowed');
+    if (status === 401) return t('signedOut');
+    if (status === 404) return t('gone');
+    if (k === 'not_restaurant') return t('notRestaurant');
     if (k === 'name_taken') return t('nameTaken');
     if (k === 'name_required') return t('nameRequired');
     if (k === 'name_too_long') return t('nameTooLong');
     if (k === 'seats_invalid') return t('seatsInvalid');
     if (k === 'too_many_tables') return t('tooMany');
     if (k === 'tables_not_ready') return t('notReady');
-    return t('notSaved');
+    return t('serverError');
   };
 
   async function save() {
@@ -83,7 +91,10 @@ export default function TablesPage() {
       const payload = { name: editing.name, seats: editing.seats === '' ? null : editing.seats };
       const { res, json } = editing.id ? await call('PATCH', { id: editing.id, ...payload }) : await call('POST', payload);
       if (res.ok && json?.table) { setEditing(null); await load(); }
-      else setMsg(why(json, res.status));
+      else {
+        setMsg(why(json, res.status));
+        if (res.status === 404) { setEditing(null); await load(); }
+      }
     } catch {
       setMsg(t('notSaved'));
     } finally {
@@ -97,7 +108,10 @@ export default function TablesPage() {
     try {
       const { res, json } = await call('DELETE', { id: table.id });
       if (res.ok && json?.ok) { setEditing(null); await load(); }
-      else setMsg(why(json, res.status));
+      else {
+        setMsg(why(json, res.status));
+        if (res.status === 404) { setEditing(null); await load(); }
+      }
     } catch {
       setMsg(t('notSaved'));
     } finally {
@@ -123,6 +137,8 @@ export default function TablesPage() {
 
         {state === 'loading' && <p>{t('loading')}</p>}
         {state === 'not_ready' && <p role="status" data-testid="tables-not-ready">{t('notReady')}</p>}
+        {state === 'no_access' && <p role="status" data-testid="tables-no-access">{t('noAccess')}</p>}
+        {state === 'not_restaurant' && <p role="status" data-testid="tables-not-restaurant">{t('notRestaurant')}</p>}
         {state === 'error' && (
           <p role="alert">{t('loadFailed')} <button type="button" onClick={load} style={{ marginLeft: 8 }}>{t('retry')}</button></p>
         )}

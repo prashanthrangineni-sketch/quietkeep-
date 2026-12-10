@@ -28,6 +28,7 @@ const G_DIM = 'rgba(16, 185, 129, 0.12)';
 const OFFLINE_STORAGE_KEY = 'quietkeep_offline_counter_sales';
 // Undone sales whose stock did not all go back yet (finished from the red bar).
 const UNDO_RETRY_KEY = 'quietkeep_counter_undo_unfinished';
+const SYNC_CHUNK = 200; // the most sales the server takes in one batch
 const BASKET_MODE_KEY = 'quietkeep_counter_basket_mode';
 const qtyBtn = { width: 30, height: 30, borderRadius: 8, border: '1px solid var(--border)', background: 'transparent', fontSize: 16, fontWeight: 800, cursor: 'pointer', color: 'var(--text)' };
 const sheetBtn = { flex: 1, padding: '12px 8px', borderRadius: 10, border: '1px solid var(--border)', background: 'transparent', fontWeight: 800, fontSize: 13, cursor: 'pointer', color: 'var(--text)' };
@@ -175,30 +176,37 @@ export default function CounterPage() {
         if (!Array.isArray(queue) || queue.length === 0) return;
 
         setSyncing(true);
-        const res = await fetch('/api/business/counter', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${token}`,
-          },
-          body: JSON.stringify({ batch: queue }),
-        });
-
-        const refusedAll = res.status >= 400 && res.status < 500;
-        if (res.ok || refusedAll) {
+        // Sent in groups the server accepts (it takes at most 200 at once).
+        // A group is cleared from the phone only when the server answered for
+        // it: saved, refused one by one, or refused as "not allowed" (403).
+        // Any other answer (a sign-in that expired offline, no shop found,
+        // server trouble) keeps every sale queued for the next try.
+        let refused = 0, notAllowed = false;
+        for (let i = 0; i < queue.length; i += SYNC_CHUNK) {
+          const chunk = queue.slice(i, i + SYNC_CHUNK);
+          const res = await fetch('/api/business/counter', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify({ batch: chunk }),
+          });
+          if (!res.ok && res.status !== 403) break;
           // Clear only what was sent: a sale queued meanwhile stays queued.
-          const sent = new Set(queue.map((q) => q.client_sale_id));
+          const sent = new Set(chunk.map((q) => q.client_sale_id));
           let now = [];
           try { now = JSON.parse(localStorage.getItem(OFFLINE_STORAGE_KEY) || '[]'); } catch (_) {}
           saveOfflineQueue((Array.isArray(now) ? now : []).filter((q) => !sent.has(q.client_sale_id)));
-          // Sales the server would not save are not sold: say so, and show
-          // the real stock again (the screen had lowered it).
-          const json = res.ok ? await res.json().catch(() => null) : null;
-          const refused = refusedAll ? queue.length : (json?.results || []).filter((r) => r && r.ok === false).length;
-          if (refused > 0) {
-            alert(res.status === 403 ? t('offlineNotAllowed', { n: refused }) : t('offlineRefused', { n: refused }));
-            loadCounterData(token, wsId);
-          }
+          if (res.status === 403) { refused += chunk.length; notAllowed = true; continue; }
+          const json = await res.json().catch(() => null);
+          refused += (json?.results || []).filter((r) => r && r.ok === false).length;
+        }
+        // Sales the server would not save are not sold: say so, and show
+        // the real stock again (the screen had lowered it).
+        if (refused > 0) {
+          alert(notAllowed ? t('offlineNotAllowed', { n: refused }) : t('offlineRefused', { n: refused }));
+          loadCounterData(token, wsId);
         }
       } catch (e) {
         console.warn('[COUNTER SYNC ERROR]', e.message);
@@ -523,7 +531,12 @@ export default function CounterPage() {
     }
 
     const result = await sendUndo(body);
-    if (result === 'ok' || result === 'gone') return;
+    if (result === 'ok' || result === 'gone') {
+      // Show the server's stock: the screen never shows below 0, so adding
+      // the undone amount back on screen could overshoot.
+      if (workspace?.id) loadCounterData(accessToken, workspace.id);
+      return;
+    }
     if (result === 'denied') {
       alert(t('undoNotAllowed'));
     } else {

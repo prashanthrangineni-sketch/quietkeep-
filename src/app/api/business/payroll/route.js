@@ -60,7 +60,7 @@ export async function POST(req) {
     // here instead, which works with or without that rule.
     if (!body.id && body.member_id && body.pay_period_start) {
       const { data: existing, error: findErr } = await db
-        .from('payroll_records').select('id')
+        .from('payroll_records').select('id,payment_status')
         .eq('workspace_id', ctx.workspace.id)
         .eq('member_id', body.member_id)
         .eq('pay_period_start', body.pay_period_start)
@@ -77,6 +77,11 @@ export async function POST(req) {
         return Response.json({ data });
       }
 
+      // A paid month is final: making the payslip again used to reset it to
+      // pending without a word.
+      if (existing && existing.payment_status === 'paid') {
+        return Response.json({ error: 'This month is already paid' }, { status: 409 });
+      }
       const row = { ...safe, workspace_id: ctx.workspace.id };
       const q = existing
         ? db.from('payroll_records').update(row).eq('id', existing.id).eq('workspace_id', ctx.workspace.id)

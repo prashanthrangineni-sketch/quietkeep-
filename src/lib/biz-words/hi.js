@@ -416,6 +416,7 @@ const words = {
     qaComply: "GST तारीखें",
   },
   invoices: {
+    noPermissionChange: "इस बिल को बदलने की आपको अनुमति नहीं है। दुकान मालिक से पूछें।",
     title: "🧾 बिल",
     subtitle: "GST बिल · प्रिंट + WhatsApp",
     newBtn: "+ नया",
@@ -565,6 +566,8 @@ const words = {
     confirmDelete: "\"{name}\" को स्टॉक से हटाएँ?",
   },
   ledger: {
+    saveFailed: "सेव नहीं हुआ। कनेक्शन देखकर फिर कोशिश करें।",
+    noAccess: "इसकी आपको अनुमति नहीं है। दुकान मालिक से पूछें।",
     title: "खाता",
     subtitle: "आया पैसा, गया पैसा — बोलें या लिखें",
     listening: "सुन रहे हैं…",
@@ -802,6 +805,7 @@ const words = {
     ct_rent_agreement: "किराया अनुबंध",
   },
   payroll: {
+    alreadyPaid: "यह पेस्लिप पहले ही चुकाई जा चुकी है, इसे दोबारा नहीं बनाया जा सकता।",
     saveFailed: "सेव नहीं हुआ। कनेक्शन देखकर फिर कोशिश करें।",
     noAccess: "इसकी आपको अनुमति नहीं है। दुकान मालिक से पूछें।",
     title: "💳 वेतन",

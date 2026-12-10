@@ -21,7 +21,10 @@
 --   Older names map down, never up: accountant -> accounts, supervisor and
 --   employee -> staff. Any other name gets nothing.
 --   Only the shop's real owner gets owner rights: a staff record that merely
---   says 'owner' gets manager defaults.
+--   says 'owner' is treated as a manager (also when the shop has its own
+--   'owner' settings).
+--   get_biz_permissions now answers exactly what check_biz_permission allows:
+--   a person's own permissions replace their role's area by area.
 --
 --   The same table is in src/lib/biz-roles.js; a test checks they match.
 --
@@ -117,6 +120,13 @@ BEGIN
     RETURN false;
   END IF;
 
+  -- Only the shop's real owner has owner rights. A staff record that merely
+  -- says 'owner' is treated as a manager, for the shop's settings and the
+  -- defaults alike.
+  IF lower(btrim(coalesce(v_access_role, ''))) = 'owner' THEN
+    v_access_role := 'manager';
+  END IF;
+
   IF v_member_permissions IS NOT NULL
      AND v_member_permissions != '{}'::jsonb
      AND v_member_permissions ? p_resource
@@ -129,8 +139,7 @@ BEGIN
       AND role_name = v_access_role;
 
     IF NOT FOUND THEN
-      v_template_permissions := biz_default_role_permissions(
-        case when lower(coalesce(v_access_role, '')) = 'owner' then 'manager' else v_access_role end);
+      v_template_permissions := biz_default_role_permissions(v_access_role);
     END IF;
     v_effective := v_template_permissions;
   END IF;
@@ -197,16 +206,22 @@ BEGIN
     RETURN '{}'::jsonb;
   END IF;
 
-  IF v_member_permissions IS NOT NULL AND v_member_permissions != '{}'::jsonb THEN
-    RETURN v_member_permissions;
+  IF lower(btrim(coalesce(v_access_role, ''))) = 'owner' THEN
+    v_access_role := 'manager';
   END IF;
 
   SELECT permissions INTO v_template_permissions
   FROM biz_role_templates
   WHERE workspace_id = p_workspace_id AND role_name = v_access_role;
+  v_template_permissions := COALESCE(v_template_permissions, biz_default_role_permissions(v_access_role));
 
-  RETURN COALESCE(v_template_permissions, biz_default_role_permissions(
-    case when lower(coalesce(v_access_role, '')) = 'owner' then 'manager' else v_access_role end));
+  -- A person's own permissions replace their role's, one area at a time,
+  -- exactly as check_biz_permission decides (it used to return only the
+  -- person's own areas, so screens hid what the server allowed).
+  IF v_member_permissions IS NOT NULL AND jsonb_typeof(v_member_permissions) = 'object' THEN
+    RETURN v_template_permissions || v_member_permissions;
+  END IF;
+  RETURN v_template_permissions;
 END;
 $function$;
 

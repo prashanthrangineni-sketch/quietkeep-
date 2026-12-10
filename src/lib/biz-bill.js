@@ -13,6 +13,7 @@
 
 import { bizT, bizDate, inr, normalizeBizLang, BIZ_FONT_URL, BIZ_FONT_STACK } from './biz-lang.js';
 import { stateName } from './gst-place-of-supply.js';
+import { billUpiUri, qrSvg, billAmountDue } from './upi-qr.js';
 
 export function escHtml(s) {
   return String(s ?? '')
@@ -23,6 +24,17 @@ export function escHtml(s) {
 }
 
 const money = (n) => inr(parseFloat(n) || 0, { decimals: 2 });
+
+// "Scan to pay" block for a printed bill or receipt: the shop's own UPI QR
+// with the exact amount. Empty when the shop has no UPI ID or nothing is due.
+function payQrBlock(ws, amount, note, t) {
+  const uri = billUpiUri(ws, amount, note);
+  if (!uri) return '';
+  return `<div class="payqr" style="clear:both;text-align:center;margin:14px auto 4px;page-break-inside:avoid">`
+    + qrSvg(uri, { size: 150 })
+    + `<div style="font-size:11px;font-weight:700;margin-top:4px">${escHtml(t('scanToPay', { amount: money(amount) }))}</div>`
+    + `<div style="font-size:10px;color:#666">${escHtml(t('payTo', { upi: String(ws.upi_id).toLowerCase() }))}</div></div>`;
+}
 
 /**
  * The whole bill as one HTML page.
@@ -141,6 +153,7 @@ ${fontLink}
   <div class="tot-row tot-final"><span>${esc(t('total'))}</span><span>${money(inv?.total_amount)}</span></div>
 </div>
 ${inv?.notes ? `<div style="clear:both;padding:10px;background:#f9fafb;border-radius:6px;font-size:11px;color:#555;margin-bottom:12px"><strong>${esc(t('notes'))}</strong> ${esc(inv.notes)}</div>` : ''}
+${payQrBlock(ws, billAmountDue(inv), inv?.invoice_number || 'Bill', t)}
 <div class="footer">${esc(t('footer'))} &middot; ${esc(ws?.name || '')} &middot; Pranix AI Labs</div>
 </body></html>`;
 }
@@ -241,6 +254,7 @@ ${ws?.gstin ? `<div class="c">GSTIN: ${esc(ws.gstin)}</div>` : ''}
 </table>
 <div class="tot"><span>${esc(t('total'))}</span><span>${money(sale?.total_amount)}</span></div>
 <div class="c" style="margin-top:6px">${esc(mode)}</div>
+${String(sale?.payment_mode || '').toLowerCase() === 'upi' ? payQrBlock(ws, sale?.total_amount, t('receiptNo', { n: receiptNumber(sale) }), t) : ''}
 <div class="c" style="margin-top:10px">${esc(t('thanks'))}</div>
 </body></html>`;
 }

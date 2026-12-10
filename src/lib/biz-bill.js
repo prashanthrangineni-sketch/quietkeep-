@@ -205,7 +205,12 @@ export function receiptLines(sale) {
   return (Array.isArray(sale?.items) ? sale.items : []).map((i) => {
     const qty = Number(i?.quantity ?? i?.qty ?? 1) || 0;
     const rate = Number(i?.unit_price ?? i?.price ?? 0) || 0;
-    return { name: String(i?.name || ''), qty, rate, amount: Math.round(qty * rate * 100) / 100 };
+    // A stored line amount wins (it is what the total was made of); otherwise
+    // whole paise × whole thousandths, so a half-plate never ends a paisa off.
+    const stored = Number(i?.total_price);
+    const amount = Number.isFinite(stored) && i?.total_price !== null && i?.total_price !== undefined && i?.total_price !== ''
+      ? stored : Math.round(Math.round(rate * 100) * Math.round(qty * 1000) / 1000) / 100;
+    return { name: String(i?.name || ''), qty, rate, amount };
   });
 }
 

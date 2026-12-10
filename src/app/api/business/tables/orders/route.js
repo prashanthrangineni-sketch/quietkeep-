@@ -40,8 +40,9 @@ async function body(req) { try { return await req.json(); } catch { return null;
 
 async function waiterCtx(req, view = false) {
   let ctx = await requireBizPermission(req, 'billing', 'create');
-  if (view && ctx.error && ctx.user) ctx = await requireBizPermission(req, 'billing', 'view');
-  return ctx;
+  if (!ctx.error) return { ...ctx, canTake: true };
+  if (view && ctx.user) ctx = await requireBizPermission(req, 'billing', 'view');
+  return { ...ctx, canTake: false };
 }
 // Someone who may change what the kitchen already has (the owner, or settings edit).
 async function mayChangeSent(req) {
@@ -88,7 +89,7 @@ export async function GET(req) {
       if (!st || !st.table.is_active) return Response.json({ error: 'table_not_found' }, { status: 404 });
       const items = must(await db.from('inventory_items').select('id,name,selling_price,unit,status')
         .eq('workspace_id', wsId).order('name', { ascending: true }).limit(1000));
-      return Response.json({ ...st, menu: menuItems(items) });
+      return Response.json({ ...st, menu: menuItems(items), can_take: ctx.canTake });
     }
     // Totals are added up in the database (no row limit can drop dishes).
     const orders = must(await db.rpc('table_orders_summary', { p_workspace_id: wsId }));

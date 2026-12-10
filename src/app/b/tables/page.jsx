@@ -30,6 +30,8 @@ export default function TablesPage() {
   // Open orders by table (part 2). null: not known (orders not switched on
   // yet, or not loaded), so the tiles say nothing about busy or free.
   const [open, setOpen] = useState(null);
+  // Tables with a bill not finished (part 4): flagged on the tile, so it is seen.
+  const [toFinish, setToFinish] = useState({});
 
   const call = useCallback(async (method, payload, sub = '') => {
     const res = await fetch(`/api/business/tables${sub}`, {
@@ -56,6 +58,10 @@ export default function TablesPage() {
         setOpen(o.res.ok && Array.isArray(o.json?.orders)
           ? Object.fromEntries(o.json.orders.map((x) => [x.table_id, x])) : null);
       } catch { setOpen(null); }
+      try {
+        const b = await call('GET', null, '/bill');
+        setToFinish(b.res.ok && Array.isArray(b.json?.unfinished) ? Object.fromEntries(b.json.unfinished.map((x) => [x.table_id, x])) : {});
+      } catch { setToFinish({}); }
     } catch {
       setState('error');
     }
@@ -167,6 +173,7 @@ export default function TablesPage() {
                   {open && (open[tb.id]
                     ? <div data-testid="table-busy" style={{ fontSize: 13, color: '#b45309', fontWeight: 700, marginTop: 4 }}>{t('busy', { amount: inr(open[tb.id].total) })}</div>
                     : <div data-testid="table-free" style={{ fontSize: 13, color: G, marginTop: 4 }}>{t('free')}</div>)}
+                  {toFinish[tb.id] && <div data-testid="table-bill-unfinished" role="alert" style={{ fontSize: 13, color: '#b91c1c', fontWeight: 800, marginTop: 4 }}>{t('billToFinish')}</div>}
                 </Link>
                 {/* Busy or free only when the orders are known; otherwise only the seats. */}
                 {tb.seats ? (

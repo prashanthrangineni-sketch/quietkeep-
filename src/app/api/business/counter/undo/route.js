@@ -5,7 +5,9 @@
 // Who may undo: anyone who can bill (billing.create) may undo a sale they made
 // themselves within UNDO_OWN_MINUTES, and may finish an undo of their own sale
 // that is already cancelled but whose stock did not all come back. Undoing
-// someone else's sale, or an older one, needs billing.edit.
+// someone else's sale, or an older one, needs billing.edit. A table's bill
+// (source 'table') always needs billing.edit: once it is billed the table is
+// free again, so taking it back is the owner's call.
 // ─────────────────────────────────────────────────────────────────────────────
 export const dynamic = 'force-dynamic';
 import { requireBizPermission } from '@/lib/biz-rbac';
@@ -28,7 +30,7 @@ export async function POST(req) {
     }
 
     const db = createWriteClient();
-    let q = db.from('business_sales').select('id,created_by,created_at,status').eq('workspace_id', ctx.workspace.id);
+    let q = db.from('business_sales').select('id,created_by,created_at,status,source').eq('workspace_id', ctx.workspace.id);
     q = saleId ? q.eq('id', saleId) : q.eq('client_sale_id', clientSaleId);
     const { data: sale, error: saleErr } = await q.maybeSingle();
     if (saleErr) return Response.json({ error: saleErr.message }, { status: 500 });
@@ -36,7 +38,7 @@ export async function POST(req) {
 
     const own = sale.created_by && sale.created_by === ctx.user.id;
     const ageMin = (Date.now() - new Date(sale.created_at).getTime()) / 60000;
-    const ownAllowed = own && (sale.status === 'cancelled' || ageMin <= UNDO_OWN_MINUTES);
+    const ownAllowed = own && sale.source !== 'table' && (sale.status === 'cancelled' || ageMin <= UNDO_OWN_MINUTES);
     if (!ownAllowed) {
       const edit = await requireBizPermission(req, 'billing', 'edit');
       if (edit.error) return edit.error;

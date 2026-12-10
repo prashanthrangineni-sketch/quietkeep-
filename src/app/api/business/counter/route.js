@@ -62,6 +62,13 @@ export async function POST(req) {
 
     const results = [];
     for (const item of saleList) {
+      // "table:…" keys belong to table bills (src/lib/table-sale.js); a counter
+      // sale may not take one.
+      if (/^table:/i.test(String(item?.client_sale_id || item?.idempotency_key || ''))) {
+        if (!isBatch) return Response.json({ error: 'client_sale_id not allowed' }, { status: 400 });
+        results.push({ ok: false, error: 'client_sale_id not allowed', client_sale_id: item.client_sale_id || null });
+        continue;
+      }
       const sale = checkSale(item);
       if (sale.error) {
         if (!isBatch) return Response.json({ error: sale.error }, { status: 400 });

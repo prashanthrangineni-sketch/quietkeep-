@@ -567,6 +567,8 @@ const words = {
     confirmDelete: "Delete \"{name}\" from stock?",
   },
   ledger: {
+    saveFailed: "Not saved. Check your connection and try again.",
+    noAccess: "You don't have permission for this. Ask the shop owner.",
     title: "Khata / Ledger",
     subtitle: "Money in and money out — speak or type",
     listening: "Listening…",
@@ -804,6 +806,7 @@ const words = {
     ct_rent_agreement: "Rent agreement",
   },
   payroll: {
+    alreadyPaid: "This payslip is already paid, so it can't be made again.",
     saveFailed: "Not saved. Check your connection and try again.",
     noAccess: "You don't have permission for this. Ask the shop owner.",
     title: "💳 Payroll",

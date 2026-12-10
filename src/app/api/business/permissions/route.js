@@ -47,13 +47,11 @@ export async function GET(req) {
 
     let permissions = await getBizPermissions(user.id, workspace.id);
 
-    // The owner may do everything (check_biz_permission always says yes to
-    // them). A shop with no 'owner' role settings used to answer {} here, which
-    // the screens could only show correctly while they allowed everything on
-    // an empty answer. They no longer do, so the owner always gets a full set.
-    if (isOwner && (!permissions || Object.keys(permissions).length === 0)) {
-      permissions = DEFAULT_ROLE_PERMISSIONS.owner;
-    }
+    // The owner may do everything: check_biz_permission always says yes to
+    // them, whatever the shop's 'owner' settings hold. So the screens get the
+    // full set too (an empty or partial owner setting used to hide buttons the
+    // server would have allowed).
+    if (isOwner) permissions = DEFAULT_ROLE_PERMISSIONS.owner;
 
     return Response.json({
       permissions,

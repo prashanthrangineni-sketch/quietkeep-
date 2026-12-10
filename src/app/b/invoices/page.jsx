@@ -234,7 +234,7 @@ export default function InvoicesPage() {
                   {t('subtitle')}
                 </div>
               </div>
-              <button onClick={() => {
+              {canDo('billing', 'create') && <button onClick={() => {
                 setForm({ customer_name:'', customer_phone:'', customer_gstin:'', customer_state_code:'',
                   customer_address:'', invoice_type:'sales',
                   invoice_date: new Date().toISOString().split('T')[0],
@@ -243,7 +243,7 @@ export default function InvoicesPage() {
                 setView('create');
               }} style={{ padding:'8px 16px', borderRadius:8, border:'none',
                 background:G, color:'#fff', fontSize:13, fontWeight:700,
-                cursor:'pointer', fontFamily:'inherit', whiteSpace:'nowrap' }}>{t('newBtn')}</button>
+                cursor:'pointer', fontFamily:'inherit', whiteSpace:'nowrap' }}>{t('newBtn')}</button>}
             </div>
 
             {totalPending > 0 && (
@@ -623,7 +623,7 @@ export default function InvoicesPage() {
               </button>
             </div>
             <div style={{ display:'flex', gap:8 }}>
-              {selectedInv.status !== 'paid' && (
+              {selectedInv.status !== 'paid' && selectedInv.status !== 'cancelled' && canDo('billing', 'create') && (
                 <button onClick={async () => {
                   const saved = await setBillStatus(selectedInv, 'paid');
                   if (saved) setSelectedInv(saved);
@@ -633,7 +633,7 @@ export default function InvoicesPage() {
                   {t('markPaid')}
                 </button>
               )}
-              {selectedInv.status === 'draft' && (
+              {selectedInv.status === 'draft' && canDo('billing', 'create') && (
                 <button onClick={async () => {
                   const saved = await setBillStatus(selectedInv, 'sent');
                   if (saved) setSelectedInv(saved);
@@ -643,6 +643,7 @@ export default function InvoicesPage() {
                   {t('markSent')}
                 </button>
               )}
+              {selectedInv.status !== 'cancelled' && canDo('billing', 'delete') && (
               <button onClick={async () => {
                 if (!confirm(t('confirmCancel'))) return;
                 if (await setBillStatus(selectedInv, 'cancelled')) setView('list');
@@ -650,7 +651,7 @@ export default function InvoicesPage() {
                 border:'1px solid rgba(239,68,68,0.2)', background:'rgba(239,68,68,0.06)',
                 color:'#ef4444', fontSize:13, cursor:'pointer', fontFamily:'inherit' }}>
                 ✕
-              </button>
+              </button>)}
             </div>
           </>
         )}

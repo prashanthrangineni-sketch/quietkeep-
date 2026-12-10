@@ -68,7 +68,9 @@ function freshShop() {
   check('a missing shop template now falls back to the defaults (not a refusal)',
     /IF NOT FOUND THEN\s+v_template_permissions := biz_default_role_permissions\(/.test(sql));
   check('a staff record that merely says "owner" gets manager rights, not owner rights',
-    (sql.match(/= 'owner' then 'manager'/g) || []).length === 2);
+    (sql.match(/= 'owner' THEN\s+v_access_role := 'manager';/g) || []).length === 2);
+  check('the screens get what the server allows: own permissions replace the role\'s area by area',
+    sql.includes('RETURN v_template_permissions || v_member_permissions;'));
 }
 
 // ── 2. Role names ───────────────────────────────────────────────────────────
@@ -94,6 +96,17 @@ for (const page of ['src/app/b/invoices/page.jsx', 'src/app/b/ledger/page.jsx', 
     !/Object\.keys\(permissions\)\.length === 0\) return true/.test(src));
 }
 {
+  const led = fs.readFileSync('src/app/b/ledger/page.jsx', 'utf8');
+  check('ledger: Add and Edit are shown only to people allowed to',
+    led.includes("canDo('ledger','create') &&") && led.includes("canDo('ledger','edit') &&"));
+  check('ledger: a refused or failed save is shown, not silently closed',
+    /if \(error\) \{ alert\(status === 403 \? tr\('noAccess'\) : tr\('saveFailed'\)\); return; \}/.test(led));
+  const inv = fs.readFileSync('src/app/b/invoices/page.jsx', 'utf8');
+  check('bills: New, Mark paid, Mark sent and Cancel are each gated by a permission',
+    inv.includes("{canDo('billing', 'create') && <button") && (inv.match(/canDo\('billing', 'create'\) && \(/g) || []).length === 2
+    && inv.includes("canDo('billing', 'delete') && ("));
+}
+{
   const src = fs.readFileSync('src/app/b/invoices/page.jsx', 'utf8');
   check('bills check the real permission name (billing), not "invoices"',
     src.includes("('billing', 'create')") && !src.includes("canDo('invoices'"));
@@ -113,6 +126,10 @@ for (const [page, table] of [['src/app/b/attendance/page.jsx', 'attendance_logs'
   check('owner of a shop with no role settings gets full rights, not {}',
     res.status === 200 && j.is_owner === true && j.permissions?.team?.delete === true && j.permissions?.billing?.create === true,
     JSON.stringify(j));
+  mockDb.rpcHandlers.get_biz_permissions = () => ({ data: { billing: { view: true } }, error: null });
+  const j2 = await (await permissionsGet(req(null, 'GET'))).json();
+  check('owner with a partial owner setting still gets everything (the server allows them everything)',
+    j2.permissions?.team?.delete === true && j2.permissions?.payroll?.edit === true, JSON.stringify(j2));
 }
 
 // ── 5. Invites ──────────────────────────────────────────────────────────────
@@ -144,6 +161,10 @@ for (const [page, table] of [['src/app/b/attendance/page.jsx', 'attendance_logs'
 
   res = await payrollPost(req({ action: 'mark_paid', member_id: 'm1', pay_period_start: '2026-12-01' }));
   check('mark paid works', res.status === 200 && mockDb.tables.payroll_records[0].payment_status === 'paid');
+
+  res = await payrollPost(req({ ...month, net_salary: 1 }));
+  check('a paid month cannot be made again (it used to reset to pending)',
+    res.status === 409 && mockDb.tables.payroll_records[0].payment_status === 'paid' && mockDb.tables.payroll_records[0].net_salary === 9500);
 
   res = await payrollPost(req({ action: 'mark_paid', member_id: 'm1', pay_period_start: '2026-11-01' }));
   check('mark paid for a month never generated says so (no silent success)', res.status === 404);

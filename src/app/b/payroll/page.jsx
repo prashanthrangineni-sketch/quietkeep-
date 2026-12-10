@@ -35,6 +35,7 @@ export default function PayrollPage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(null);
   const [msg, setMsg] = useState('');
+  const [msgBad, setMsgBad] = useState(false);
   const [selected, setSelected] = useState(null);
 
   useEffect(() => {
@@ -110,9 +111,9 @@ export default function PayrollPage() {
     // asked for a rule the table did not have, so it always failed unseen.
     const { data: saved, error, status } = await apiPost('/api/business/payroll', payload, accessToken);
     setSaving(null);
-    if (error) { setMsg(status === 403 ? t('noAccess') : t('saveFailed')); return false; }
+    if (error) { setMsgBad(true); setMsg(status === 403 ? t('noAccess') : status === 409 ? t('alreadyPaid') : t('saveFailed')); return false; }
     setRecords(prev => ({ ...prev, [member.id]: saved?.data || payload }));
-    setMsg(t('generated', { name: member.name }));
+    setMsgBad(false); setMsg(t('generated', { name: member.name }));
     setTimeout(() => setMsg(''), 3000);
     return true;
   }
@@ -124,7 +125,7 @@ export default function PayrollPage() {
       action: 'mark_paid', member_id: memberId, pay_period_start: rec.pay_period_start,
       payment_date: new Date().toISOString().split('T')[0],
     }, accessToken);
-    if (error) { setMsg(status === 403 ? t('noAccess') : t('saveFailed')); return; }
+    if (error) { setMsgBad(true); setMsg(status === 403 ? t('noAccess') : t('saveFailed')); return; }
     setRecords(prev => ({ ...prev, [memberId]: { ...prev[memberId], payment_status: 'paid' } }));
   }
 
@@ -154,10 +155,10 @@ export default function PayrollPage() {
           </div>
         </div>
 
-        {msg && <div style={{ color: G, fontSize: 13, fontWeight: 700, marginBottom: 12 }}>{msg}</div>}
+        {msg && <div role={msgBad ? 'alert' : 'status'} style={{ color: msgBad ? '#dc2626' : G, fontSize: 13, fontWeight: 700, marginBottom: 12 }}>{msg}</div>}
 
         {/* Generate all button */}
-        <button onClick={async () => { for (const m of members) { if (!(await generatePayroll(m))) break; } }}
+        <button onClick={async () => { for (const m of members) { if (records[m.id]?.payment_status === 'paid') continue; if (!(await generatePayroll(m))) break; } }}
           className="qk-btn qk-btn-sm" style={{ width: '100%', justifyContent: 'center', marginBottom: 14, background: `rgba(16,185,129,0.1)`, border: `1px solid ${G}40`, color: G }}>
           {t('generateAll')}
         </button>
@@ -208,9 +209,10 @@ export default function PayrollPage() {
                         </div>
                       )}
                       <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
+                        {rec?.payment_status !== 'paid' && (
                         <button onClick={() => generatePayroll(m)} disabled={saving === m.id} className="qk-btn qk-btn-ghost qk-btn-sm" style={{ flex: 1, justifyContent: 'center' }}>
                           {saving === m.id ? '⏳' : t('generate')}
-                        </button>
+                        </button>)}
                         {rec && rec.payment_status === 'pending' && (
                           <button onClick={() => markPaid(m.id)} className="qk-btn qk-btn-sm" style={{ flex: 1, justifyContent: 'center', background: G, color: '#fff', border: 'none' }}>
                             {t('markPaid')}

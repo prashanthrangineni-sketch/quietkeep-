@@ -13,6 +13,7 @@ import { speak, cancelSpeech } from '@/components/VoiceTalkback';
 //   mode on Capacitor WebView where speechSynthesis has no voices loaded.
 
 import { useState, useEffect, useRef } from 'react';
+import { onLeaveApp } from '@/lib/on-leave-app';
 import { supabase } from '@/lib/supabase';
 import { isNavigationRequest, extractDestination, navigationUrl } from '@/lib/intent-executor';
 import {
@@ -423,6 +424,16 @@ export default function DriveModePage() {
     setCallConfirm(null);
     drivespeak('Call cancelled.');
   }
+
+  // SAFETY: leaving the app during the 4-second countdown cancels the call.
+  // Otherwise it could fire later, unseen, and behind the app lock (which
+  // hides the Cancel button). The person says or taps Call again on return.
+  useEffect(() => onLeaveApp(() => {
+    if (!callTimerRef.current) return;
+    clearInterval(callTimerRef.current);
+    callTimerRef.current = null;
+    setCallConfirm(null);
+  }), []);
 
   // Called when user taps Dial button (no spoken name — show dialer)
   function dialTapAction() {

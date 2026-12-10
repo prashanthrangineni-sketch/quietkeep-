@@ -69,11 +69,39 @@ const missingColumn = (error, col) => !!error && (error.code === 'PGRST204' || e
 async function nextNumber(db, wsId, prefix, fy) {
   const { data, error } = await db.rpc('next_invoice_number', { p_workspace_id: wsId, p_fy: fy });
   if (!error && Number.isInteger(data) && data > 0) return { seq: data, counted: true };
-  const { data: rows, error: readErr } = await db.from('business_invoices')
-    .select('invoice_number').eq('workspace_id', wsId);
-  if (readErr) throw new Error('could not read bill numbers: ' + readErr.message);
-  const max = (rows || []).reduce((m, r) => Math.max(m, seqOf(r.invoice_number, prefix, fy)), 0);
-  return { seq: max + 1, counted: false };
+  return { seq: (await highestUsed(db, wsId, prefix, fy)) + 1, counted: false };
+}
+
+// The highest number used this year, from this year's newest bills and its
+// highest-sorting numbers (a full read would stop at 1000 rows).
+async function highestUsed(db, wsId, prefix, fy) {
+  let max = 0;
+  for (const col of ['created_at', 'invoice_number']) {
+    const { data: rows, error } = await db.from('business_invoices')
+      .select('invoice_number').eq('workspace_id', wsId).like('invoice_number', `%/${fy}/%`)
+      .order(col, { ascending: false }).limit(500);
+    if (error) throw new Error('could not read bill numbers: ' + error.message);
+    for (const r of rows || []) max = Math.max(max, seqOf(r.invoice_number, prefix, fy));
+  }
+  return max;
+}
+
+// Without the database counter nothing stops two bills made at the same
+// moment from taking the same number. After saving, the later of the two
+// (by time, then id) moves to a fresh number. Returns the bill as saved.
+async function keepNumberUnique(db, wsId, prefix, fy, bill) {
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const { data: same, error } = await db.from('business_invoices')
+      .select('id,created_at').eq('workspace_id', wsId).eq('invoice_number', bill.invoice_number);
+    if (error || !same || same.length < 2) return bill;
+    same.sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)) || String(a.id).localeCompare(String(b.id)));
+    if (same[0].id === bill.id) return bill;
+    const fresh = formatInvoiceNumber(prefix, fy, (await highestUsed(db, wsId, prefix, fy)) + 1);
+    const { data: moved } = await db.from('business_invoices')
+      .update({ invoice_number: fresh }).eq('id', bill.id).eq('workspace_id', wsId).select().maybeSingle();
+    if (moved) bill = moved;
+  }
+  return bill;
 }
 
 const isSale = (inv) => String(inv?.invoice_type || 'sales').toLowerCase() === 'sales';
@@ -147,16 +175,26 @@ export async function POST(req) {
 
     if (editing) {
       const { data: existing } = await db.from('business_invoices')
-        .select('id,workspace_id,status').eq('id', body.id).maybeSingle();
+        .select('id,workspace_id,status,invoice_number').eq('id', body.id).maybeSingle();
       if (!existing || existing.workspace_id !== wsId) return Response.json({ error: 'Not found' }, { status: 404 });
       // Once a bill has gone out its contents are fixed; cancel it instead.
       if (String(existing.status || 'draft').toLowerCase() !== 'draft') {
         return Response.json({ error: 'Only a draft bill can be changed' }, { status: 409 });
       }
-      const { data, error } = await db.from('business_invoices')
-        .update(row).eq('id', body.id).eq('workspace_id', wsId)
+      // The number carries the financial year, so the date cannot move into another year.
+      const numFy = (String(existing.invoice_number || '').match(/\/(\d{2}-\d{2})\//) || [])[1];
+      if (row.invoice_date && numFy && financialYear(row.invoice_date) !== numFy) {
+        return Response.json({ error: 'This date is in another financial year; make a new bill instead' }, { status: 400 });
+      }
+      const save = (fields) => db.from('business_invoices')
+        .update(fields).eq('id', body.id).eq('workspace_id', wsId)
         [existing.status == null ? 'is' : 'eq']('status', existing.status ?? null)
         .select().maybeSingle();
+      let { data, error } = await save(row);
+      if (missingColumn(error, 'place_of_supply')) {
+        const { place_of_supply: _p, ...rest } = row;
+        ({ data, error } = await save(rest));
+      }
       if (error) return Response.json({ error: error.message }, { status: 500 });
       if (!data) return Response.json({ error: 'The bill was changed by someone else; reload it' }, { status: 409 });
       return Response.json({ data });
@@ -180,7 +218,7 @@ export async function POST(req) {
     for (let attempt = 0; attempt < 5; attempt++) {
       insert.invoice_number = formatInvoiceNumber(prefix, fy, seq);
       const { data, error } = await db.from('business_invoices').insert(insert).select().single();
-      if (!error) return Response.json({ data });
+      if (!error) return Response.json({ data: counted ? data : await keepNumberUnique(db, wsId, prefix, fy, data) });
       if (missingColumn(error, 'place_of_supply')) {
         // Database step not applied yet: save the bill without it.
         const { place_of_supply: _p, ...rest } = insert;

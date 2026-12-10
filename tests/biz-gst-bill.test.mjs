@@ -101,6 +101,37 @@ check('HSN: anything else is refused', !['34', '34011', 'ABCD', '3401-1'].some(N
   check('Telugu bill has the Telugu title', te.includes('పన్ను ఇన్‌వాయిస్'));
 }
 
+// ── Independent check fixes (10 Dec 2026) ───────────────────────────────────
+{
+  const { POST: CREATE } = await import('../src/app/api/business/invoices/route.js');
+  const realNow = Date.now; let tick = 0; Date.now = () => realNow() + (tick++); // distinct mock ids
+  // Before the migration: no counter, two bills at the same moment.
+  freshShop();
+  mockDb.rpcHandlers.next_invoice_number = () => ({ data: null, error: { code: 'PGRST202', message: 'function not found' } });
+  const [a, b] = await Promise.all([CREATE(req(bill())), CREATE(req(bill()))]);
+  const nums = mockDb.tables.business_invoices.map(r => r.invoice_number).sort();
+  check('before the database step, two bills made together still get different numbers',
+    a.status === 200 && b.status === 200 && nums.length === 2 && nums[0] !== nums[1], JSON.stringify(nums));
+
+  // A shop with many bills: the highest number is still found.
+  freshShop();
+  mockDb.rpcHandlers.next_invoice_number = () => ({ data: null, error: { code: 'PGRST202', message: 'function not found' } });
+  for (let i = 1; i <= 1200; i++) mockDb.tables.business_invoices.push({ id: 'h' + i, workspace_id: 'ws1',
+    invoice_number: N.formatInvoiceNumber('INV', '26-27', i), created_at: new Date(Date.UTC(2026, 3, 1) + i * 60000).toISOString() });
+  const big = (await (await CREATE(req(bill()))).json()).data?.invoice_number;
+  check('a shop with 1200 bills this year gets 1201 next', big === 'INV/26-27/1201', big);
+
+  // Editing a draft before the database step, and moving its date to another year.
+  freshShop();
+  mockDb.rpcHandlers.next_invoice_number = () => ({ data: null, error: { code: 'PGRST202', message: 'function not found' } });
+  const d = (await (await CREATE(req(bill()))).json()).data;
+  const e1 = await CREATE(req({ ...bill({ place_of_supply: '36' }), id: d.id }));
+  check('editing a draft works', e1.status === 200, String(e1.status));
+  const e2 = await CREATE(req({ ...bill({ invoice_date: '2027-05-01' }), id: d.id }));
+  check('a draft cannot move into another financial year (its number carries the year)', e2.status === 400, String(e2.status));
+  Date.now = realNow;
+}
+
 // ── The migration ───────────────────────────────────────────────────────────
 {
   const sql = fs.readFileSync('supabase/migrations/20261210120000_business_gst_bill.sql', 'utf8');

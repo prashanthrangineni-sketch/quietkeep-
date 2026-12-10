@@ -35,7 +35,7 @@
 
 create table if not exists public.business_invoice_series (
   workspace_id uuid not null references public.business_workspaces(id) on delete cascade,
-  fy           text not null check (fy ~ '^[0-9]{2}-[0-9]{2}$'),
+  fy           text not null,  -- checked by next_invoice_number (the only writer)
   last_no      integer not null default 0 check (last_no >= 0),
   updated_at   timestamptz not null default now(),
   primary key (workspace_id, fy)

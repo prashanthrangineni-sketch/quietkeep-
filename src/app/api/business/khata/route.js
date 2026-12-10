@@ -12,6 +12,14 @@ export const dynamic = 'force-dynamic';
 import { requireBizPermission } from '@/lib/biz-rbac';
 import { createWriteClient } from '@/lib/supabase-bearer';
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+// A real calendar date written YYYY-MM-DD (not 2026-02-30).
+function realDate(v) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(v));
+  if (!m) return false;
+  const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+  return d.getUTCFullYear() === +m[1] && d.getUTCMonth() === +m[2] - 1 && d.getUTCDate() === +m[3];
+}
 const NOT_READY = { error: 'khata_not_ready', message: 'The khata needs a database update first.' };
 const missing = (e) => !!e && (e.code === 'PGRST202' || e.code === '42883' || e.code === '42P01' || e.code === 'PGRST205'
   || /khata/i.test(String(e.message || '')) && /not find|does not exist/i.test(String(e.message || '')));
@@ -22,6 +30,7 @@ export async function GET(req) {
     if (ctx.error) return ctx.error;
     const customerId = new URL(req.url).searchParams.get('customer_id');
     if (!customerId) return Response.json({ error: 'customer_id required' }, { status: 400 });
+    if (!UUID.test(customerId)) return Response.json({ error: 'Not found' }, { status: 404 });
     const db = createWriteClient();
     const { data: customer, error: cErr } = await db.from('business_customers')
       .select('id,name,phone,outstanding_balance,total_business,last_transaction_date')
@@ -49,13 +58,15 @@ export async function POST(req) {
     try { body = await req.json(); } catch { return Response.json({ error: 'Invalid JSON' }, { status: 400 }); }
     const kind = body?.kind;
     if (kind !== 'credit' && kind !== 'payment') return Response.json({ error: "kind must be 'credit' or 'payment'" }, { status: 400 });
-    const amount = typeof body.amount === 'number' || (typeof body.amount === 'string' && body.amount.trim() !== '') ? Number(body.amount) : NaN;
+    const amount = typeof body.amount === 'number' ? body.amount
+      : (typeof body.amount === 'string' && /^\s*\d+(\.\d+)?\s*$/.test(body.amount) ? Number(body.amount) : NaN);
     if (!Number.isFinite(amount) || amount <= 0 || amount > 100000000) return Response.json({ error: 'amount must be above 0' }, { status: 400 });
     if (!body.customer_id) return Response.json({ error: 'customer_id required' }, { status: 400 });
+    if (!UUID.test(String(body.customer_id))) return Response.json({ error: 'unknown_customer' }, { status: 404 });
     const note = body.note == null ? null : String(body.note).slice(0, 300);
     let entryDate = null;
     if (body.entry_date) {
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(String(body.entry_date)) || Number.isNaN(Date.parse(body.entry_date))) {
+      if (!realDate(body.entry_date)) {
         return Response.json({ error: 'entry_date must be YYYY-MM-DD' }, { status: 400 });
       }
       entryDate = String(body.entry_date);
@@ -72,7 +83,8 @@ export async function POST(req) {
     if (error) return Response.json({ error: error.message }, { status: 500 });
     if (!data || data.ok !== true) {
       const reason = data?.reason || 'not_saved';
-      return Response.json({ error: reason }, { status: reason === 'unknown_customer' ? 404 : 400 });
+      const status = reason === 'unknown_customer' ? 404 : reason === 'entry_id_used' ? 409 : 400;
+      return Response.json({ error: reason }, { status });
     }
     return Response.json({ ok: true, entry_id: data.entry_id, balance: Number(data.balance), duplicate: !!data.duplicate });
   } catch (e) {

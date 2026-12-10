@@ -100,8 +100,16 @@ export default function CustomersPage() {
   }
 
   // The khata panel reports the balance after each entry; keep the list in step.
-  const setBalance = useCallback((id, balance) => {
-    setCustomers(prev => prev.map(c => (c.id === id && Number(c.outstanding_balance) !== balance) ? { ...c, outstanding_balance: balance } : c));
+  // (Returns the same list when nothing changed, so the page does not redraw.)
+  const KHATA_FIELDS = ['outstanding_balance', 'total_business', 'last_transaction_date'];
+  const setKhataFields = useCallback((id, fresh) => {
+    setCustomers(prev => {
+      const i = prev.findIndex(c => c.id === id);
+      if (i < 0 || KHATA_FIELDS.every(k => String(prev[i][k] ?? '') === String(fresh[k] ?? ''))) return prev;
+      const next = prev.slice();
+      next[i] = { ...prev[i], ...Object.fromEntries(KHATA_FIELDS.map(k => [k, fresh[k]])) };
+      return next;
+    });
   }, []);
 
   const filtered = customers.filter(c =>
@@ -247,7 +255,7 @@ export default function CustomersPage() {
                         ))}
                       </div>
 
-                      <KhataPanel customerId={c.id} accessToken={accessToken} onBalance={b => setBalance(c.id, b)} />
+                      <KhataPanel customerId={c.id} accessToken={accessToken} onChange={fresh => setKhataFields(c.id, fresh)} />
 
                       {/* Notes */}
                       {c.notes && (

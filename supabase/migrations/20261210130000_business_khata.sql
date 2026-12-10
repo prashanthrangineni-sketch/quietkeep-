@@ -57,7 +57,7 @@ create policy business_khata_entries_member_read on public.business_khata_entrie
     workspace_id in (select m.workspace_id from public.business_members m
                       where m.user_id = auth.uid() and m.status = 'active')
   );
-revoke insert, update, delete on public.business_khata_entries from anon, authenticated;
+revoke insert, update, delete, truncate on public.business_khata_entries from anon, authenticated;
 
 create or replace function public.khata_add_entry(
   p_workspace_id    uuid,
@@ -101,6 +101,10 @@ begin
     select * into v_existing from business_khata_entries
      where workspace_id = p_workspace_id and client_entry_id = p_client_entry_id;
     if found then
+      -- The same id for something else is a mistake on the phone, not a retry.
+      if v_existing.customer_id <> p_customer_id or v_existing.kind <> p_kind or v_existing.amount <> v_amount then
+        return jsonb_build_object('ok', false, 'reason', 'entry_id_used');
+      end if;
       return jsonb_build_object('ok', true, 'duplicate', true, 'entry_id', v_existing.id,
                                 'balance', v_balance);
     end if;
@@ -109,15 +113,17 @@ begin
   v_new := v_balance + case when p_kind = 'credit' then v_amount else -v_amount end;
 
   insert into business_khata_entries (workspace_id, customer_id, kind, amount, note, entry_date,
-                                      balance_after, client_entry_id, created_by)
+                                      balance_after, client_entry_id, created_by, created_at)
   values (p_workspace_id, p_customer_id, p_kind, v_amount, nullif(left(btrim(coalesce(p_note, '')), 300), ''),
-          coalesce(p_entry_date, current_date), v_new, p_client_entry_id, p_created_by)
+          coalesce(p_entry_date, current_date), v_new, p_client_entry_id, p_created_by,
+          clock_timestamp())  -- the time after the lock, so entries list in the order they were applied
   returning id into v_id;
 
   update business_customers
      set outstanding_balance   = v_new,
          total_business        = coalesce(total_business, 0) + case when p_kind = 'credit' then v_amount else 0 end,
-         last_transaction_date = coalesce(p_entry_date, current_date)
+         last_transaction_date = greatest(coalesce(last_transaction_date, coalesce(p_entry_date, current_date)),
+                                          coalesce(p_entry_date, current_date))
    where id = p_customer_id and workspace_id = p_workspace_id;
 
   return jsonb_build_object('ok', true, 'entry_id', v_id, 'balance', v_new);
@@ -125,3 +131,4 @@ end;
 $$;
 
 revoke all on function public.khata_add_entry(uuid, uuid, text, numeric, text, date, text, uuid) from public, anon, authenticated;
+grant execute on function public.khata_add_entry(uuid, uuid, text, numeric, text, date, text, uuid) to service_role;

@@ -476,7 +476,7 @@ export async function undoCounterSale(db, workspaceId, saleId) {
   const { error: ledErr } = await db.from('business_ledger').delete()
     .eq('workspace_id', workspaceId).eq('source', 'counter')
     .eq('invoice_number', counterLedgerRef(saleId));
-  if (ledErr) return { ok: false, error: 'stock_not_returned', ledger: ledErr.message, cancelled: true };
+  if (ledErr) return { ok: false, error: 'ledger_not_reversed', ledger: ledErr.message, cancelled: true };
   return already
     ? { ok: true, already_cancelled: true, returned: back.returned }
     : { ok: true, undone: true, returned: back.returned };

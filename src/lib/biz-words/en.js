@@ -357,6 +357,7 @@ const words = {
     undo: "Undo ({s}s)",
     parseError: "Could not read that sale. Check the internet and try again.",
     pickValid: "Pick the shop item for each line first.",
+    undoFailed: "Could not put the stock back for this sale. Tap Undo again.",
     upiUpdateError: "Could not save this UPI payment. Check the internet and try again.",
     noItemsTitle: "No items yet",
     noItemsBody: "Add your items in Stock and they show here as big buttons.",
@@ -417,6 +418,9 @@ const words = {
   },
   invoices: {
     permsFailed: "Could not check what you are allowed to do, so bill buttons are hidden. Check the internet.",
+    checkStockBack: "Check this bill's stock was put back",
+    stockReturnedNow: "The stock for this bill has been put back.",
+    stockAlreadyBack: "All stock for this bill was already back. Nothing changed.",
     returnStockAgain: "Put the stock back again",
     loadFailed: "Bills could not be loaded. Check the internet and try again.",
     retry: "Try again",

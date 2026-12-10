@@ -192,7 +192,7 @@ export default function InvoicesPage() {
       return { ...res.data, __stockNotReturned: true };
     }
     setStockRetry(false);
-    return res.data;
+    return { ...res.data, __returned: res.stock?.returned || 0 };
   }
 
 
@@ -658,14 +658,22 @@ export default function InvoicesPage() {
                 {t('whatsapp')}
               </button>
             </div>
-            {stockRetry && selectedInv.status === 'cancelled' && canDo('billing', 'delete') && (
+            {/* Shown on every cancelled sales bill, not only right after the
+                cancel, so stock a cancel could not put back can be finished
+                later. Repeating it never returns anything twice. */}
+            {selectedInv.status === 'cancelled'
+              && String(selectedInv.invoice_type || 'sales').toLowerCase() === 'sales'
+              && canDo('billing', 'delete') && (
               <button onClick={async () => {
                 const saved = await setBillStatus(selectedInv, 'cancelled');
-                if (saved && !saved.__stockNotReturned) setView('list');
+                if (saved && !saved.__stockNotReturned) {
+                  alert(saved.__returned > 0 ? t('stockReturnedNow') : t('stockAlreadyBack'));
+                  setView('list');
+                }
               }} style={{ width:'100%', padding:'12px', borderRadius:10, marginBottom:8,
                 border:'1px solid rgba(220,38,38,0.3)', background:'rgba(220,38,38,0.06)',
                 color:'#b91c1c', fontSize:13, fontWeight:700, cursor:'pointer', fontFamily:'inherit' }}>
-                {t('returnStockAgain')}
+                {stockRetry ? t('returnStockAgain') : t('checkStockBack')}
               </button>
             )}
             <div style={{ display:'flex', gap:8 }}>

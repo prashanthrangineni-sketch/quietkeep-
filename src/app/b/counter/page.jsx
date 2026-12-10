@@ -145,32 +145,42 @@ export default function CounterPage() {
   };
 
   // Sync offline queue to server with idempotency
-  const syncOfflineQueue = useCallback(async (token, wsId) => {
-    try {
-      const saved = localStorage.getItem(OFFLINE_STORAGE_KEY);
-      if (!saved) return;
-      const queue = JSON.parse(saved);
-      if (!Array.isArray(queue) || queue.length === 0) return;
+  const syncRef = useRef(null); // the offline sync in progress, if any
+  const syncOfflineQueue = useCallback((token, wsId) => {
+    if (syncRef.current) return syncRef.current;
+    const run = (async () => {
+      try {
+        const saved = localStorage.getItem(OFFLINE_STORAGE_KEY);
+        if (!saved) return;
+        const queue = JSON.parse(saved);
+        if (!Array.isArray(queue) || queue.length === 0) return;
 
-      setSyncing(true);
-      const res = await fetch('/api/business/counter', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({ batch: queue }),
-      });
+        setSyncing(true);
+        const res = await fetch('/api/business/counter', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({ batch: queue }),
+        });
 
-      if (res.ok) {
-        // Clear synced items
-        saveOfflineQueue([]);
+        if (res.ok) {
+          // Clear only what was sent: a sale queued meanwhile stays queued.
+          const sent = new Set(queue.map((q) => q.client_sale_id));
+          let now = [];
+          try { now = JSON.parse(localStorage.getItem(OFFLINE_STORAGE_KEY) || '[]'); } catch (_) {}
+          saveOfflineQueue((Array.isArray(now) ? now : []).filter((q) => !sent.has(q.client_sale_id)));
+        }
+      } catch (e) {
+        console.warn('[COUNTER SYNC ERROR]', e.message);
+      } finally {
+        setSyncing(false);
+        syncRef.current = null;
       }
-    } catch (e) {
-      console.warn('[COUNTER SYNC ERROR]', e.message);
-    } finally {
-      setSyncing(false);
-    }
+    })();
+    syncRef.current = run;
+    return run;
   }, []);
 
   // Monitor network status
@@ -382,6 +392,9 @@ export default function CounterPage() {
     // If the sale is still on its way to the server, wait for it first.
     const pending = pendingSalesRef.current.get(clientSaleId);
     if (!serverSaleId && pending) serverSaleId = await pending;
+    // If offline sales are being sent right now, let that finish first, so
+    // the undo cannot reach the server before the sale it undoes.
+    if (syncRef.current) await syncRef.current;
 
     // Not sent yet (offline): dropping it from the queue is the undo.
     let queue = [];

@@ -19,7 +19,8 @@
 export const dynamic = 'force-dynamic';
 import { requireBizPermission } from '@/lib/biz-rbac';
 import { createWriteClient } from '@/lib/supabase-bearer';
-import { cleanPrefix, financialYear, formatInvoiceNumber, seqOf, cleanHsn, isValidHsn } from '@/lib/gst-invoice-number';
+import crypto from 'crypto';
+import { cleanPrefix, financialYear, formatInvoiceNumber, cleanHsn, isValidHsn } from '@/lib/gst-invoice-number';
 import { GST_STATES } from '@/lib/gst-place-of-supply';
 
 // Fields a client may set on a bill. Anything else (workspace_id, pdf_url,
@@ -63,45 +64,24 @@ function cleanLines(lines) {
 const missingColumn = (error, col) => !!error && (error.code === 'PGRST204' || error.code === '42703')
   && String(error.message || '').includes(col);
 
-// The next bill number for this shop and financial year. The database
-// counter (next_invoice_number) is used when it exists; before that migration
-// is applied, the number follows the highest one already used this year.
+// The next bill number for this shop and financial year, from the database
+// counter (next_invoice_number), which hands each number out once.
+// Until that migration is applied the counter does not exist. Nothing else
+// can stop two bills made at the same moment from taking the same running
+// number, so until then a bill gets a one-off number in the old style
+// (INV-…), as bills always had; the running series starts once it is applied.
+const counterMissing = (error) => !!error && (error.code === 'PGRST202' || error.code === '42883'
+  || /next_invoice_number/.test(String(error.message || '')) && /not find|does not exist/i.test(String(error.message || '')));
+
 async function nextNumber(db, wsId, prefix, fy) {
   const { data, error } = await db.rpc('next_invoice_number', { p_workspace_id: wsId, p_fy: fy });
-  if (!error && Number.isInteger(data) && data > 0) return { seq: data, counted: true };
-  return { seq: (await highestUsed(db, wsId, prefix, fy)) + 1, counted: false };
+  if (!error && Number.isInteger(data) && data > 0) return { number: formatInvoiceNumber(prefix, fy, data) };
+  if (counterMissing(error)) return { number: oneOffNumber(prefix), oneOff: true };
+  throw new Error('bill number not given: ' + (error?.message || 'no number'));
 }
 
-// The highest number used this year, from this year's newest bills and its
-// highest-sorting numbers (a full read would stop at 1000 rows).
-async function highestUsed(db, wsId, prefix, fy) {
-  let max = 0;
-  for (const col of ['created_at', 'invoice_number']) {
-    const { data: rows, error } = await db.from('business_invoices')
-      .select('invoice_number').eq('workspace_id', wsId).like('invoice_number', `%/${fy}/%`)
-      .order(col, { ascending: false }).limit(500);
-    if (error) throw new Error('could not read bill numbers: ' + error.message);
-    for (const r of rows || []) max = Math.max(max, seqOf(r.invoice_number, prefix, fy));
-  }
-  return max;
-}
-
-// Without the database counter nothing stops two bills made at the same
-// moment from taking the same number. After saving, the later of the two
-// (by time, then id) moves to a fresh number. Returns the bill as saved.
-async function keepNumberUnique(db, wsId, prefix, fy, bill) {
-  for (let attempt = 0; attempt < 5; attempt++) {
-    const { data: same, error } = await db.from('business_invoices')
-      .select('id,created_at').eq('workspace_id', wsId).eq('invoice_number', bill.invoice_number);
-    if (error || !same || same.length < 2) return bill;
-    same.sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)) || String(a.id).localeCompare(String(b.id)));
-    if (same[0].id === bill.id) return bill;
-    const fresh = formatInvoiceNumber(prefix, fy, (await highestUsed(db, wsId, prefix, fy)) + 1);
-    const { data: moved } = await db.from('business_invoices')
-      .update({ invoice_number: fresh }).eq('id', bill.id).eq('workspace_id', wsId).select().maybeSingle();
-    if (moved) bill = moved;
-  }
-  return bill;
+function oneOffNumber(prefix) {
+  return `${prefix}-${Date.now().toString(36).toUpperCase()}${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
 }
 
 const isSale = (inv) => String(inv?.invoice_type || 'sales').toLowerCase() === 'sales';
@@ -213,12 +193,14 @@ export async function POST(req) {
 
     // A new bill is always a draft; sending or marking it paid is a separate
     // step (PATCH), which is where stock is taken.
-    let { seq, counted } = await nextNumber(db, wsId, prefix, fy);
+    let num;
+    try { num = await nextNumber(db, wsId, prefix, fy); }
+    catch (e) { console.error('[INVOICES] ', e.message); return Response.json({ error: 'Could not give this bill a number; try again' }, { status: 503 }); }
     let insert = { ...row, status: 'draft', workspace_id: wsId };
     for (let attempt = 0; attempt < 5; attempt++) {
-      insert.invoice_number = formatInvoiceNumber(prefix, fy, seq);
+      insert.invoice_number = num.number;
       const { data, error } = await db.from('business_invoices').insert(insert).select().single();
-      if (!error) return Response.json({ data: counted ? data : await keepNumberUnique(db, wsId, prefix, fy, data) });
+      if (!error) return Response.json({ data });
       if (missingColumn(error, 'place_of_supply')) {
         // Database step not applied yet: save the bill without it.
         const { place_of_supply: _p, ...rest } = insert;
@@ -226,8 +208,9 @@ export async function POST(req) {
         continue;
       }
       if (error.code === '23505') {
-        // Someone took this number a moment ago: take the next one.
-        seq = counted ? (await nextNumber(db, wsId, prefix, fy)).seq : seq + 1;
+        // This number is already used (e.g. typed in by hand earlier): take the next one.
+        try { num = await nextNumber(db, wsId, prefix, fy); }
+        catch (e) { break; }
         continue;
       }
       return Response.json({ error: error.message }, { status: 500 });

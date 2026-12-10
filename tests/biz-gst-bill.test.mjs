@@ -28,9 +28,23 @@ const bill = (extra = {}) => ({
   line_items: [{ name: 'Soap', hsn: '3401', qty: 1, rate: 40, gst_rate: 18 }],
   subtotal: 40, total_gst: 7.2, cgst: 3.6, sgst: 3.6, igst: 0, total_amount: 47.2, ...extra,
 });
+// Stands in for the database counter next_invoice_number (after the migration):
+// one number at a time, continuing from the highest already used that year.
+function counter() {
+  const last = new Map();
+  return ({ p_workspace_id: w, p_fy: fy }) => {
+    const floor = mockDb.tables.business_invoices.filter(r => r.workspace_id === w)
+      .reduce((m, r) => Math.max(m, N.seqOf(r.invoice_number, 'INV', fy)), 0);
+    const n = Math.max(last.get(w + fy) || 0, floor) + 1;
+    last.set(w + fy, n);
+    return { data: n, error: null };
+  };
+}
+const NO_COUNTER = () => ({ data: null, error: { code: 'PGRST202', message: 'Could not find the function public.next_invoice_number' } });
 function freshShop(ws = {}) {
   mockDb.reset();
   mockDb.tables.business_workspaces.push({ id: 'ws1', owner_user_id: 'u1', gstin: '36ABCDE1234F1Z5', ...ws });
+  mockDb.rpcHandlers.next_invoice_number = counter();
 }
 
 // ── Numbers ─────────────────────────────────────────────────────────────────
@@ -105,25 +119,31 @@ check('HSN: anything else is refused', !['34', '34011', 'ABCD', '3401-1'].some(N
 {
   const { POST: CREATE } = await import('../src/app/api/business/invoices/route.js');
   const realNow = Date.now; let tick = 0; Date.now = () => realNow() + (tick++); // distinct mock ids
-  // Before the migration: no counter, two bills at the same moment.
+  // Before the migration: no counter. Ten bills at the same moment get
+  // ten different one-off numbers in the old style, never a running number.
   freshShop();
-  mockDb.rpcHandlers.next_invoice_number = () => ({ data: null, error: { code: 'PGRST202', message: 'function not found' } });
-  const [a, b] = await Promise.all([CREATE(req(bill())), CREATE(req(bill()))]);
-  const nums = mockDb.tables.business_invoices.map(r => r.invoice_number).sort();
-  check('before the database step, two bills made together still get different numbers',
-    a.status === 200 && b.status === 200 && nums.length === 2 && nums[0] !== nums[1], JSON.stringify(nums));
+  mockDb.rpcHandlers.next_invoice_number = NO_COUNTER;
+  const all = await Promise.all(Array.from({ length: 10 }, () => CREATE(req(bill()))));
+  const nums = mockDb.tables.business_invoices.map(r => r.invoice_number);
+  check('before the database step, ten bills made together get ten different one-off numbers',
+    all.every(r => r.status === 200) && new Set(nums).size === 10 && nums.every(n => /^INV-[0-9A-Z]+$/.test(n)), JSON.stringify(nums));
 
-  // A shop with many bills: the highest number is still found.
+  // Any other counter failure: the bill is not saved with a made-up number.
   freshShop();
-  mockDb.rpcHandlers.next_invoice_number = () => ({ data: null, error: { code: 'PGRST202', message: 'function not found' } });
+  mockDb.rpcHandlers.next_invoice_number = () => ({ data: null, error: { code: '57014', message: 'timeout' } });
+  const t = await CREATE(req(bill()));
+  check('if the counter fails for another reason, the bill is refused (try again), not numbered at random',
+    t.status === 503 && mockDb.tables.business_invoices.length === 0, String(t.status));
+
+  // With the counter, a shop with many bills continues from the highest.
+  freshShop();
   for (let i = 1; i <= 1200; i++) mockDb.tables.business_invoices.push({ id: 'h' + i, workspace_id: 'ws1',
-    invoice_number: N.formatInvoiceNumber('INV', '26-27', i), created_at: new Date(Date.UTC(2026, 3, 1) + i * 60000).toISOString() });
+    invoice_number: N.formatInvoiceNumber('INV', '26-27', i) });
   const big = (await (await CREATE(req(bill()))).json()).data?.invoice_number;
   check('a shop with 1200 bills this year gets 1201 next', big === 'INV/26-27/1201', big);
 
-  // Editing a draft before the database step, and moving its date to another year.
+  // Editing a draft, and moving its date to another year.
   freshShop();
-  mockDb.rpcHandlers.next_invoice_number = () => ({ data: null, error: { code: 'PGRST202', message: 'function not found' } });
   const d = (await (await CREATE(req(bill()))).json()).data;
   const e1 = await CREATE(req({ ...bill({ place_of_supply: '36' }), id: d.id }));
   check('editing a draft works', e1.status === 200, String(e1.status));

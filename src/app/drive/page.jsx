@@ -15,6 +15,7 @@ import { speak, cancelSpeech } from '@/components/VoiceTalkback';
 import { useState, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { triggerSOS, isSosUtterance, emergencyCallNumber } from '@/lib/sos';
+import { onLeaveApp } from '@/lib/on-leave-app';
 import { supabase } from '@/lib/supabase';
 import { isNavigationRequest, extractDestination, navigationUrl } from '@/lib/intent-executor';
 import {
@@ -99,6 +100,9 @@ export default function DriveModePage() {
   const keepIdxRef = useRef(0);
   const keepsRef = useRef([]);
   const callTimerRef = useRef(null);
+  // Bumped when the person leaves the app: a call still being announced
+  // ("Calling … in 4 seconds") must not start its countdown afterwards.
+  const callGenRef = useRef(0);
   const tokenRef = useRef(accessToken);
   tokenRef.current = accessToken;
   keepIdxRef.current = keepIdx;
@@ -437,6 +441,17 @@ export default function DriveModePage() {
     drivespeak('Call cancelled.');
   }
 
+  // SAFETY: leaving the app during the 4-second countdown cancels the call.
+  // Otherwise it could fire later, unseen, and behind the app lock (which
+  // hides the Cancel button). The person says or taps Call again on return.
+  useEffect(() => onLeaveApp(() => {
+    callGenRef.current += 1;             // a call still being announced will not start
+    if (!callTimerRef.current) return;
+    clearInterval(callTimerRef.current);
+    callTimerRef.current = null;
+    setCallConfirm(null);
+  }), []);
+
   // Called when user taps Dial button (no spoken name — show dialer)
   function dialTapAction() {
     drivespeak('Opening dialer.', () => { window.location.href = 'tel:'; });
@@ -470,7 +485,9 @@ export default function DriveModePage() {
       const contactKeep = findContactBySpokenName(cmd);
       if (contactKeep?.contact_phone) {
         const name = contactKeep.contact_name || 'contact';
+        const gen = callGenRef.current;
         drivespeak(`Calling ${name} in 4 seconds. Tap cancel to stop.`, () => {
+          if (gen !== callGenRef.current) return; // left the app while it was being announced
           initiateCallWithConfirmation(name, contactKeep.contact_phone);
         });
       } else {

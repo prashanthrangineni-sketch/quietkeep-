@@ -104,7 +104,8 @@ function shop(extra = {}) {
   const layout = fs.readFileSync('src/app/b/layout.jsx', 'utf8');
   check('every Business screen sits inside the access gate', /<BizAccessGate>\{children\}<\/BizAccessGate>/.test(layout));
   check('the gate only hides a screen on a clear "not allowed" from the server; an outage shows the screen',
-    gate.includes("setAccess(json && typeof json.allowed === 'boolean' ? json : null);") && gate.includes('if (free || !access) return children;'));
+    gate.includes("const next = json && typeof json.allowed === 'boolean' ? json : null;") && gate.includes('setAccess(next);')
+    && gate.includes('if (free || !access) return <>{null}{children}</>;'));
   check('the upgrade screen says the data is safe, offers the plans and a code, in the shop language',
     gate.includes("t('safe')") && gate.includes("t('planSmall')") && gate.includes("t('planTeam')") && gate.includes("JSON.stringify({ code: c, app: 'business' })")
     && gate.includes("href=\"/subscription?app=business\""));
@@ -119,7 +120,37 @@ function shop(extra = {}) {
   const mig = fs.readFileSync('supabase/migrations/20261210160000_business_access_trial.sql', 'utf8');
   check('the migration gives existing shops 30 days from go-live and new shops 30 days, and deletes nothing',
     /set trial_ends_at = greatest\(created_at, now\(\)\) \+ interval '30 days'/.test(mig) && /set default \(now\(\) \+ interval '30 days'\)/.test(mig)
-    && !/\bdelete\b|\bdrop\b|\btruncate\b/i.test(mig.replace(/--.*$/gm, '')));
+    && !/\bdelete\b|\bdrop (table|column)\b|\btruncate\b/i.test(mig.replace(/--.*$/gm, ''))
+    && !/\bdrop\b(?! trigger if exists business_workspaces_guard_trial)/i.test(mig.replace(/--.*$/gm, '')));
+  check('nobody sets their own trial: the phone\'s date is replaced on a new shop and put back on a change',
+    /current_user in \('authenticated', 'anon'\) or new\.trial_ends_at is null then\s+new\.trial_ends_at := now\(\) \+ interval '30 days'/.test(mig)
+    && /elsif current_user in \('authenticated', 'anon'\) then\s+new\.trial_ends_at := old\.trial_ends_at/.test(mig)
+    && /before insert or update on public\.business_workspaces/.test(mig));
+  const wsRoute = fs.readFileSync('src/app/api/business/workspace/route.js', 'utf8');
+  check('...and the shop settings route drops a trial date sent by the phone', /created_at,\s*\n\s*trial_ends_at,/.test(wsRoute));
+  check('the access answer never rebuilds the screen (nothing typed is lost, nothing loads twice)',
+    /if \(free \|\| !access\) return <>\{null\}\{children\}<\/>;/.test(gate) && /\{showNote && \([\s\S]*\)\}\s*\{children\}\s*<\/>/.test(gate));
+  check('a code that is accepted but does not open the shop says so', /if \(!now \|\| !now\.allowed\) setMsg\(t\('codeNoEffect'\)\)/.test(gate));
+  check('an owner on a personal plan gets a note instead of a code box that would not work', /access\.personal_plan \?/.test(gate));
+  check('the upgrade screen has a way out (sign out)', /data-testid="access-sign-out"/.test(gate));
+  for (const l of ['en', 'te', 'hi']) {
+    const w = (await import(`../src/lib/biz-words/${l}.js`)).default.access;
+    check(`the new upgrade words exist in ${l}`, ['codeLastDay', 'codeNoEffect', 'codePersonal', 'signOut'].every((k) => typeof w[k] === 'string' && w[k].length > 3));
+  }
+}
+
+// ── Fixes from the independent check ───────────────────────────────────────
+{
+  // The hourly job sets an ended plan back to 'free' and keeps its end date.
+  const jobbed = A.bizAccess({ trialEndsAt: iso(NOW - 40 * D), ownerTier: 'free', ownerExpiresAt: iso(NOW - 2 * D) }, NOW);
+  check('a paid plan that ended (after the hourly job) says the plan ended, not the trial', !jobbed.allowed && jobbed.ended === 'paid', JSON.stringify(jobbed));
+  const jobbedCode = A.bizAccess({ trialEndsAt: iso(NOW - 40 * D), ownerTier: 'free', ownerExpiresAt: iso(NOW - 2 * D), ownerCodeUntil: iso(NOW - 2 * D) }, NOW);
+  check('...and an ended code still says the free period ended', jobbedCode.ended === 'code');
+  const oldPlan = A.bizAccess({ trialEndsAt: iso(NOW - 1 * D), ownerTier: 'free', ownerExpiresAt: iso(NOW - 90 * D) }, NOW);
+  check('a plan that ended before the trial: the trial is what ended last', oldPlan.ended === 'trial');
+  check('a personal plan that is on blocks the Business code box; ended or free does not',
+    A.personalPlanOn('plus', iso(NOW + D), NOW) && A.personalPlanOn('family', null, NOW) && !A.personalPlanOn('plus', iso(NOW - D), NOW)
+    && !A.personalPlanOn('free', null, NOW) && !A.personalPlanOn('business', null, NOW));
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

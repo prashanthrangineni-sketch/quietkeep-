@@ -52,11 +52,24 @@ export function bizAccess(s = {}, now = Date.now()) {
   if (trialEnds !== null && trialEnds > now) {
     return { allowed: true, via: 'trial', plan: null, endsAt: new Date(trialEnds).toISOString(), daysLeft: days(trialEnds), ended: null };
   }
-  // Nothing current. Say what ended, so the screen can say it plainly.
+  // Nothing current. Say what ended last, so the screen can say it plainly.
+  // The hourly expiry job sets an ended plan's tier back to 'free' but keeps
+  // its end date, so the dates decide, not the tier.
   let ended = 'trial';
-  if (BUSINESS_TIERS.includes(tier) && planEnds !== null) ended = codeUntil !== null && Math.abs(codeUntil - planEnds) < 60 * 1000 ? 'code' : 'paid';
-  else if (codeUntil !== null && codeUntil <= now && (trialEnds === null || codeUntil > trialEnds)) ended = 'code';
+  const after = (t) => t !== null && t <= now && (trialEnds === null || t > trialEnds);
+  if (planEnds !== null && codeUntil !== null && Math.abs(codeUntil - planEnds) < 60 * 1000 && after(planEnds)) ended = 'code';
+  else if (after(planEnds)) ended = 'paid';
+  else if (after(codeUntil)) ended = 'code';
   return { allowed: false, via: 'ended', plan: null, endsAt: null, daysLeft: 0, ended };
+}
+
+// Personal plans: a Business code cannot be added on top of one that is on
+// (the code adds its days to the personal plan, and the shop stays locked).
+export const PERSONAL_PAID_TIERS = ['plus', 'family', 'pro'];
+export function personalPlanOn(tier, expiresAt, now = Date.now()) {
+  if (!PERSONAL_PAID_TIERS.includes(tier || '')) return false;
+  const ends = time(expiresAt);
+  return ends === null || ends > now;
 }
 
 /** Whether a screen asks for Business Team on this access (Rs 299 paid plan only). */

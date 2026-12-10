@@ -40,6 +40,7 @@ export async function POST(req) {
     // Strip privileged / identity fields — never client-settable.
     const {
       id, owner_user_id, plan, tier, tier_name, workspace_id, created_at,
+      trial_ends_at,   // the free trial is set by the database, never by the phone
       ...safe
     } = body;
 

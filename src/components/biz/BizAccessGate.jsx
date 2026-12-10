@@ -17,6 +17,7 @@ import { useAuth } from '@/lib/context/auth';
 import { useBizLang } from '@/lib/hooks/useBizLang';
 import { accessFree, needsTeamPlan } from '@/lib/biz-access';
 import { PLAN_CHANGED_EVENT, announcePlanChange } from '@/lib/plan-gate';
+import { supabase } from '@/lib/supabase';
 
 export default function BizAccessGate({ children }) {
   const pathname = usePathname() || '';
@@ -31,9 +32,12 @@ export default function BizAccessGate({ children }) {
       const res = await fetch('/api/business/access', { headers: { Authorization: `Bearer ${accessToken}` }, cache: 'no-store' });
       const json = res.ok ? await res.json().catch(() => null) : null;
       // Only a clear answer from the server changes what is shown.
-      setAccess(json && typeof json.allowed === 'boolean' ? json : null);
+      const next = json && typeof json.allowed === 'boolean' ? json : null;
+      setAccess(next);
+      return next;
     } catch {
       setAccess(null);
+      return null;
     }
   }, [accessToken]);
 
@@ -45,7 +49,10 @@ export default function BizAccessGate({ children }) {
     return () => { window.removeEventListener(PLAN_CHANGED_EVENT, again); window.removeEventListener('focus', again); };
   }, [load]);
 
-  if (free || !access) return children;
+  // The screen always sits in the same place (a note, then the screen), so
+  // the access answer arriving never rebuilds it: nothing typed is lost and
+  // nothing is loaded twice.
+  if (free || !access) return <>{null}{children}</>;
   if (!access.allowed) return <Upgrade access={access} t={t} accessToken={accessToken} onDone={load} />;
   if (needsTeamPlan(access, pathname)) return <TeamPlan access={access} t={t} />;
   const showNote = (access.via === 'trial' || access.via === 'code') && access.daysLeft !== null && access.daysLeft <= 7;
@@ -53,7 +60,9 @@ export default function BizAccessGate({ children }) {
     <>
       {showNote && (
         <div role="status" data-testid="access-days-left" style={{ margin: '8px 12px 0', padding: '10px 14px', borderRadius: 12, background: '#fef3c7', color: '#78350f', fontSize: 13, display: 'flex', gap: 10, alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
-          <span>{access.via === 'code' ? t('codeLeft', { n: access.daysLeft }) : access.daysLeft <= 1 ? t('trialLastDay') : t('trialLeft', { n: access.daysLeft })}</span>
+          <span>{access.via === 'code'
+            ? (access.daysLeft <= 1 ? t('codeLastDay') : t('codeLeft', { n: access.daysLeft }))
+            : (access.daysLeft <= 1 ? t('trialLastDay') : t('trialLeft', { n: access.daysLeft }))}</span>
           {access.is_owner && <Link href="/subscription?app=business" style={{ color: '#78350f', fontWeight: 700 }}>{t('seePlans')}</Link>}
         </div>
       )}
@@ -84,7 +93,10 @@ function Upgrade({ access, t, accessToken, onDone }) {
       if (res.ok && json?.success) {
         setMsg(t('codeOk'));
         announcePlanChange();
-        await onDone();
+        const now = await onDone();
+        // Accepted but the shop is still closed (for example the days went to
+        // another plan): say so instead of "opening your shop".
+        if (!now || !now.allowed) setMsg(t('codeNoEffect'));
       } else {
         setMsg(t('codeFailed', { why: json?.error || String(res.status) }));
       }
@@ -109,6 +121,9 @@ function Upgrade({ access, t, accessToken, onDone }) {
               <li>{t('planTeam')}</li>
             </ul>
             <Link href="/subscription?app=business" style={btn}>{t('choosePlan')}</Link>
+            {access.personal_plan ? (
+              <p data-testid="access-personal-plan" style={{ margin: '20px 0 0', fontSize: 14 }}>{t('codePersonal')}</p>
+            ) : (<>
             <label htmlFor="qk-biz-code" style={{ display: 'block', margin: '20px 0 6px', fontSize: 14, fontWeight: 700 }}>{t('haveCode')}</label>
             <div style={{ display: 'flex', gap: 8 }}>
               <input id="qk-biz-code" value={code} onChange={(e) => setCode(e.target.value)} placeholder={t('codePlaceholder')}
@@ -120,8 +135,14 @@ function Upgrade({ access, t, accessToken, onDone }) {
               </button>
             </div>
             {msg && <p role="status" style={{ margin: '10px 0 0', fontSize: 14 }}>{msg}</p>}
+            </>)}
           </>
         )}
+        <button type="button" data-testid="access-sign-out"
+          onClick={async () => { try { await supabase.auth.signOut(); } finally { window.location.href = '/biz-login'; } }}
+          style={{ display: 'block', margin: '18px auto 0', background: 'none', border: 'none', color: 'var(--text-muted, #64748b)', fontSize: 14, textDecoration: 'underline', cursor: 'pointer' }}>
+          {t('signOut')}
+        </button>
       </div>
     </main>
   );

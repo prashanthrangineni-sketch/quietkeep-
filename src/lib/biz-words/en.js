@@ -1180,7 +1180,7 @@ const words = {
     seePlans: "See plans",
     endedTrialTitle: "Your free trial has ended",
     endedCodeTitle: "Your free period has ended",
-    endedPaidTitle: "Your Business plan has ended",
+    endedPaidTitle: "Your plan has ended",
     safe: "Your shop's data is safe. Nothing has been deleted: bills, stock, customers and khata are all kept.",
     choose: "Choose a plan to keep using QuietKeep Business:",
     planSmall: "Business: Rs 299 a month, for one small shop",
@@ -1198,6 +1198,10 @@ const words = {
     teamStaff: "Ask the shop owner to move to Business Team.",
     upgradeTeam: "Move to Business Team",
     backHome: "Back to the dashboard",
+    codeLastDay: "Free period: last day today.",
+    codeNoEffect: "The code was accepted, but it did not open the shop. Please contact the QuietKeep team.",
+    codePersonal: "This account has a personal QuietKeep plan, so a Business code cannot be added on top of it. Please choose a Business plan, or contact the QuietKeep team.",
+    signOut: "Sign out",
   },
 };
 

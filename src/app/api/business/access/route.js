@@ -6,7 +6,7 @@
 export const dynamic = 'force-dynamic';
 import { resolveWorkspaceContext } from '@/lib/biz-rbac';
 import { createWriteClient } from '@/lib/supabase-bearer';
-import { bizAccess } from '@/lib/biz-access';
+import { bizAccess, personalPlanOn } from '@/lib/biz-access';
 
 export async function GET(req) {
   try {
@@ -29,7 +29,10 @@ export async function GET(req) {
       ownerExpiresAt: owner?.subscription_expires_at,
       ownerCodeUntil: owner?.referral_premium_until,
     });
-    return Response.json({ ...a, is_owner: ws.owner_user_id === ctx.user.id, shop: ws.name || null });
+    const isOwner = ws.owner_user_id === ctx.user.id;
+    return Response.json({ ...a, is_owner: isOwner, shop: ws.name || null,
+      // Only the owner's own screen needs this: their code box is replaced by a note.
+      personal_plan: isOwner ? personalPlanOn(owner?.subscription_tier, owner?.subscription_expires_at) : false });
   } catch (e) {
     console.error('[BIZ ACCESS]', e.message);
     return Response.json({ error: 'access_unknown' }, { status: 503 });

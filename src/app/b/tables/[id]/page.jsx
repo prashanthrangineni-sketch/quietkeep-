@@ -159,7 +159,7 @@ export default function TableOrderPage() {
         setKot(null);
         setKotMsg(json.error === 'kitchen_not_ready' ? t('kitchenNotReady')
           : json.error === 'ticket_id_taken' ? t('serverError')
-          : json.error === 'nothing_to_send' ? t('nothingToSend')
+          : json.error === 'nothing_to_send' ? (kot?.pendingId ? t('kotCheckKitchen') : t('nothingToSend'))
           : json.error === 'order_closed' ? t('orderClosed')
           : res.status === 403 ? t('notAllowed') : t('serverError'));
       } else if (res.status === 503 && json?.error === 'kitchen_not_ready') {

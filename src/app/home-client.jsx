@@ -6,6 +6,7 @@
 import { useEffect, useState, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
+import SignedOutSos from '@/components/SignedOutSos';
 import { useAuth } from '@/lib/context/auth';
 import { GUIDES } from '@/lib/seo/guides';
 
@@ -319,6 +320,9 @@ export default function HomePage() {
         </div>
         <div className="foot-fine">Made in India <span aria-hidden="true">🇮🇳</span></div>
       </footer>
+
+      {/* SOS: always on screen, signed in or not (help never sits behind a sign-in). */}
+      <SignedOutSos />
 
       {/* ───────────────────────── styles ───────────────────────── */}
       <style jsx global>{`

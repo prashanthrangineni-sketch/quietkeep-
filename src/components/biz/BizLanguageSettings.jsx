@@ -17,10 +17,10 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 import { useState } from 'react';
-import { supabase } from '@/lib/supabase';
 import { useBizLang } from '@/lib/hooks/useBizLang';
+import { useAuth } from '@/lib/context/auth';
 import {
-  BIZ_LANGS, BIZ_LANG_NAMES, normalizeCustomerLangs, toggleCustomerLang, setBillLang, saveCustomerLangs,
+  BIZ_LANGS, BIZ_LANG_NAMES, normalizeCustomerLangs, toggleCustomerLang, setBillLang, saveCustomerLangsViaServer,
 } from '@/lib/biz-lang';
 
 const G = '#10b981';
@@ -54,6 +54,7 @@ export default function BizLanguageSettings({
   onCustomerLangs,           // (list) => void
 }) {
   const { lang, t, setLang } = useBizLang('common');
+  const { accessToken } = useAuth();
   const [note, setNote] = useState(null);     // { kind, text }
   const [busy, setBusy] = useState(false);
   const list = normalizeCustomerLangs(customerLangs);
@@ -65,7 +66,7 @@ export default function BizLanguageSettings({
     setNote(null);
     if (!workspaceId) return;                 // new shop: saved with the shop itself
     setBusy(true);
-    const res = await saveCustomerLangs(supabase, workspaceId, next);
+    const res = await saveCustomerLangsViaServer(accessToken, next);
     setBusy(false);
     if (res.ok) {
       setNote({ kind: 'ok', text: t('customerLangsSaved') });

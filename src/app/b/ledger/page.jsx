@@ -2,7 +2,8 @@
 import { useRouter } from 'next/navigation';
 import { resolveWorkspace } from '@/lib/resolve-workspace';
 import { useAuth } from '@/lib/context/auth';
-import { apiPost, apiGet } from '@/lib/safeFetch';
+import { apiPost, apiGet, safeFetch } from '@/lib/safeFetch';
+import { canFrom, loadBizPermissions } from '@/lib/biz-can';
 // src/app/b/ledger/page.jsx — Voice-first business ledger with edit + delete
 
 import { useState, useEffect, useCallback } from 'react';
@@ -21,7 +22,7 @@ export default function LedgerPage() {
   // Named tr here because this screen already uses `t` for the spoken words it heard.
   const { t: tr, lang } = useBizLang('ledger');
   const [workspace, setWorkspace]   = useState(null);
-  const [permissions, setPermissions] = useState({});     // v2: RBAC
+  const [permissions, setPermissions] = useState(null);   // null until loaded: nothing allowed
   const [entries, setEntries]       = useState([]);
   const [loading, setLoading]       = useState(true);
   const [showForm, setShowForm]     = useState(false);
@@ -34,12 +35,9 @@ export default function LedgerPage() {
   const [voiceMsg, setVoiceMsg]     = useState('');       // v2: voice feedback
   const [summary, setSummary]       = useState({ totalCredit: 0, totalDebit: 0, pending: 0 });
 
-  // v2: canDo — checks RBAC permissions fetched from /api/business/permissions
-  // Falls back to allow-all if permissions not loaded (backward-compatible)
-  function canDo(resource, action) {
-    if (!permissions || Object.keys(permissions).length === 0) return true; // allow if not loaded
-    return permissions?.[resource]?.[action] === true;
-  }
+  // What this person may do, from /api/business/permissions. Nothing is
+  // allowed until it answers (it used to allow everything when it failed).
+  const canDo = canFrom(permissions);
 
   useEffect(() => {
     if (authLoading) return; // wait for auth context to resolve
@@ -49,10 +47,7 @@ export default function LedgerPage() {
             if (ws) {
               setWorkspace(ws);
               loadEntries(ws.id);
-              // v2: load RBAC permissions (non-blocking, fail-safe)
-              apiGet('/api/business/permissions', accessToken)
-                .then(({ data: d }) => { if (d?.permissions) setPermissions(d.permissions); })
-                .catch(() => {}); // permissions fail → canDo returns true (allow-all fallback)
+              loadBizPermissions(apiGet, accessToken).then(setPermissions);
             } else {
               // No shop yet: set one up (this screen used to show its loading circle forever).
               setLoading(false);
@@ -87,25 +82,26 @@ export default function LedgerPage() {
     if (!form.amount || !workspace) return;
     setSaving(true);
     const payload = { ...form, amount: parseFloat(form.amount) };
-    await fetch('/api/business/ledger', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${accessToken}` },
-      body: JSON.stringify(editEntry ? { ...payload, id: editEntry.id } : payload),
-    });
-    setSaving(false); setShowForm(false); setEditEntry(null); setForm(EMPTY);
+    // The form used to close whatever happened: a refused or failed save
+    // looked like a saved one, and a lost connection left it stuck on Saving.
+    const { error, status } = await apiPost('/api/business/ledger',
+      editEntry ? { ...payload, id: editEntry.id } : payload, accessToken);
+    setSaving(false);
+    if (error) { alert(status === 403 ? tr('noAccess') : tr('saveFailed')); return; }
+    setShowForm(false); setEditEntry(null); setForm(EMPTY);
     loadEntries(workspace.id);
   }
 
   async function deleteEntry(id) {
     if (!window.confirm(tr('confirmDelete'))) return;
     setDeleting(id);
-    await fetch('/api/business/ledger', {
-      method: 'DELETE',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${accessToken}` },
-      body: JSON.stringify({ id }),
+    // Removed from the list only once the server has deleted it.
+    const { error, status } = await safeFetch('/api/business/ledger', {
+      method: 'DELETE', body: JSON.stringify({ id }), token: accessToken,
     });
-    setEntries(prev => prev.filter(e => e.id !== id));
     setDeleting(null);
+    if (error) { alert(status === 403 ? tr('noAccess') : tr('saveFailed')); return; }
+    setEntries(prev => prev.filter(e => e.id !== id));
   }
 
   function startVoice() {
@@ -177,7 +173,8 @@ export default function LedgerPage() {
               style={{ background: listening ? G : 'var(--primary-dim)', border: '1px solid ' + (listening ? G : 'var(--primary-glow)'), color: listening ? '#fff' : 'var(--primary)' }}>
               {listening ? tr('listening') : tr('voice')}
             </button>
-            <button onClick={openAdd} className="qk-btn qk-btn-primary qk-btn-sm">{tr('addBtn')}</button>
+            {canDo('ledger','create') && (
+            <button onClick={openAdd} className="qk-btn qk-btn-primary qk-btn-sm">{tr('addBtn')}</button>)}
           </div>
         </div>
 
@@ -285,7 +282,8 @@ export default function LedgerPage() {
                     {e.entry_type === 'credit' ? '+' : '-'}{inr(parseFloat(e.amount))}
                   </div>
                   <div style={{ display: 'flex', gap: 4 }}>
-                    <button onClick={() => openEdit(e)} className="qk-btn qk-btn-ghost qk-btn-sm" style={{ padding: '3px 8px', fontSize: 11 }}>{tr('editShort')}</button>
+                    {canDo('ledger','edit') && (
+                    <button onClick={() => openEdit(e)} className="qk-btn qk-btn-ghost qk-btn-sm" style={{ padding: '3px 8px', fontSize: 11 }}>{tr('editShort')}</button>)}
                     {canDo('ledger','delete') && (
                     <button onClick={() => deleteEntry(e.id)} disabled={deleting === e.id} className="qk-btn qk-btn-sm"
                       style={{ padding: '3px 8px', fontSize: 11, background: 'var(--red-dim)', border: '1px solid rgba(220,38,38,0.2)', color: 'var(--red)' }}>

@@ -126,8 +126,12 @@ function shop(extra = {}) {
     /current_user in \('authenticated', 'anon'\) or new\.trial_ends_at is null then\s+new\.trial_ends_at := now\(\) \+ interval '30 days'/.test(mig)
     && /elsif current_user in \('authenticated', 'anon'\) then\s+new\.trial_ends_at := old\.trial_ends_at/.test(mig)
     && /before insert or update on public\.business_workspaces/.test(mig));
+  // The shop settings route takes only the listed shop details (src/lib/shop-details.js),
+  // so a trial date sent by the phone is dropped.
+  const { cleanShopDetails } = await import('../src/lib/shop-details.js');
+  const sent = cleanShopDetails({ name: 'Sri Sai', trial_ends_at: '2099-01-01T00:00:00Z', plan: 'business' });
   const wsRoute = fs.readFileSync('src/app/api/business/workspace/route.js', 'utf8');
-  check('...and the shop settings route drops a trial date sent by the phone', /created_at,\s*\n\s*trial_ends_at,/.test(wsRoute));
+  check('...and the shop settings route drops a trial date sent by the phone', !sent.error && sent.fields && !('trial_ends_at' in sent.fields) && !('plan' in sent.fields) && /cleanShopDetails\(body\)/.test(wsRoute), JSON.stringify(sent));
   check('the access answer never rebuilds the screen (nothing typed is lost, nothing loads twice)',
     /if \(free \|\| !access\) return <>\{null\}\{children\}<\/>;/.test(gate) && /\{showNote && \([\s\S]*\)\}\s*\{children\}\s*<\/>/.test(gate));
   check('a code that is accepted but does not open the shop says so', /if \(!now \|\| !now\.allowed\) setMsg\(t\('codeNoEffect'\)\)/.test(gate));

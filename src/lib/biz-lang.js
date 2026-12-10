@@ -345,6 +345,27 @@ export async function saveCustomerLangs(client, workspaceId, langs) {
   }
 }
 
+/**
+ * Save the shop's customer languages through the server (readiness item 7:
+ * the phone no longer writes shop details itself). Never throws.
+ */
+export async function saveCustomerLangsViaServer(accessToken, langs) {
+  const list = normalizeCustomerLangs(langs);
+  if (!accessToken) return { ok: false, missingColumn: false };
+  try {
+    const res = await fetch('/api/business/workspace', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${accessToken}` },
+      body: JSON.stringify({ customer_languages: list }),
+    });
+    if (res.ok) return { ok: true, missingColumn: false, langs: list };
+    const json = await res.json().catch(() => null);
+    return { ok: false, missingColumn: isMissingCustomerLangsColumn({ message: json?.error || '' }) };
+  } catch {
+    return { ok: false, missingColumn: false };
+  }
+}
+
 /** Has the database step for customer languages been applied? (asks for zero rows) */
 export async function customerLangsColumnExists(client) {
   if (!client) return false;

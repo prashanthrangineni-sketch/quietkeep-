@@ -1,5 +1,4 @@
 'use client';
-import { apiGet } from '@/lib/safeFetch';
 import { resolveWorkspace } from '@/lib/resolve-workspace';
 import { useAuth } from '@/lib/context/auth';
 /**
@@ -29,9 +28,6 @@ export default function BizChatPage() {
   const { user, accessToken, loading: authLoading } = useAuth();
   const { t, lang } = useBizLang('chat');
   const roleName = (r) => { const k = `role_${r}`; const v = t(k); return v === k ? (r || '') : v; };
-  // Used by canDo() below but never declared, so sending a message stopped
-  // with an error before anything was sent. Declared 7 Dec 2026.
-  const [permissions, setPermissions] = useState({});
   const [workspace, setWorkspace]     = useState(null);
   const [rooms, setRooms]             = useState([]);
   const [members, setMembers]         = useState([]);
@@ -49,11 +45,6 @@ export default function BizChatPage() {
   const bottomRef                     = useRef();
   const channelRef                    = useRef(null);
 
-  function canDo(resource, action) {
-    if (!permissions || Object.keys(permissions).length === 0) return true;
-    return permissions?.[resource]?.[action] === true;
-  }
-
   useEffect(() => {
     if (authLoading) return; // wait for auth context to resolve
     if (!user) return;
@@ -63,9 +54,6 @@ export default function BizChatPage() {
         setWorkspace(ws);
         await loadRooms(ws.id);
         await loadMembers(ws.id);
-        apiGet('/api/business/permissions', accessToken)
-          .then(({ data: d }) => { if (d?.permissions) setPermissions(d.permissions); })
-          .catch(() => {});
       }
       setLoading(false);
     })();
@@ -122,7 +110,9 @@ export default function BizChatPage() {
 
   async function sendText() {
     if (!text.trim() || !activeRoom || sending) return;
-    if (!canDo('chat', 'create')) { return; } // silently block — no spam alerts in chat
+    // No 'chat' permission exists, so the old check here silently dropped every
+    // message from staff whose permissions had loaded. Who may post in a room
+    // is decided by the database rules on business_chat_messages.
     const content = text.trim(); setText(''); setSending(true);
     await supabase.from('business_chat_messages').insert({
       room_id: activeRoom.id, workspace_id: workspace.id,

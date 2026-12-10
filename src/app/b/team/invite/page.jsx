@@ -6,9 +6,12 @@ import { useEffect, useState, useCallback } from 'react';
 import Link from 'next/link';
 import { supabase } from '@/lib/supabase';
 import { useBizLang } from '@/lib/hooks/useBizLang';
+import { INVITABLE_ROLES } from '@/lib/biz-roles';
 
 const G = '#0e9f6e';
-const ROLES = ['staff', 'supervisor', 'manager', 'accountant'];
+// The roles a shop can give (src/lib/biz-roles.js). 'supervisor' and
+// 'accountant' used to be offered here but had no permissions behind them.
+const ROLES = INVITABLE_ROLES;
 
 export default function TeamInvitePage() {
   const { t } = useBizLang('invite');

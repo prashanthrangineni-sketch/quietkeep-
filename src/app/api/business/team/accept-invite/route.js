@@ -54,6 +54,11 @@ export async function POST(req) {
       updated_at: new Date().toISOString(),
     }).eq('id', member.id);
 
+    // One staff row per person per shop: accepting a second invite to a shop
+    // you are already in is refused by the database (23505). Say so plainly.
+    if (error && error.code === '23505') {
+      return NextResponse.json({ error: 'already_member', message: 'You are already a member of this business.' }, { status: 409 });
+    }
     if (error) return NextResponse.json({ error: error.message }, { status: 400 });
     return NextResponse.json({ ok: true, workspace_id: member.workspace_id });
   } catch (e) {

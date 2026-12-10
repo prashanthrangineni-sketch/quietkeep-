@@ -2,6 +2,7 @@ package com.pranix.quietkeep.activities;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.KeyguardManager;
 import android.app.PendingIntent;
 import android.content.BroadcastReceiver;
 import android.content.Context;
@@ -25,6 +26,7 @@ import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 
 import org.json.JSONArray;
@@ -151,7 +153,56 @@ public class SosCountdownActivity extends Activity {
         cancelButton.setOnClickListener(v -> cancel());
         root.addView(cancelButton);
 
-        setContentView(root);
+        // Always on this screen: a call to 112. Signed out, or with no
+        // emergency contacts saved, the SMS has nobody to go to, and this is
+        // the help that is left. It does not stop the countdown.
+        Button call112 = new Button(this);
+        call112.setText("Call 112 now");
+        call112.setTextSize(20);
+        call112.setAllCaps(false);
+        call112.setTextColor(Color.WHITE);
+        call112.setBackgroundColor(Color.parseColor("#7F0E0A"));
+        LinearLayout.LayoutParams lp2 = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(72));
+        lp2.topMargin = dp(16);
+        call112.setLayoutParams(lp2);
+        call112.setOnClickListener(v -> call112());
+        root.addView(call112);
+
+        // Scrolls, so with large text or a short screen the buttons are never
+        // pushed off it.
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.setBackgroundColor(Color.parseColor("#B3140F"));
+        scroll.addView(root, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        setContentView(scroll);
+    }
+
+    /**
+     * Opens a dialler with 112 filled in (no permission needed). While the
+     * phone is locked, the emergency dialler is used: it opens over the lock
+     * screen, where the normal dialler would first ask for an unlock.
+     */
+    private void call112() {
+        journal("call_112", new JSONObject(), null);
+        boolean locked = false;
+        try {
+            KeyguardManager km = (KeyguardManager) getSystemService(Context.KEYGUARD_SERVICE);
+            locked = km != null && km.isKeyguardLocked();
+        } catch (Exception ignored) { /* treated as unlocked: the normal dialler */ }
+        if (locked && openDialler(new Intent("com.android.phone.EmergencyDialer.DIAL", Uri.parse("tel:112")))) return;
+        if (openDialler(new Intent(Intent.ACTION_DIAL, Uri.parse("tel:112")))) return;
+        if (detailView != null) detailView.setText("Could not open the dialler. Dial 112.");
+    }
+
+    private boolean openDialler(Intent i) {
+        try {
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(i);
+            return true;
+        } catch (Exception e) {
+            Log.e(TAG, "could not open " + i.getAction() + " for 112", e);
+            return false;
+        }
     }
 
     private void cancel() {
@@ -171,7 +222,7 @@ public class SosCountdownActivity extends Activity {
 
         List<JSONObject> contacts = loadContacts(this);
         if (contacts.isEmpty()) {
-            detailView.setText("No emergency contacts saved. Add them on the Emergency screen.");
+            detailView.setText("No emergency contacts saved, so no SMS was sent. Tap \"Call 112 now\".");
             journal("not_sent", kv("reason", "no_contacts"), null);
             active = false;
             return;

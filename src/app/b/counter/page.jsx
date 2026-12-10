@@ -19,11 +19,19 @@ import { supabase } from '@/lib/supabase';
 import BizNavbar from '@/components/biz/BizNavbar';
 import PendingUpiOrders from '@/components/biz/PendingUpiOrders';
 import { useBizLang } from '@/lib/hooks/useBizLang';
-import { inr } from '@/lib/biz-lang';
+import { inr, billLang } from '@/lib/biz-lang';
+import PayQr from '@/components/biz/PayQr';
+import { buildCounterReceiptHTML, buildCounterReceiptText, receiptNumber, receiptLines } from '@/lib/biz-bill';
 
 const G = '#10b981';
 const G_DIM = 'rgba(16, 185, 129, 0.12)';
 const OFFLINE_STORAGE_KEY = 'quietkeep_offline_counter_sales';
+// Undone sales whose stock did not all go back yet (finished from the red bar).
+const UNDO_RETRY_KEY = 'quietkeep_counter_undo_unfinished';
+const SYNC_CHUNK = 200; // the most sales the server takes in one batch
+const BASKET_MODE_KEY = 'quietkeep_counter_basket_mode';
+const qtyBtn = { width: 30, height: 30, borderRadius: 8, border: '1px solid var(--border)', background: 'transparent', fontSize: 16, fontWeight: 800, cursor: 'pointer', color: 'var(--text)' };
+const sheetBtn = { flex: 1, padding: '12px 8px', borderRadius: 10, border: '1px solid var(--border)', background: 'transparent', fontWeight: 800, fontSize: 13, cursor: 'pointer', color: 'var(--text)' };
 
 // Helper emoji picker for common retail items
 function getItemEmoji(name = '') {
@@ -67,6 +75,19 @@ export default function CounterPage() {
   const [syncing, setSyncing] = useState(false);
 
   // Undo banner state (10 seconds)
+  const [basketMode, setBasketModeState] = useState(false); // false: one tap = one sale
+  const [basket, setBasket] = useState([]);   // [{ item, qty }]
+  const [charging, setCharging] = useState(false);
+  const [receipt, setReceipt] = useState(null); // the sale whose receipt is shown
+  const setBasketMode = (on) => {
+    setBasketModeState(on);
+    try { localStorage.setItem(BASKET_MODE_KEY, on ? '1' : '0'); } catch (_) {}
+  };
+  useEffect(() => {
+    try { setBasketModeState(localStorage.getItem(BASKET_MODE_KEY) === '1'); } catch (_) {}
+  }, []);
+  const [undoRetry, setUndoRetry] = useState([]); // [{ sale_id, name }]
+  const pendingSalesRef = useRef(new Map()); // clientSaleId -> Promise<server sale id | null>
   const [activeUndo, setActiveUndo] = useState(null); // { saleId, item, timerId, secondsLeft, totalSeconds: 10 }
   const [undoProgress, setUndoProgress] = useState(100);
 
@@ -98,33 +119,104 @@ export default function CounterPage() {
     } catch (_) {}
   };
 
-  // Sync offline queue to server with idempotency
-  const syncOfflineQueue = useCallback(async (token, wsId) => {
+  const saveUndoRetry = (list) => {
+    setUndoRetry(list);
+    try { localStorage.setItem(UNDO_RETRY_KEY, JSON.stringify(list)); } catch (_) {}
+  };
+  useEffect(() => {
     try {
-      const saved = localStorage.getItem(OFFLINE_STORAGE_KEY);
-      if (!saved) return;
-      const queue = JSON.parse(saved);
-      if (!Array.isArray(queue) || queue.length === 0) return;
+      const saved = JSON.parse(localStorage.getItem(UNDO_RETRY_KEY) || '[]');
+      if (Array.isArray(saved)) setUndoRetry(saved);
+    } catch (_) {}
+  }, []);
 
-      setSyncing(true);
-      const res = await fetch('/api/business/counter', {
+  // Ask the server to undo a sale. 'ok', 'denied' (not allowed), 'gone'
+  // (never reached the server) or 'failed' (stock not all back yet).
+  const sendUndo = async (body) => {
+    try {
+      const res = await fetch('/api/business/counter/undo', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({ batch: queue }),
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${accessToken}` },
+        body: JSON.stringify(body),
       });
-
-      if (res.ok) {
-        // Clear synced items
-        saveOfflineQueue([]);
-      }
-    } catch (e) {
-      console.warn('[COUNTER SYNC ERROR]', e.message);
-    } finally {
-      setSyncing(false);
+      const json = await res.json().catch(() => ({}));
+      if (res.ok && json.ok !== false) return 'ok';
+      if (res.status === 403) return 'denied';
+      if (res.status === 404 && !body.sale_id) return 'gone';
+      return 'failed';
+    } catch (_) {
+      return 'failed';
     }
+  };
+
+  const finishUnfinishedUndos = async (quiet = false) => {
+    const left = [];
+    for (const u of undoRetry) {
+      const r = await sendUndo(u.sale_id ? { sale_id: u.sale_id } : { client_sale_id: u.client_sale_id });
+      if (r === 'failed') left.push(u);
+      else if (r === 'denied') alert(t('undoNotAllowed'));
+    }
+    saveUndoRetry(left);
+    if (!quiet && left.some((u) => !u.check)) alert(t('undoFailed'));
+    if (workspace?.id) loadCounterData(accessToken, workspace.id);
+  };
+
+  // Sync offline queue to server with idempotency
+  const syncRef = useRef(null); // the offline sync in progress, if any
+  const syncOfflineQueue = useCallback((token, wsId) => {
+    if (syncRef.current) return syncRef.current;
+    const run = (async () => {
+      // Yield first, so syncRef.current is set before the finally below
+      // clears it (an empty queue would otherwise leave it set for good).
+      await Promise.resolve();
+      try {
+        const saved = localStorage.getItem(OFFLINE_STORAGE_KEY);
+        if (!saved) return;
+        const queue = JSON.parse(saved);
+        if (!Array.isArray(queue) || queue.length === 0) return;
+
+        setSyncing(true);
+        // Sent in groups the server accepts (it takes at most 200 at once).
+        // A group is cleared from the phone only when the server answered for
+        // it: saved, refused one by one, or refused as "not allowed" (403).
+        // Any other answer (a sign-in that expired offline, no shop found,
+        // server trouble) keeps every sale queued for the next try.
+        let refused = 0, notAllowed = false;
+        for (let i = 0; i < queue.length; i += SYNC_CHUNK) {
+          const chunk = queue.slice(i, i + SYNC_CHUNK);
+          const res = await fetch('/api/business/counter', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify({ batch: chunk }),
+          });
+          if (!res.ok && res.status !== 403) break;
+          // Clear only what was sent: a sale queued meanwhile stays queued.
+          const sent = new Set(chunk.map((q) => q.client_sale_id));
+          let now = [];
+          try { now = JSON.parse(localStorage.getItem(OFFLINE_STORAGE_KEY) || '[]'); } catch (_) {}
+          saveOfflineQueue((Array.isArray(now) ? now : []).filter((q) => !sent.has(q.client_sale_id)));
+          if (res.status === 403) { refused += chunk.length; notAllowed = true; continue; }
+          const json = await res.json().catch(() => null);
+          refused += (json?.results || []).filter((r) => r && r.ok === false).length;
+        }
+        // Sales the server would not save are not sold: say so, and show
+        // the real stock again (the screen had lowered it).
+        if (refused > 0) {
+          alert(notAllowed ? t('offlineNotAllowed', { n: refused }) : t('offlineRefused', { n: refused }));
+          loadCounterData(token, wsId);
+        }
+      } catch (e) {
+        console.warn('[COUNTER SYNC ERROR]', e.message);
+      } finally {
+        setSyncing(false);
+        if (syncRef.current === run) syncRef.current = null;
+      }
+    })();
+    syncRef.current = run;
+    return run;
   }, []);
 
   // Monitor network status
@@ -154,7 +246,8 @@ export default function CounterPage() {
 
     (async () => {
       loadOfflineQueue();
-      const ws = await resolveWorkspace(supabase, user.id, 'id');
+      // The whole shop row: the receipt needs its name, phone, GSTIN and language.
+      const ws = await resolveWorkspace(supabase, user.id, '*');
       if (ws) {
         setWorkspace(ws);
         await loadCounterData(accessToken, ws.id);
@@ -176,7 +269,20 @@ export default function CounterPage() {
     try {
       const res = await fetch('/api/business/counter', { headers: { Authorization: `Bearer ${accessToken}` } });
       const data = await res.json();
-      if (data.ok && Array.isArray(data.items)) setItems(data.items);
+      if (data.ok && Array.isArray(data.items)) {
+        // Sales still waiting on this phone are not on the server yet: keep
+        // them off the tiles, as the screen showed before the refresh.
+        let queued = [];
+        try { queued = JSON.parse(localStorage.getItem(OFFLINE_STORAGE_KEY) || '[]'); } catch (_) {}
+        const waiting = {};
+        for (const sale of Array.isArray(queued) ? queued : []) {
+          for (const li of sale?.items || []) {
+            if (li?.item_id) waiting[li.item_id] = (waiting[li.item_id] || 0) + (Number(li.quantity) || 0);
+          }
+        }
+        setItems(data.items.map((it) => (waiting[it.id]
+          ? { ...it, current_stock: Math.max(0, Number(it.current_stock || 0) - waiting[it.id]) } : it)));
+      }
     } catch (_) {}
   };
 
@@ -219,6 +325,12 @@ export default function CounterPage() {
     }
   };
 
+  // Back online: finish any undo that could not reach the server.
+  useEffect(() => {
+    if (isOnline && accessToken && undoRetry.length) finishUnfinishedUndos(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOnline, accessToken, undoRetry.length]);
+
   // Undo Timer countdown effect
   useEffect(() => {
     if (!activeUndo) return;
@@ -237,7 +349,130 @@ export default function CounterPage() {
     return () => clearInterval(interval);
   }, [activeUndo]);
 
-  // One Tap = One Sale
+  // Add a sale to the offline queue (read fresh, so nothing queued meanwhile is lost).
+  const queueOffline = (payload) => {
+    let q = [];
+    try { q = JSON.parse(localStorage.getItem(OFFLINE_STORAGE_KEY) || '[]'); } catch (_) {}
+    saveOfflineQueue([...(Array.isArray(q) ? q : []), payload]);
+  };
+
+  // Record one sale (one tap or a whole basket): lower the stock on screen,
+  // show Undo, then send it. A sale the server refuses is put back on screen
+  // and the reason shown; a network failure keeps it queued for later.
+  // lines: [{ item, qty }]. Returns the sale (for the receipt) or null.
+  const submitSale = async (lines, source = 'counter') => {
+    const clientSaleId = generateUuid();
+    const saleItems = lines.map(({ item, qty }) => ({
+      item_id: item.id, name: item.name, quantity: qty, unit_price: Number(item.selling_price || 0),
+    }));
+    const total = Math.round(saleItems.reduce((a, i) => a + i.quantity * i.unit_price, 0) * 100) / 100;
+    const salePayload = {
+      client_sale_id: clientSaleId,
+      items: saleItems,
+      payment_mode: paymentMode,
+      total_amount: total,
+      source,
+      created_at: new Date().toISOString(),
+    };
+    // What the screen actually took off each tile (it never shows below 0),
+    // so a refused sale puts back exactly that and no more.
+    const taken = {};
+    for (const l of lines) {
+      const shown = Number(items.find((it) => it.id === l.item.id)?.current_stock || 0);
+      taken[l.item.id] = (taken[l.item.id] || 0) + Math.max(0, Math.min(l.qty, shown - (taken[l.item.id] || 0)));
+    }
+    const moveLocal = (sign) => setItems((prev) => prev.map((it) => {
+      if (!(it.id in taken)) return it;
+      const next = Number(it.current_stock || 0) + sign * taken[it.id];
+      return { ...it, current_stock: Math.max(0, next) };
+    }));
+
+    moveLocal(-1);
+    setActiveUndo({
+      clientSaleId, lines, price: total, paymentMode,
+      sale: salePayload, secondsLeft: 10, totalSeconds: 10,
+    });
+    setUndoProgress(100);
+
+    if (!isOnline) {
+      queueOffline(salePayload);
+      return salePayload;
+    }
+
+    // Undo may be tapped before this answer arrives; it waits for it.
+    let settle;
+    pendingSalesRef.current.set(clientSaleId, new Promise((r) => { settle = r; }));
+    try {
+      const res = await fetch('/api/business/counter', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${accessToken}` },
+        body: JSON.stringify(salePayload),
+      });
+      const json = await res.json().catch(() => null);
+      if (res.ok && json?.sale) {
+        settle(json.sale.id || null);
+        if (json.sale.id) {
+          setActiveUndo((prev) => (prev && prev.clientSaleId === clientSaleId ? { ...prev, serverSaleId: json.sale.id } : prev));
+        }
+        if (json.stock?.error) alert(t('stockNotUpdated'));
+        return { ...salePayload, ...json.sale };
+      }
+      if (res.status >= 400 && res.status < 500) {
+        // Refused (not allowed, or something wrong in the sale): not recorded.
+        settle(null);
+        moveLocal(1);
+        setActiveUndo((prev) => (prev && prev.clientSaleId === clientSaleId ? null : prev));
+        alert(res.status === 403 ? t('saleNotAllowed') : t('saleFailed', { reason: json?.error || res.status }));
+        return null;
+      }
+      // Server trouble: keep it and send it again later (the server records
+      // each sale once, by the phone's sale id).
+      queueOffline(salePayload);
+      settle(null);
+      return salePayload;
+    } catch (err) {
+      queueOffline(salePayload);
+      settle(null);
+      return salePayload;
+    } finally {
+      setTimeout(() => pendingSalesRef.current.delete(clientSaleId), 60000);
+    }
+  };
+
+  // Basket mode: taps add to the basket; Charge records it as one sale.
+  const addToBasket = (item, delta = 1) => {
+    setBasket((prev) => {
+      const found = prev.find((l) => l.item.id === item.id);
+      if (!found) return delta > 0 ? [...prev, { item, qty: delta }] : prev;
+      const qty = found.qty + delta;
+      return qty <= 0 ? prev.filter((l) => l.item.id !== item.id) : prev.map((l) => (l.item.id === item.id ? { ...l, qty } : l));
+    });
+  };
+  const basketTotal = basket.reduce((a, l) => a + l.qty * Number(l.item.selling_price || 0), 0);
+  const basketCount = basket.reduce((a, l) => a + l.qty, 0);
+
+  const chargeBasket = async () => {
+    if (!basket.length || charging) return;
+    setCharging(true);
+    const lines = basket;
+    setBasket([]);
+    const sale = await submitSale(lines, 'counter');
+    setCharging(false);
+    if (sale) setReceipt(sale);
+    else {
+      // Refused: give the basket back, keeping anything tapped meanwhile.
+      setBasket((now) => {
+        const merged = lines.map((l) => ({ ...l }));
+        for (const n of now) {
+          const m = merged.find((x) => x.item.id === n.item.id);
+          if (m) m.qty += n.qty; else merged.push(n);
+        }
+        return merged;
+      });
+    }
+  };
+
+  // One Tap = One Sale (or add to the basket)
   const handleTileTap = async (item) => {
     if (!workspace) return;
 
@@ -253,100 +488,76 @@ export default function CounterPage() {
       return;
     }
 
-    const clientSaleId = generateUuid();
-    const qty = 1;
-    const price = Number(item.selling_price || 0);
-    const salePayload = {
-      client_sale_id: clientSaleId,
-      items: [{ item_id: item.id, name: item.name, quantity: qty, unit_price: price }],
-      payment_mode: paymentMode,
-      total_amount: price * qty,
-      source: 'counter',
-      created_at: new Date().toISOString(),
-    };
+    if (basketMode) { addToBasket(item, 1); return; }
+    await submitSale([{ item, qty: 1 }], 'counter');
+  };
 
-    // Optimistic stock decrement locally
-    setItems((prev) =>
-      prev.map((it) => {
-        if (it.id === item.id) {
-          return { ...it, current_stock: Math.max(0, Number(it.current_stock || 0) - qty) };
-        }
-        return it;
-      })
-    );
-
-    // Set 10-second undo banner
-    setActiveUndo({
-      clientSaleId,
-      item,
-      qty,
-      price,
-      paymentMode,
-      secondsLeft: 10,
-      totalSeconds: 10,
-    });
-    setUndoProgress(100);
-
-    // Save offline or send online
-    if (!isOnline) {
-      const updated = [...offlineQueue, salePayload];
-      saveOfflineQueue(updated);
-    } else {
-      try {
-        const res = await fetch('/api/business/counter', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${accessToken}`,
-          },
-          body: JSON.stringify(salePayload),
-        });
-        const json = await res.json();
-        if (json.sale?.id) {
-          setActiveUndo((prev) => (prev ? { ...prev, serverSaleId: json.sale.id } : null));
-        }
-      } catch (err) {
-        // Fallback to offline queue
-        const updated = [...offlineQueue, salePayload];
-        saveOfflineQueue(updated);
-      }
-    }
+  const printReceipt = (sale) => {
+    const w = window.open('', '_blank', 'width=420,height=720');
+    if (!w) { alert(t('allowPopups')); return; }
+    w.document.write(buildCounterReceiptHTML(sale, workspace, billLang(workspace?.customer_languages)));
+    w.document.close();
+    w.onload = () => { w.focus(); w.print(); };
+  };
+  const shareReceipt = (sale) => {
+    const msg = buildCounterReceiptText(sale, workspace, billLang(workspace?.customer_languages));
+    window.open('https://wa.me/?text=' + encodeURIComponent(msg), '_blank');
   };
 
   // Trigger Undo
   const handleUndo = async () => {
     if (!activeUndo) return;
-    const { serverSaleId, clientSaleId, item, qty } = activeUndo;
+    const { clientSaleId, lines } = activeUndo;
+    let { serverSaleId } = activeUndo;
+    setActiveUndo(null);
+
+    // If the sale is still on its way to the server, wait for it first.
+    const pending = pendingSalesRef.current.get(clientSaleId);
+    if (!serverSaleId && pending) serverSaleId = await pending;
+    // If offline sales are being sent right now, let that finish first, so
+    // the undo cannot reach the server before the sale it undoes.
+    if (syncRef.current) await syncRef.current;
+
+    // Not sent yet (offline): dropping it from the queue is the undo.
+    let queue = [];
+    try { queue = JSON.parse(localStorage.getItem(OFFLINE_STORAGE_KEY) || '[]'); } catch (_) {}
+    const inQueue = Array.isArray(queue) && queue.some((s) => s.client_sale_id === clientSaleId);
+    if (inQueue) saveOfflineQueue(queue.filter((s) => s.client_sale_id !== clientSaleId));
 
     // Restore stock locally
-    setItems((prev) =>
-      prev.map((it) => {
-        if (it.id === item.id) {
-          return { ...it, current_stock: Number(it.current_stock || 0) + qty };
-        }
-        return it;
-      })
-    );
+    setItems((prev) => prev.map((it) => {
+      const line = lines.find((l) => l.item.id === it.id);
+      return line ? { ...it, current_stock: Number(it.current_stock || 0) + line.qty } : it;
+    }));
+    const undoName = lines.map((l) => l.item.name).join(', ');
+    if (receipt && receipt.client_sale_id === clientSaleId) setReceipt(null);
 
-    // Remove from offline queue if queued
-    const filteredQueue = offlineQueue.filter((s) => s.client_sale_id !== clientSaleId);
-    saveOfflineQueue(filteredQueue);
-
-    // If already posted to server, call undo endpoint
-    if (serverSaleId && isOnline) {
-      try {
-        await fetch('/api/business/counter/undo', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${accessToken}`,
-          },
-          body: JSON.stringify({ sale_id: serverSaleId }),
-        });
-      } catch (_) {}
+    // Even a sale that looked unsent may have reached the server (its reply
+    // lost), so the server is always told, by its id or the phone's own id.
+    const body = serverSaleId ? { sale_id: serverSaleId } : { client_sale_id: clientSaleId };
+    if (!isOnline) {
+      // Finished automatically when back online. A sale that was only in the
+      // offline queue is just checked (nothing to show: it never left).
+      saveUndoRetry([...undoRetry, { ...body, name: undoName, ...(inQueue ? { check: true } : {}) }]);
+      if (!inQueue) alert(t('undoFailed'));
+      return;
     }
 
-    setActiveUndo(null);
+    const result = await sendUndo(body);
+    if (result === 'ok' || result === 'gone') {
+      // Show the server's stock (quietly, no spinner): the screen never shows
+      // below 0, so adding the undone amount back on screen could overshoot.
+      refreshItemsQuietly();
+      return;
+    }
+    if (result === 'denied') {
+      alert(t('undoNotAllowed'));
+    } else {
+      // Kept on screen (red bar, also after leaving the page) until finished.
+      saveUndoRetry([...undoRetry, { ...body, name: undoName }]);
+      alert(t('undoFailed'));
+    }
+    if (workspace?.id) loadCounterData(accessToken, workspace.id);
   };
 
   // Text Command Parse
@@ -418,18 +629,29 @@ export default function CounterPage() {
       created_at: new Date().toISOString(),
     };
 
-    // Save offline or online
+    // Save offline or online. A refused sale is shown, not dropped quietly.
     if (!isOnline) {
-      saveOfflineQueue([...offlineQueue, payload]);
+      queueOffline(payload);
     } else {
-      await fetch('/api/business/counter', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${accessToken}`,
-        },
-        body: JSON.stringify(payload),
-      });
+      try {
+        const res = await fetch('/api/business/counter', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${accessToken}`,
+          },
+          body: JSON.stringify(payload),
+        });
+        const json = await res.json().catch(() => null);
+        if (res.status >= 400 && res.status < 500) {
+          alert(res.status === 403 ? t('saleNotAllowed') : t('saleFailed', { reason: json?.error || res.status }));
+          return;
+        }
+        if (!res.ok) queueOffline(payload);
+        else if (json?.stock?.error) alert(t('stockNotUpdated'));
+      } catch (_) {
+        queueOffline(payload);
+      }
     }
 
     // Refresh inventory
@@ -648,6 +870,20 @@ export default function CounterPage() {
           )}
         </div>
 
+        {/* One tap = one sale, or fill a basket and charge once */}
+        <div style={{ display: 'flex', background: 'var(--surface)', padding: 4, borderRadius: 10, border: '1px solid var(--border)', marginBottom: 8 }}>
+          {[[false, t('modeQuick')], [true, t('modeBasket')]].map(([on, label]) => (
+            <button key={String(on)} type="button" onClick={() => setBasketMode(on)} aria-pressed={basketMode === on}
+              style={{ flex: 1, padding: '9px 0', borderRadius: 8, border: 'none', fontWeight: 800, fontSize: 13, cursor: 'pointer',
+                background: basketMode === on ? '#0f172a' : 'transparent', color: basketMode === on ? '#fff' : 'var(--text-subtle)' }}>
+              {label}
+            </button>
+          ))}
+        </div>
+        {basketMode && basket.length === 0 && (
+          <div style={{ fontSize: 12, color: 'var(--text-subtle)', marginBottom: 8 }}>{t('basketHint')}</div>
+        )}
+
         {/* Payment Mode Switch (Cash vs UPI) */}
         <div style={{ display: 'flex', background: 'var(--surface)', padding: 4, borderRadius: 10, border: '1px solid var(--border)', marginBottom: 16 }}>
           <button
@@ -724,6 +960,11 @@ export default function CounterPage() {
                   opacity: isOutOfStock ? 0.6 : 1,
                   boxShadow: '0 2px 6px rgba(0,0,0,0.04)',
                 }}>
+                {basketMode && basket.find((l) => l.item.id === item.id) && (
+                  <span style={{ position: 'absolute', top: 6, right: 6, minWidth: 22, height: 22, borderRadius: 11, background: G, color: '#fff', fontSize: 12, fontWeight: 800, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '0 6px' }}>
+                    {basket.find((l) => l.item.id === item.id).qty}
+                  </span>
+                )}
                 {/* Item Image or Emoji */}
                 {item.image_url ? (
                   <img
@@ -765,6 +1006,75 @@ export default function CounterPage() {
         </div>
       </div>
 
+      {/* Undone sales whose stock is not all back yet */}
+      {undoRetry.some((u) => !u.check) && (
+        <div style={{ position: 'fixed', top: 72, left: 16, right: 16, maxWidth: 500, margin: '0 auto', zIndex: 1001,
+          background: '#fef2f2', border: '1px solid #fca5a5', color: '#b91c1c', borderRadius: 12, padding: '10px 14px',
+          display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, fontSize: 13, fontWeight: 600 }}>
+          <span>{t('undoUnfinished', { n: undoRetry.filter((u) => !u.check).length })}</span>
+          <button onClick={() => finishUnfinishedUndos()}
+            style={{ border: 'none', background: '#b91c1c', color: '#fff', borderRadius: 8, padding: '8px 12px', fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit' }}>
+            {t('finishUndo')}
+          </button>
+        </div>
+      )}
+
+      {/* Basket: what is being sold, and Charge */}
+      {basketMode && basket.length > 0 && (
+        <div style={{ position: 'fixed', bottom: activeUndo ? 104 : 24, left: 16, right: 16, maxWidth: 500, margin: '0 auto', zIndex: 999,
+          background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 14, boxShadow: '0 10px 25px rgba(0,0,0,0.18)', padding: 12 }}>
+          <div style={{ maxHeight: '32vh', overflowY: 'auto', marginBottom: 8 }}>
+            {basket.map((l) => (
+              <div key={l.item.id} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '4px 0', fontSize: 13 }}>
+                <span style={{ flex: 1, fontWeight: 700, color: 'var(--text)', overflowWrap: 'anywhere' }}>{l.item.name}</span>
+                <button type="button" aria-label="-" onClick={() => addToBasket(l.item, -1)} style={qtyBtn}>−</button>
+                <span style={{ minWidth: 22, textAlign: 'center', fontWeight: 800 }}>{l.qty}</span>
+                <button type="button" aria-label="+" onClick={() => addToBasket(l.item, 1)} style={qtyBtn}>+</button>
+                <span style={{ minWidth: 64, textAlign: 'right', color: 'var(--text-subtle)' }}>{inr(l.qty * Number(l.item.selling_price || 0))}</span>
+              </div>
+            ))}
+          </div>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button type="button" onClick={() => setBasket([])}
+              style={{ padding: '12px 14px', borderRadius: 10, border: '1px solid var(--border)', background: 'transparent', color: 'var(--text-subtle)', fontWeight: 700, cursor: 'pointer' }}>
+              {t('clearBasket')}
+            </button>
+            <button type="button" onClick={chargeBasket} disabled={charging}
+              style={{ flex: 1, padding: '12px 14px', borderRadius: 10, border: 'none', background: paymentMode === 'upi' ? '#3b82f6' : G, color: '#fff', fontWeight: 800, fontSize: 15, cursor: charging ? 'wait' : 'pointer' }}>
+              {t('charge', { n: basketCount, amount: inr(basketTotal), mode: paymentMode === 'upi' ? t('upi') : t('cash') })}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Receipt for the sale just made */}
+      {receipt && (
+        <div role="dialog" aria-modal="true" onClick={() => setReceipt(null)}
+          style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.55)', zIndex: 1100, display: 'flex', alignItems: 'flex-end', justifyContent: 'center' }}>
+          <div onClick={(e) => e.stopPropagation()}
+            style={{ background: 'var(--surface)', color: 'var(--text)', width: '100%', maxWidth: 500, borderRadius: '16px 16px 0 0', padding: 18, maxHeight: '85vh', overflowY: 'auto' }}>
+            <div style={{ fontSize: 16, fontWeight: 800, marginBottom: 2 }}>{t('receiptTitle', { n: receiptNumber(receipt) })}</div>
+            <div style={{ fontSize: 12, color: 'var(--text-subtle)', marginBottom: 10 }}>{receipt.payment_mode === 'upi' ? t('upi') : t('cash')}</div>
+            {receipt.payment_mode === 'upi' && (
+              <PayQr ws={workspace} amount={receipt.total_amount} note={t('receiptTitle', { n: receiptNumber(receipt) })} />
+            )}
+            {receiptLines(receipt).map((l, i) => (
+              <div key={i} style={{ display: 'flex', justifyContent: 'space-between', gap: 8, fontSize: 13, padding: '4px 0', borderBottom: '1px dotted var(--border)' }}>
+                <span style={{ overflowWrap: 'anywhere' }}>{l.qty} × {l.name}</span><span>{inr(l.amount)}</span>
+              </div>
+            ))}
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 17, fontWeight: 800, marginTop: 8 }}>
+              <span>{t('total')}</span><span>{inr(receipt.total_amount)}</span>
+            </div>
+            <div style={{ display: 'flex', gap: 8, marginTop: 14 }}>
+              <button type="button" onClick={() => printReceipt(receipt)} style={sheetBtn}>{t('print')}</button>
+              <button type="button" onClick={() => shareReceipt(receipt)} style={{ ...sheetBtn, background: '#25D366', color: '#fff', border: 'none' }}>{t('whatsapp')}</button>
+              <button type="button" onClick={() => setReceipt(null)} style={sheetBtn}>{t('close')}</button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Floating 10-Second Undo Banner */}
       {activeUndo && (
         <div
@@ -785,13 +1095,22 @@ export default function CounterPage() {
           <div style={{ padding: '12px 16px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <div>
               <div style={{ fontSize: 13, fontWeight: 700 }}>
-                {t('sold', { name: activeUndo.item.name, amount: inr(activeUndo.price), mode: activeUndo.paymentMode === 'upi' ? t('upi') : t('cash') })}
+                {(activeUndo.lines.length === 1 && activeUndo.lines[0].qty === 1)
+                  ? t('sold', { name: activeUndo.lines[0].item.name, amount: inr(activeUndo.price), mode: activeUndo.paymentMode === 'upi' ? t('upi') : t('cash') })
+                  : t('soldBasket', { n: activeUndo.lines.reduce((a, l) => a + l.qty, 0), amount: inr(activeUndo.price), mode: activeUndo.paymentMode === 'upi' ? t('upi') : t('cash') })}
               </div>
               <div style={{ fontSize: 11, color: '#94a3b8' }}>
                 {t('undoHint', { s: Math.ceil(activeUndo.secondsLeft) })}
               </div>
             </div>
 
+            <div style={{ display: 'flex', gap: 6 }}>
+            <button
+              type="button"
+              onClick={() => setReceipt(activeUndo.sale)}
+              style={{ background: 'transparent', color: '#fff', border: '1px solid #475569', padding: '6px 10px', borderRadius: 8, fontSize: 12, fontWeight: 700, cursor: 'pointer' }}>
+              {activeUndo.paymentMode === 'upi' ? t('qrReceipt') : t('receipt')}
+            </button>
             <button
               type="button"
               onClick={handleUndo}
@@ -807,6 +1126,7 @@ export default function CounterPage() {
               }}>
               {t('undo', { s: Math.ceil(activeUndo.secondsLeft) })}
             </button>
+            </div>
           </div>
 
           {/* Progress bar countdown */}

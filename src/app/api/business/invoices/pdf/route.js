@@ -56,7 +56,7 @@ export async function POST(req) {
 
     const { data: ws } = await sb
       .from('business_workspaces')
-      .select('name, gstin, phone, email, address')
+      .select('*')  // '*' so a database without a newer column still answers
       .eq('id', inv.workspace_id).maybeSingle();
 
     // Asked for separately: on a database without the customer-languages

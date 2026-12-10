@@ -5,7 +5,7 @@ import { useAuth } from '@/lib/context/auth';
 import { useEffect, useState, useRef, useCallback } from 'react';
 import { supabase } from '@/lib/supabase';
 import NavbarClient from '@/components/NavbarClient';
-import { shareLinks, openedForSos, EMERGENCY_NUMBER } from '@/lib/emergency-share';
+import { shareLinks, openedForSos, EMERGENCY_NUMBER, openInAppLink, showOpenInApp } from '@/lib/emergency-share';
 import { triggerSOS as phoneSOS, nativeSosAvailable, syncEmergencyContactsToPhone, requestSmsPermission, sosStatus } from '@/lib/sos';
 
 const RELATIONS = ['spouse', 'parent', 'sibling', 'child', 'friend', 'doctor', 'neighbour', 'other'];
@@ -39,6 +39,17 @@ export default function EmergencyPage() {
   // SOS, a call to 112 and sharing the location. Only the saved contacts
   // need an account.
   const signedOut = !authLoading && !user;
+
+  // In an Android browser (an SOS link opened before the app took it over):
+  // offer to open this screen in the QuietKeep app. Set after the first paint,
+  // so the server HTML and the first render match.
+  const [appLink, setAppLink] = useState('');
+  useEffect(() => {
+    try {
+      const native = !!window.Capacitor?.isNativePlatform?.();
+      if (showOpenInApp(navigator.userAgent, native)) setAppLink(openInAppLink(window.location.search));
+    } catch {}
+  }, []);
   useEffect(() => {
     if (authLoading) return;
     if (!user) { setContacts([]); setLoading(false); return; }
@@ -285,6 +296,15 @@ export default function EmergencyPage() {
           padding: '20px',
           textAlign: 'center'
         }}>
+          {appLink && (
+            <a
+              href={appLink}
+              data-testid="open-in-app"
+              style={{ display: 'block', margin: '0 0 12px', padding: '12px', borderRadius: '12px', background: '#fff', color: '#b91c1c', fontSize: '15px', fontWeight: 700, textDecoration: 'none' }}
+            >
+              Open SOS in the QuietKeep app
+            </a>
+          )}
           <a
             href={`tel:${EMERGENCY_NUMBER}`}
             data-testid="call-112"

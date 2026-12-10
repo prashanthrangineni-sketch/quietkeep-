@@ -88,7 +88,7 @@ export default function BizDashboardPage() {
     setStats({
       todayCredit:       ld.filter(l => l.entry_type === 'credit').reduce((s, l) => s + parseFloat(l.amount), 0),
       todayDebit:        ld.filter(l => l.entry_type === 'debit').reduce((s, l) => s + parseFloat(l.amount), 0),
-      pendingDues:       ld.filter(l => l.payment_status === 'pending').reduce((s, l) => s + parseFloat(l.amount_pending || 0), 0),
+      pendingDues:       ld.filter(l => l.payment_status === 'pending' && l.entry_type === 'credit').reduce((s, l) => s + parseFloat(l.amount_pending || 0), 0),
       presentToday:      (attendance.data || []).filter(a => a.status === 'present').length,
       totalStaff:        (members.data || []).length,
       lowStockCount:     (inventory.data || []).filter(i => parseFloat(i.current_stock) <= parseFloat(i.min_stock_alert)).length,

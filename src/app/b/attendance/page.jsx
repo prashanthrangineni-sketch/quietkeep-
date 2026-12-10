@@ -8,6 +8,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { supabase } from '@/lib/supabase';
 import BizNavbar from '@/components/biz/BizNavbar';
 import { useBizLang } from '@/lib/hooks/useBizLang';
+import { apiPost } from '@/lib/safeFetch';
 const G = '#10b981';
 
 function fmtDate(d) { return new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }); }
@@ -54,26 +55,33 @@ export default function AttendancePage() {
     setLoading(false);
   }, []);
 
+  // Saves through /api/business/attendance, which checks this person may
+  // mark attendance (it used to write the table straight from the phone, with
+  // no permission check and no word if the save failed).
+  async function saveAttendance(row) {
+    const { error, status } = await apiPost('/api/business/attendance', row, accessToken);
+    if (error) { alert(status === 403 ? t('noAccess') : t('saveFailed')); return false; }
+    return true;
+  }
+
   async function markAttendance(memberId, status) {
-    if (!workspace) return;
+    if (!workspace) return false;
     setSaving(memberId);
-    await supabase.from('attendance_logs').upsert({
-      workspace_id: workspace.id, member_id: memberId,
-      log_date: date, status,
-    }, { onConflict: 'workspace_id,member_id,log_date' });
-    setLogs(prev => ({ ...prev, [memberId]: { ...(prev[memberId] || {}), member_id: memberId, status } }));
+    const ok = await saveAttendance({ member_id: memberId, log_date: date, status });
+    if (ok) setLogs(prev => ({ ...prev, [memberId]: { ...(prev[memberId] || {}), member_id: memberId, status } }));
     setSaving(null);
+    return ok;
   }
 
   async function geoCheckIn(memberId) {
     setGeoLoading(memberId);
     navigator.geolocation.getCurrentPosition(async (pos) => {
-      await supabase.from('attendance_logs').upsert({
-        workspace_id: workspace.id, member_id: memberId, log_date: date,
+      const ok = await saveAttendance({
+        member_id: memberId, log_date: date,
         status: 'present', check_in: new Date().toISOString(),
         check_in_lat: pos.coords.latitude, check_in_lng: pos.coords.longitude, geo_verified: true,
-      }, { onConflict: 'workspace_id,member_id,log_date' });
-      setLogs(prev => ({ ...prev, [memberId]: { ...(prev[memberId] || {}), status: 'present', geo_verified: true } }));
+      });
+      if (ok) setLogs(prev => ({ ...prev, [memberId]: { ...(prev[memberId] || {}), status: 'present', geo_verified: true } }));
       setGeoLoading(null);
     }, () => { setGeoLoading(null); alert(t('noLocation')); });
   }
@@ -125,7 +133,7 @@ export default function AttendancePage() {
         </div>
 
         {/* Mark all present */}
-        <button onClick={async () => { for (const m of members) await markAttendance(m.id, 'present'); }}
+        <button onClick={async () => { for (const m of members) { if (!(await markAttendance(m.id, 'present'))) break; } }}
           className="qk-btn qk-btn-sm" style={{ width: '100%', justifyContent: 'center', background: `rgba(16,185,129,0.1)`, border: `1px solid ${G}40`, color: G, marginBottom: 14 }}>
           {t('markAll')}
         </button>

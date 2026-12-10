@@ -101,7 +101,10 @@ public class MainActivity extends BridgeActivity {
         // v6: Eagerly initialise TTS engine so it is ready by first speak call
         TTSManager.getInstance(this);
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+        // Opened for SOS (quietkeep.com/emergency): no battery prompt over the
+        // Emergency screen. It is asked on the next ordinary start.
+        boolean sosLaunch = sosPageFor(getIntent()) != null;
+        if (!sosLaunch && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
             if (pm != null && !pm.isIgnoringBatteryOptimizations(getPackageName())) {
                 try {
@@ -123,6 +126,10 @@ public class MainActivity extends BridgeActivity {
         // Opened by the widget from cold: the page is not there yet, so only
         // remember it. onPageFinished delivers it.
         if (isMicTap(getIntent())) mPendingMicWake = true;
+
+        // Opened from a quietkeep.com/emergency link: go straight to the
+        // Emergency screen, signed in or not.
+        openSosLink(getIntent());
     }
 
     /** The widget tapped while the app was already running. */
@@ -134,6 +141,42 @@ public class MainActivity extends BridgeActivity {
             mPendingMicWake = true;
             deliverMicWake();
         }
+        openSosLink(intent);
+    }
+
+    /**
+     * SAFETY RULE: help never sits behind a sign-in. Capacitor always starts on
+     * the home page and ignores the link the app was opened with, so a
+     * quietkeep.com/emergency link (Android App Link) is sent to the
+     * Emergency screen here. That screen works
+     * signed out and asks for no fingerprint (BiometricGate carries its own
+     * SOS button). SosLink decides which links count; nothing else is opened.
+     */
+    private Intent mHandledSosIntent;
+
+    private static String sosPageFor(Intent intent) {
+        if (intent == null || intent.getData() == null) return null;
+        Uri u = intent.getData();
+        return com.pranix.quietkeep.services.SosLink.pageFor(
+                intent.getAction(), u.getScheme(), u.getHost(), u.getPath(), u.getEncodedQuery());
+    }
+
+    private void openSosLink(Intent intent) {
+        final String page = sosPageFor(intent);
+        if (page == null) return;
+        // Capacitor's own start also passes the launch intent to onNewIntent,
+        // so the same link can arrive twice: open it once.
+        if (intent == mHandledSosIntent) return;
+        mHandledSosIntent = intent;
+        WebView webView = null;
+        try { webView = getBridge() != null ? getBridge().getWebView() : null; } catch (Exception ignored) {}
+        if (webView == null) {
+            Log.w(TAG, "SOS link: no web view yet");
+            return;
+        }
+        final WebView target = webView;
+        target.post(() -> target.loadUrl(page));
+        Log.i(TAG, "SOS link opened the Emergency screen");
     }
 
     private static boolean isMicTap(Intent intent) {

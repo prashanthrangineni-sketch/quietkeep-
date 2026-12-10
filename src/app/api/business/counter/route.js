@@ -7,6 +7,7 @@ export const dynamic = 'force-dynamic';
 import { requireBizPermission } from '@/lib/biz-rbac';
 import { createWriteClient } from '@/lib/supabase-bearer';
 import { recordCounterSale } from '@/lib/inventory-stock';
+import { checkSale } from '@/lib/counter-sale';
 
 export async function GET(req) {
   try {
@@ -57,13 +58,21 @@ export async function POST(req) {
     const isBatch = Array.isArray(body.batch);
     const saleList = isBatch ? body.batch : [body];
 
+    if (saleList.length > 200) return Response.json({ error: 'Too many sales at once' }, { status: 400 });
+
     const results = [];
     for (const item of saleList) {
+      const sale = checkSale(item);
+      if (sale.error) {
+        if (!isBatch) return Response.json({ error: sale.error }, { status: 400 });
+        results.push({ ok: false, error: sale.error, client_sale_id: item?.client_sale_id || null });
+        continue;
+      }
       const res = await recordCounterSale(db, ctx.workspace.id, {
         clientSaleId: item.client_sale_id || item.idempotency_key || null,
-        items: item.items || (item.item ? [item.item] : []),
-        paymentMode: item.payment_mode || 'cash',
-        totalAmount: item.total_amount || item.amount || 0,
+        items: sale.items,
+        paymentMode: item.payment_mode === 'upi' ? 'upi' : 'cash',
+        totalAmount: sale.total,
         source: item.source || 'counter',
         createdBy: ctx.user.id,
         metadata: item.metadata || {},

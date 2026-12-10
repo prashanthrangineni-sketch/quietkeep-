@@ -1,5 +1,6 @@
 // src/app/api/business/workspace/route.js
-// RBAC-hardened + mass-assignment fix.
+// RBAC-hardened + mass-assignment fix. Since 10 Dec 2026 (readiness item 7)
+// the only place shop details are changed: the phone no longer writes them.
 // The previous POST spread the raw request body into a service-role upsert on
 // business_workspaces, letting a client set id (overwrite/hijack ANOTHER
 // workspace via the service role), owner_user_id (transfer ownership), or
@@ -11,7 +12,7 @@ export const dynamic = 'force-dynamic';
 import { requireBizPermission } from '@/lib/biz-rbac';
 import { createWriteClient } from '@/lib/supabase-bearer';
 import { handleWorkspaceChange } from '@/lib/cart2save/outbox';
-import { validateUpiId } from '@/lib/upi';
+import { cleanShopDetails } from '@/lib/shop-details';
 
 export async function GET(req) {
   try {
@@ -35,46 +36,32 @@ export async function POST(req) {
     const ctx = await requireBizPermission(req, 'settings', 'edit');
     if (ctx.error) return ctx.error;
 
-    const body = await req.json();
+    let body;
+    try { body = await req.json(); } catch { return Response.json({ error: 'Invalid JSON' }, { status: 400 }); }
 
-    // Strip privileged / identity fields — never client-settable.
-    const {
-      id, owner_user_id, plan, tier, tier_name, workspace_id, created_at,
-      ...safe
-    } = body;
-
-    // Validate upi_id if provided
-    if (safe.upi_id !== undefined && safe.upi_id !== null && String(safe.upi_id).trim() !== '') {
-      const v = validateUpiId(safe.upi_id);
-      if (!v.valid) {
-        return Response.json({ error: v.error }, { status: 400 });
-      }
-      safe.upi_id = v.upiId;
-    } else if (safe.upi_id === '') {
-      safe.upi_id = null;
-    }
-
-    // Force the write onto the caller's OWN workspace (update-only).
-    const payload = { ...safe, id: ctx.workspace.id };
-
-    // Auto-set location_set_at if lat/lng are being set or modified
-    if (payload.lat !== undefined && payload.lng !== undefined && !payload.location_set_at) {
-      if (payload.lat !== null && payload.lng !== null) {
-        payload.location_set_at = new Date().toISOString();
-      }
-    }
+    // Only the shop details a shopkeeper may set (src/lib/shop-details.js);
+    // plan, owner, id, closing figures and the like are never taken from here.
+    const checked = cleanShopDetails(body);
+    if (checked.error) return Response.json({ error: checked.error }, { status: 400 });
+    const fields = { ...checked.fields, updated_at: new Date().toISOString() };
 
     const db = createWriteClient();
 
     // Fetch previous state to detect show_on_cart2save toggle and changes
-    const { data: previousWs } = await db
+    const { data: previousWs, error: readErr } = await db
       .from('business_workspaces')
       .select('*')
       .eq('id', ctx.workspace.id)
       .maybeSingle();
+    if (readErr) return Response.json({ error: readErr.message }, { status: 500 });
+    if (!previousWs) return Response.json({ error: 'No workspace found' }, { status: 404 });
 
+    // Same place as before: keep when it was set.
+    if ('location_set_at' in fields && fields.lat === previousWs.lat && fields.lng === previousWs.lng) delete fields.location_set_at;
+
+    // Update only the caller's own shop (never insert).
     const { data, error } = await db
-      .from('business_workspaces').upsert(payload).select().single();
+      .from('business_workspaces').update(fields).eq('id', ctx.workspace.id).select().single();
 
     if (error) return Response.json({ error: error.message }, { status: 500 });
 

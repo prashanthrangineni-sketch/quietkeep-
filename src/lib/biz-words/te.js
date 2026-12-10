@@ -232,6 +232,8 @@ const words = {
     complianceDesc: "GST, PF, IT తేదీలు — ప్రతి గడువుకు ముందు రిమైండర్‌తో.",
   },
   onboarding: {
+    failedWhy: "సేవ్ కాలేదు: {why}",
+    notAllowed: "షాప్ వివరాలు మార్చడానికి మీకు అనుమతి లేదు. షాప్ యజమానిని అడగండి.",
     titleEdit: "షాప్ సెట్టింగ్స్",
     titleNew: "మీ షాప్ సెటప్ చేయండి",
     subEdit: "షాప్ వివరాలు, ఫోన్, UPI ID, భాషలు",

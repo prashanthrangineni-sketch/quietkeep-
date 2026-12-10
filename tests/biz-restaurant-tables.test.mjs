@@ -44,6 +44,13 @@ function fresh() {
     if (ws && ws.owner_user_id === a.p_user_id) return { data: true, error: null };
     return { data: WAITER[`${a.p_resource}.${a.p_action}`] === true, error: null };
   };
+  // Stand-in for the table_remove function (part 2's migration; SQL run on a real Postgres).
+  mockDb.rpcHandlers.table_remove = (a) => {
+    const tb = mockDb.tables.business_tables.find((t) => t.id === a.p_table_id && t.workspace_id === a.p_workspace_id && t.is_active !== false);
+    if (!tb) return { data: null, error: { code: 'P0002', message: 'not_found' } };
+    tb.is_active = false;
+    return { data: { status: 'done' }, error: null };
+  };
   mockDb.tables.business_tables.push(
     { id: T1, workspace_id: 'ws1', name: 'Table 10', seats: 4, sort_order: 0, is_active: true },
     { id: T2, workspace_id: 'ws1', name: 'Table 2', seats: null, sort_order: 0, is_active: true },

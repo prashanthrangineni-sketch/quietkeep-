@@ -3,9 +3,9 @@
 // item 7, 10 Dec 2026). Anything not listed here (plan, owner, closing
 // figures, accuracy score, slug…) can only be set by the server itself.
 import { validateUpiId } from '@/lib/upi';
-import { normalizeCustomerLangs } from '@/lib/biz-lang';
+import { normalizeCustomerLangs, normalizeBizLang } from '@/lib/biz-lang';
 
-const TEXT = { name: 120, business_type: 40, address: 300, phone: 20, pan: 10, logo_url: 500, timezone: 64, timings: 200, category: 60 };
+const TEXT = { name: 120, business_type: 40, address: 300, phone: 20, pan: 20, logo_url: 500, timezone: 64, timings: 200, category: 60 };
 const GSTIN = /^[0-9]{2}[A-Z0-9]{13}$/;
 
 /**
@@ -77,6 +77,9 @@ export function cleanShopDetails(body, { creating = false } = {}) {
   if ('customer_languages' in body) {
     const v = body.customer_languages;
     if (!Array.isArray(v) || v.length === 0 || v.length > 10 || v.some((x) => typeof x !== 'string')) return { error: 'customer_languages must be a list of languages' };
+    // Every code must be a language bills can be written in (en, te, hi):
+    // an unknown one is refused, not quietly dropped or turned into English.
+    if (v.some((x) => !normalizeBizLang(x))) return { error: 'customer_languages has a language that is not offered' };
     f.customer_languages = normalizeCustomerLangs(v);
   }
   return { fields: f };
@@ -113,6 +116,10 @@ export async function ensureOwnerRow(db, ws, user, { name, phone } = {}) {
     status: 'active',
     date_of_joining: new Date().toISOString().slice(0, 10),
   });
+  // Two calls at once (two tabs, the navbar and a repeat create): the
+  // database's one-row-per-person-per-shop rule (business_members_workspace_user_key,
+  // migration 20261210140000) refuses the second, which means the row is there.
+  if (error && error.code === '23505') return { ok: true, created: false };
   if (error) return { ok: false, error: error.message };
   return { ok: true, created: true };
 }

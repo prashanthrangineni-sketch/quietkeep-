@@ -74,9 +74,12 @@ function fresh() {
   const broken = await WS.POST(req('/api/business/workspace', { name: 'Y' }));
   mockDb.failQueries.clear();
   check('a database failure is reported, not "saved"', broken.status >= 400, `${broken.status}`);
-  const langs = await WS.POST(req('/api/business/workspace', { customer_languages: ['te', 'en', 'xx', 'te'] }));
+  const langs = await WS.POST(req('/api/business/workspace', { customer_languages: ['te', 'en', 'TE'] }));
   check('customer languages are saved through the same path, cleaned', langs.status === 200
     && JSON.stringify(shop().customer_languages) === '["te","en"]', JSON.stringify(shop().customer_languages));
+  const unknown = await WS.POST(req('/api/business/workspace', { customer_languages: ['te', 'xx'] }));
+  check('an unknown language code is refused with 400 and nothing changes', unknown.status === 400
+    && JSON.stringify(shop().customer_languages) === '["te","en"]', `${unknown.status}`);
 }
 
 // ── Creating a shop ─────────────────────────────────────────────────────────
@@ -187,6 +190,31 @@ function fresh() {
   const rep = await CREATE.POST(req('/api/business/workspace/create', { name: 'Old Shop' }));
   check('a repeat create for an old shop answers "existing" and repairs its owner row', rep.status === 200
     && (await rep.json()).existing && mockDb.tables.business_members.length === 1);
+}
+
+// ── Third round: fixes from the independent re-check ───────────────────────
+{
+  const { ensureOwnerRow } = await import('../src/lib/shop-details.js');
+  check('unknown customer languages are refused, not dropped or turned into English',
+    !!cleanShopDetails({ customer_languages: ['xx'] }).error && !!cleanShopDetails({ customer_languages: ['fr', 'de'] }).error
+    && !!cleanShopDetails({ customer_languages: ['te', 'klingon'] }).error
+    && JSON.stringify(cleanShopDetails({ customer_languages: ['te', 'hi', 'en'] }).fields?.customer_languages) === '["te","hi","en"]');
+  check('a PAN typed with a space is accepted once the space is removed',
+    cleanShopDetails({ pan: 'abcde 1234f' }).fields?.pan === 'ABCDE1234F' && !!cleanShopDetails({ pan: 'abcde 1234' }).error);
+  // Two calls at once: the database's one-row-per-person rule refuses the
+  // second insert (23505). That means the row is there: success, not an error.
+  const raced = {
+    from: () => ({
+      select() { return this; }, eq() { return this; }, limit: async () => ({ data: [], error: null }),
+      insert: async () => ({ error: { code: '23505', message: 'duplicate key value violates unique constraint "business_members_workspace_user_key"' } }),
+    }),
+  };
+  const r = await ensureOwnerRow(raced, { id: 'ws1', name: 'S' }, { id: 'u1' });
+  check('an owner row already made by a parallel call counts as there', r.ok === true && r.created === false, JSON.stringify(r));
+  const broken = { from: () => ({ select() { return this; }, eq() { return this; }, limit: async () => ({ data: [], error: null }), insert: async () => ({ error: { code: '42501', message: 'denied' } }) }) };
+  check('...while any other failure is still reported', (await ensureOwnerRow(broken, { id: 'ws1' }, { id: 'u1' })).ok === false);
+  const mig = fs.readFileSync(new URL('../supabase/migrations/20261210140000_business_shop_details_server_only.sql', import.meta.url), 'utf8');
+  check('the migration allows one staff row per person per shop', /create unique index if not exists business_members_workspace_user_key\s+on public\.business_members \(workspace_id, user_id\)\s+where user_id is not null;/.test(mig));
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

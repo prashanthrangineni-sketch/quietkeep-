@@ -16,6 +16,17 @@
 -- before (the row rules are unchanged); they can no longer insert or update
 -- it themselves. Nothing in the database itself writes this table as a
 -- signed-in user (checked on the live database, 10 Dec 2026).
+--
+-- Also: one staff row per person per shop. Two set-up calls at the same
+-- moment (two tabs, the navbar's repair and a repeat create) could each add
+-- the owner's staff row. No duplicates existed on the live database on
+-- 10 Dec 2026 (checked), so the rule can be added as is. Invites not yet
+-- accepted (user_id empty) are not affected. The server treats "already
+-- there" (23505) as success (ensureOwnerRow in src/lib/shop-details.js).
 -- Safe to run twice.
 
 revoke insert, update on public.business_workspaces from anon, authenticated;
+
+create unique index if not exists business_members_workspace_user_key
+  on public.business_members (workspace_id, user_id)
+  where user_id is not null;

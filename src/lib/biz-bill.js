@@ -174,3 +174,82 @@ export function buildInvoiceWhatsApp(inv, ws, lang = 'en', { url } = {}) {
   lines.push(t('waDue', { date: inv?.due_date ? bizDate(inv.due_date, l) : t('waOnReceipt') }));
   return lines.join('\n');
 }
+
+/**
+ * The counter receipt: one sale from the Quick Counter (basket or one tap),
+ * narrow enough for a phone screen or a small receipt printer. Counter prices
+ * already include GST, so it shows items and the total paid, not a tax split.
+ *
+ * @param {object} sale  { id, client_sale_id, items:[{name,quantity,unit_price}], total_amount, payment_mode, created_at }
+ * @param {object} ws    the shop
+ */
+export function receiptNumber(sale) {
+  const id = String(sale?.client_sale_id || sale?.id || '').replace(/[^0-9a-z]/gi, '');
+  return id.slice(-6).toUpperCase();
+}
+
+export function receiptLines(sale) {
+  return (Array.isArray(sale?.items) ? sale.items : []).map((i) => {
+    const qty = Number(i?.quantity ?? i?.qty ?? 1) || 0;
+    const rate = Number(i?.unit_price ?? i?.price ?? 0) || 0;
+    return { name: String(i?.name || ''), qty, rate, amount: Math.round(qty * rate * 100) / 100 };
+  });
+}
+
+export function buildCounterReceiptHTML(sale, ws, lang = 'en') {
+  const l = normalizeBizLang(lang) || 'en';
+  const t = bizT(l, 'bill');
+  const esc = escHtml;
+  const lines = receiptLines(sale);
+  const when = sale?.created_at ? new Date(sale.created_at) : new Date();
+  const time = `${bizDate(when.toISOString().slice(0, 10), l) || ''} ${when.toTimeString().slice(0, 5)}`;
+  const mode = String(sale?.payment_mode || '').toLowerCase() === 'upi' ? t('paidUpi') : t('paidCash');
+  const fontLink = BIZ_FONT_URL[l] ? `<link rel="stylesheet" href="${BIZ_FONT_URL[l]}"/>` : '';
+  const rows = lines.map((i) =>
+    `<tr><td>${esc(i.name)}</td><td style="text-align:center">${esc(i.qty)}</td>` +
+    `<td style="text-align:right">${money(i.rate)}</td><td style="text-align:right">${money(i.amount)}</td></tr>`).join('');
+  return `<!DOCTYPE html>
+<html lang="${l}"><head><meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>${esc(t('receiptNo', { n: receiptNumber(sale) }))}</title>
+${fontLink}
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:${l === 'en' ? 'Arial,sans-serif' : BIZ_FONT_STACK.replace(/'/g, '')};font-size:12px;color:#1a1a1a;padding:14px;max-width:340px;margin:0 auto;line-height:1.45}
+  h1{font-size:16px;font-weight:800;text-align:center;overflow-wrap:anywhere}
+  .c{text-align:center;font-size:11px;color:#555}
+  .title{margin:10px 0 6px;text-align:center;font-weight:800;letter-spacing:.06em}
+  table{width:100%;border-collapse:collapse;margin:8px 0}
+  th{font-size:10px;text-align:left;border-bottom:1px dashed #999;padding:4px 2px}
+  td{font-size:11px;padding:4px 2px;border-bottom:1px dotted #ddd;overflow-wrap:anywhere}
+  .tot{display:flex;justify-content:space-between;font-size:15px;font-weight:800;border-top:2px solid #1a1a1a;padding-top:6px}
+  @media print{body{padding:0}@page{margin:4mm;size:80mm auto}}
+</style></head><body>
+<h1>${esc(ws?.name || t('business'))}</h1>
+${ws?.address ? `<div class="c">${esc(ws.address)}</div>` : ''}
+${ws?.phone ? `<div class="c">☎ ${esc(ws.phone)}</div>` : ''}
+${ws?.gstin ? `<div class="c">GSTIN: ${esc(ws.gstin)}</div>` : ''}
+<div class="title">${esc(t('receipt'))}</div>
+<div class="c">${esc(t('receiptNo', { n: receiptNumber(sale) }))} · ${esc(time)}</div>
+<table>
+  <thead><tr><th>${esc(t('description'))}</th><th style="text-align:center">${esc(t('qty'))}</th>
+  <th style="text-align:right">${esc(t('rate'))}</th><th style="text-align:right">${esc(t('amount'))}</th></tr></thead>
+  <tbody>${rows}</tbody>
+</table>
+<div class="tot"><span>${esc(t('total'))}</span><span>${money(sale?.total_amount)}</span></div>
+<div class="c" style="margin-top:6px">${esc(mode)}</div>
+<div class="c" style="margin-top:10px">${esc(t('thanks'))}</div>
+</body></html>`;
+}
+
+/** The same receipt as a WhatsApp message. */
+export function buildCounterReceiptText(sale, ws, lang = 'en') {
+  const l = normalizeBizLang(lang) || 'en';
+  const t = bizT(l, 'bill');
+  const out = [`*${ws?.name || t('business')}*`, t('receiptNo', { n: receiptNumber(sale) }), ''];
+  for (const i of receiptLines(sale)) out.push(`${i.qty} × ${i.name} = ${money(i.amount)}`);
+  out.push('', t('waTotal', { amount: money(sale?.total_amount) }));
+  out.push(String(sale?.payment_mode || '').toLowerCase() === 'upi' ? t('paidUpi') : t('paidCash'));
+  out.push(t('thanks'));
+  return out.join('\n');
+}

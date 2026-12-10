@@ -132,15 +132,15 @@ export default function CounterPage() {
     }
   };
 
-  const finishUnfinishedUndos = async () => {
+  const finishUnfinishedUndos = async (quiet = false) => {
     const left = [];
     for (const u of undoRetry) {
-      const r = await sendUndo({ sale_id: u.sale_id });
+      const r = await sendUndo(u.sale_id ? { sale_id: u.sale_id } : { client_sale_id: u.client_sale_id });
       if (r === 'failed') left.push(u);
       else if (r === 'denied') alert(t('undoNotAllowed'));
     }
     saveUndoRetry(left);
-    if (left.length) alert(t('undoFailed'));
+    if (!quiet && left.some((u) => !u.check)) alert(t('undoFailed'));
     if (workspace?.id) loadCounterData(accessToken, workspace.id);
   };
 
@@ -265,6 +265,12 @@ export default function CounterPage() {
     }
   };
 
+  // Back online: finish any undo that could not reach the server.
+  useEffect(() => {
+    if (isOnline && accessToken && undoRetry.length) finishUnfinishedUndos(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOnline, accessToken, undoRetry.length]);
+
   // Undo Timer countdown effect
   useEffect(() => {
     if (!activeUndo) return;
@@ -388,21 +394,24 @@ export default function CounterPage() {
       prev.map((it) => (it.id === item.id ? { ...it, current_stock: Number(it.current_stock || 0) + qty } : it))
     );
 
-    if (inQueue && !serverSaleId) return;
+    // Even a sale that looked unsent may have reached the server (its reply
+    // lost), so the server is always told, by its id or the phone's own id.
+    const body = serverSaleId ? { sale_id: serverSaleId } : { client_sale_id: clientSaleId };
     if (!isOnline) {
-      // Sent earlier but now offline: keep it to finish when back online.
-      if (serverSaleId) saveUndoRetry([...undoRetry, { sale_id: serverSaleId, name: item.name }]);
-      alert(t('undoFailed'));
+      // Finished automatically when back online. A sale that was only in the
+      // offline queue is just checked (nothing to show: it never left).
+      saveUndoRetry([...undoRetry, { ...body, name: item.name, ...(inQueue ? { check: true } : {}) }]);
+      if (!inQueue) alert(t('undoFailed'));
       return;
     }
 
-    const result = await sendUndo(serverSaleId ? { sale_id: serverSaleId } : { client_sale_id: clientSaleId });
+    const result = await sendUndo(body);
     if (result === 'ok' || result === 'gone') return;
     if (result === 'denied') {
       alert(t('undoNotAllowed'));
     } else {
       // Kept on screen (red bar, also after leaving the page) until finished.
-      if (serverSaleId) saveUndoRetry([...undoRetry, { sale_id: serverSaleId, name: item.name }]);
+      saveUndoRetry([...undoRetry, { ...body, name: item.name }]);
       alert(t('undoFailed'));
     }
     if (workspace?.id) loadCounterData(accessToken, workspace.id);
@@ -825,12 +834,12 @@ export default function CounterPage() {
       </div>
 
       {/* Undone sales whose stock is not all back yet */}
-      {undoRetry.length > 0 && (
+      {undoRetry.some((u) => !u.check) && (
         <div style={{ position: 'fixed', top: 72, left: 16, right: 16, maxWidth: 500, margin: '0 auto', zIndex: 1001,
           background: '#fef2f2', border: '1px solid #fca5a5', color: '#b91c1c', borderRadius: 12, padding: '10px 14px',
           display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, fontSize: 13, fontWeight: 600 }}>
-          <span>{t('undoUnfinished', { n: undoRetry.length })}</span>
-          <button onClick={finishUnfinishedUndos}
+          <span>{t('undoUnfinished', { n: undoRetry.filter((u) => !u.check).length })}</span>
+          <button onClick={() => finishUnfinishedUndos()}
             style={{ border: 'none', background: '#b91c1c', color: '#fff', borderRadius: 8, padding: '8px 12px', fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit' }}>
             {t('finishUndo')}
           </button>

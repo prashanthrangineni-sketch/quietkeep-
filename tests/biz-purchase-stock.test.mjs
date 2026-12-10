@@ -154,26 +154,42 @@ function fresh() {
 
 // ── Second round: fixes from the independent check ─────────────────────────
 {
-  const { createClient } = await import('./mock-supabase.mjs');
-  const { returnRecordId } = await import('../src/lib/inventory-stock.js');
   const { purchaseId } = await import('../src/lib/purchase-entry.js');
-  // A purchase cut off after writing its stock record but before raising the stock.
+  // Each line's record and stock change happen together in the database
+  // (purchase_add_stock), so a cut-off can no longer leave a record without
+  // its stock, and Save again can never add the stock twice.
   fresh();
-  const pid = purchaseId('ws1', 'cut-1');
-  mockDb.tables.stock_movements.push({ id: returnRecordId('purchase', pid, ID.rice), workspace_id: 'ws1', item_id: ID.rice, change: 7,
-    balance_after: null, reason: 'purchase', reference_id: pid, created_at: new Date(Date.now() - 10 * 60000).toISOString() });
-  const r = await buy({ client_purchase_id: 'cut-1', lines: [{ item_id: ID.rice, quantity: 7 }] });
-  const j = await r.json();
-  check('a purchase left half-done by an earlier cut-off is finished, not reported "already saved"',
-    r.status === 200 && j.added === 1 && stockOf(ID.rice) === 9
-    && mockDb.tables.stock_movements.filter(m => m.reason === 'purchase').length === 1, `${r.status} ${JSON.stringify(j)} ${stockOf(ID.rice)}`);
-  // A record that is still new may belong to a save finishing right now: not touched.
+  const pid = purchaseId('ws1', 'again-1');
+  const first = await buy({ client_purchase_id: 'again-1', lines: [{ item_id: ID.rice, quantity: 7 }, { item_id: ID.soap, quantity: 1 }] });
+  const again = await buy({ client_purchase_id: 'again-1', lines: [{ item_id: ID.rice, quantity: 7 }, { item_id: ID.soap, quantity: 1 }] });
+  const aj = await again.json();
+  check('Save again on a saved purchase adds nothing', first.status === 200 && again.status === 200 && aj.added === 0 && aj.already === 2
+    && stockOf(ID.rice) === 9 && mockDb.tables.stock_movements.filter(m => m.reference_id === pid).length === 2, `${again.status} ${JSON.stringify(aj)} ${stockOf(ID.rice)}`);
+  // One line fails (e.g. a lost connection): the reply says "not finished";
+  // Save again adds only the missing line.
   fresh();
-  const pid2 = purchaseId('ws1', 'busy-1');
-  mockDb.tables.stock_movements.push({ id: returnRecordId('purchase', pid2, ID.rice), workspace_id: 'ws1', item_id: ID.rice, change: 7,
-    balance_after: null, reason: 'purchase', reference_id: pid2, created_at: new Date().toISOString() });
-  const b = await buy({ client_purchase_id: 'busy-1', lines: [{ item_id: ID.rice, quantity: 7 }] });
-  check('...but a brand-new unfinished record is left alone and the reply says "not finished"', b.status === 500 && stockOf(ID.rice) === 2);
+  mockDb.purchaseFailItems.add(ID.soap);
+  const part = await buy({ client_purchase_id: 'part-1', lines: [{ item_id: ID.rice, quantity: 7 }, { item_id: ID.soap, quantity: 1 }] });
+  mockDb.purchaseFailItems.clear();
+  const dalBefore = stockOf(ID.soap);
+  const fin = await buy({ client_purchase_id: 'part-1', lines: [{ item_id: ID.rice, quantity: 7 }, { item_id: ID.soap, quantity: 1 }] });
+  const fj = await fin.json();
+  check('a line that failed is reported (500), and Save again adds only that line', part.status === 500 && fin.status === 200
+    && fj.added === 1 && fj.already === 1 && stockOf(ID.rice) === 9 && stockOf(ID.soap) === dalBefore + 1
+    && mockDb.tables.business_ledger.length <= 1, `${part.status} ${fin.status} ${JSON.stringify(fj)}`);
+  // Before the Consoles thread adds the database function: 503, nothing changed.
+  fresh();
+  mockDb.purchaseFunctionMissing = true;
+  const nr = await buy({ client_purchase_id: 'nr-1', supplier_name: 'Ravi', lines: [{ item_id: ID.rice, quantity: 7, unit_cost: 40 }] });
+  check('without the database update a purchase answers 503 and changes nothing', nr.status === 503 && (await nr.json()).error === 'purchase_not_ready'
+    && stockOf(ID.rice) === 2 && mockDb.tables.business_ledger.length === 0 && mockDb.tables.stock_movements.length === 0);
+  const mig = fs.readFileSync('supabase/migrations/20261210150000_business_purchase_stock.sql', 'utf8');
+  check('the database function does the record and the stock in one step, server only',
+    /on conflict \(id\) do nothing/.test(mig) && /set current_stock = coalesce\(current_stock, 0\) \+ p_quantity/.test(mig)
+    && /revoke all on function public\.purchase_add_stock\([^)]*\) from public, anon, authenticated;/.test(mig)
+    && /grant execute on function public\.purchase_add_stock\([^)]*\) to service_role;/.test(mig));
+  const src = fs.readFileSync('src/lib/purchase-entry.js', 'utf8');
+  check('purchases no longer write the record and the stock separately', !/moveStock\(/.test(src) && src.includes("db.rpc('purchase_add_stock'"));
 
   // Two phones tapping − at once on the last one: never below 0.
   fresh();
@@ -194,6 +210,11 @@ function fresh() {
   ]);
   check('phones written with 0 or 0091 in front join the same supplier list', g.length === 1 && g[0].phone === '919848012345' && g[0].items.length === 3, JSON.stringify(g.map(x => x.phone)));
   check('the supplier name comes from whichever item has it', g[0].supplier === 'Ravi');
+  const g2 = L.reorderGroups([
+    { id: 'y1', name: 'A', current_stock: 0, min_stock_alert: 2, supplier_phone: '+91 098480 12345' },
+    { id: 'y2', name: 'B', current_stock: 0, min_stock_alert: 2, supplier_phone: '9848012345' },
+  ]);
+  check('"+91 0…" joins the same list too', g2.length === 1 && g2[0].phone === '919848012345', JSON.stringify(g2.map(x => x.phone)));
 
   // "To pay later" supplier bills are not customer reminders or dues.
   const dun = fs.readFileSync('src/app/api/business/dunning/route.js', 'utf8');

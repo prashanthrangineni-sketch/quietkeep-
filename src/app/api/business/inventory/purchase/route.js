@@ -20,6 +20,9 @@ export async function POST(req) {
     const db = createWriteClient();
     const res = await recordPurchase(db, ctx.workspace.id, ctx.user.id, checked.purchase);
     if (res.error === 'unknown_item') return Response.json({ error: 'unknown_item', unknown: res.unknown }, { status: 404 });
+    if (res.error === 'purchase_not_ready') {
+      return Response.json({ ...res, message: 'Purchases need a database update first.' }, { status: 503 });
+    }
     if (!res.ok) return Response.json(res, { status: 500 });
     return Response.json(res);
   } catch (e) {

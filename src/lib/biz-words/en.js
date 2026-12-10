@@ -639,6 +639,7 @@ const words = {
     purchaseNeedQty: "Every item needs a quantity above 0.",
     purchaseOnce: "Each item only once in a purchase.",
     purchaseNotAllowed: "You are not allowed to add stock. Ask the shop owner.",
+    purchaseNotReady: "Purchases are not switched on yet (a database update is pending). Nothing was saved.",
     purchaseFailedWhy: "Not saved: {why}",
     purchaseFailed: "Not saved. Check the internet and tap Save again; it will not be counted twice.",
     adjustNotAllowed: "You are not allowed to change stock. Ask the shop owner.",

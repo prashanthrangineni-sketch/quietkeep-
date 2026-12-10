@@ -4,24 +4,18 @@
 // writes one expense line in the books. Every record has a fixed id worked
 // out from the phone's own purchase id, so sending the same purchase again
 // (a retry after a lost reply) changes nothing the second time.
-import { moveStock, returnRecordId } from '@/lib/inventory-stock';
+import { returnRecordId } from '@/lib/inventory-stock';
 
 const MAX_LINES = 100;
 const PLAIN = /^\s*\d+(\.\d+)?\s*$/;
 const plainNumber = (v) => (typeof v === 'number' ? v : (typeof v === 'string' && PLAIN.test(v) ? Number(v) : NaN));
 const round2 = (n) => Math.round(n * 100) / 100;
 
-const LEFTOVER_AFTER_MS = 2 * 60 * 1000;
-// 'finished': the stock was raised. 'leftover': a record with no balance,
-// older than two minutes (an attempt that was cut off). 'busy': too new to
-// tell (another save may be finishing it right now). 'error': could not read.
-async function leftoverRecord(db, recId) {
-  const { data, error } = await db.from('stock_movements').select('id,balance_after,created_at').eq('id', recId).maybeSingle();
-  if (error) return 'error';
-  if (!data) return 'leftover';
-  if (data.balance_after !== null && data.balance_after !== undefined) return 'finished';
-  return Date.now() - Date.parse(data.created_at || 0) > LEFTOVER_AFTER_MS ? 'leftover' : 'busy';
-}
+// The database function that adds one purchase line's stock and its record
+// in one step (migration 20261210150000). Two separate writes could be cut
+// off in between, and then "Save again" could not tell whether the stock was
+// raised: it added it twice or not at all.
+const missingFunction = (e) => !!e && (e.code === 'PGRST202' || e.code === '42883');
 
 /** A fixed id for this shop's purchase, from the phone's purchase id. */
 export function purchaseId(workspaceId, clientPurchaseId) {
@@ -95,27 +89,20 @@ export async function recordPurchase(db, workspaceId, userId, purchase) {
   let added = 0, already = 0;
   const failed = [];
   for (const l of purchase.lines) {
-    const recId = returnRecordId('purchase', pid, l.item_id);
-    const opts = {
-      reason: 'purchase', referenceId: pid, id: recId,
-      extra: l.unit_cost != null ? { purchase_price: l.unit_cost } : undefined,
-    };
-    let res = await moveStock(db, workspaceId, l.item_id, l.quantity, opts);
-    if (!res.ok && res.duplicate) {
-      // Already done, unless an earlier attempt was cut off between writing
-      // the record and raising the stock (the record then has no balance).
-      const state = await leftoverRecord(db, recId);
-      if (state === 'finished') { already++; continue; }
-      if (state === 'leftover') {
-        await db.from('stock_movements').delete().eq('id', recId).is('balance_after', null);
-        res = await moveStock(db, workspaceId, l.item_id, l.quantity, opts);
-        if (res.ok) { added++; continue; }
-        if (res.duplicate) { already++; continue; }
-      }
-      failed.push(l.item_id);
-      continue;
+    const { data, error } = await db.rpc('purchase_add_stock', {
+      p_id: returnRecordId('purchase', pid, l.item_id),
+      p_workspace_id: workspaceId,
+      p_item_id: l.item_id,
+      p_quantity: l.quantity,
+      p_reference_id: pid,
+      p_unit_cost: l.unit_cost ?? null,
+    });
+    if (missingFunction(error)) {
+      // Nothing was written yet for this line; stop before the books line.
+      return { ok: false, purchase_id: pid, added, already, failed, error: 'purchase_not_ready' };
     }
-    if (res.ok) added++;
+    if (!error && data?.status === 'added') added++;
+    else if (!error && data?.status === 'already') already++;
     else failed.push(l.item_id);
   }
 

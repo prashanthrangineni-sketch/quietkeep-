@@ -17,7 +17,8 @@ export function lowStockItems(items) {
 export function reorderGroups(items) {
   const groups = new Map();
   for (const it of lowStockItems(items)) {
-    const digits = String(it.supplier_phone || '').replace(/[^0-9]/g, '').replace(/^0+/, '');
+    // "+91 098480 12345": the trunk 0 after the country code goes too.
+    const digits = String(it.supplier_phone || '').replace(/[^0-9]/g, '').replace(/^0+/, '').replace(/^910(?=\d{10}$)/, '91');
     const phone = digits.length >= 10 ? (digits.length === 10 ? `91${digits}` : digits) : null;
     const key = phone || '';
     if (!groups.has(key)) groups.set(key, { phone, supplier: phone ? (it.supplier_name || null) : null, items: [] });

@@ -65,6 +65,7 @@ export default function PurchaseSheet({ items, accessToken, onSaved, onClose, st
         return;
       }
       setMsg(res.status === 403 ? t('purchaseNotAllowed')
+        : res.status === 503 && json?.error === 'purchase_not_ready' ? t('purchaseNotReady')
         : res.status === 400 && json?.error ? t('purchaseFailedWhy', { why: json.error })
         : t('purchaseFailed'));
     } catch {

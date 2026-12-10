@@ -31,6 +31,8 @@ export const mockDb = {
     this.mockUser = { id: 'u1', email: 'owner@example.com' };
     this.failInserts.clear();
     this.rpcHandlers = {};
+    this.purchaseFunctionMissing = false;
+    this.purchaseFailItems = new Set();
     this.rpcCalls = [];
     this.failQueries.clear();
   }
@@ -278,6 +280,29 @@ export function createClient(url, key) {
       if (mockDb.rpcHandlers && typeof mockDb.rpcHandlers[fnName] === 'function') {
         mockDb.rpcCalls.push({ fnName, args });
         return Promise.resolve(mockDb.rpcHandlers[fnName](args));
+      }
+      if (fnName === 'purchase_add_stock') {
+        // Same as the SQL function (migration 20261210150000): the record and
+        // the stock change happen together, and a repeated record id adds nothing.
+        if (mockDb.purchaseFunctionMissing) {
+          return Promise.resolve({ data: null, error: { code: 'PGRST202', message: 'Could not find the function public.purchase_add_stock' } });
+        }
+        mockDb.rpcCalls.push({ fnName, args });
+        if (mockDb.purchaseFailItems && mockDb.purchaseFailItems.has(args.p_item_id)) {
+          return Promise.resolve({ data: null, error: { message: 'connection lost' } });   // nothing written, as in a failed transaction
+        }
+        const T = mockDb.tables;
+        T.stock_movements = T.stock_movements || [];
+        const prev = T.stock_movements.find((m) => m.id === args.p_id);
+        if (prev) return Promise.resolve({ data: { status: 'already', balance: prev.balance_after }, error: null });
+        if (!(Number(args.p_quantity) > 0)) return Promise.resolve({ data: null, error: { code: '22023', message: 'quantity must be more than 0' } });
+        const item = (T.inventory_items || []).find((i) => i.id === args.p_item_id && i.workspace_id === args.p_workspace_id);
+        if (!item) return Promise.resolve({ data: null, error: { code: 'P0002', message: 'item not found' } });
+        item.current_stock = Number(item.current_stock || 0) + Number(args.p_quantity);
+        if (args.p_unit_cost !== null && args.p_unit_cost !== undefined) item.purchase_price = args.p_unit_cost;
+        T.stock_movements.push({ id: args.p_id, workspace_id: args.p_workspace_id, item_id: args.p_item_id, change: Number(args.p_quantity),
+          balance_after: item.current_stock, reason: 'purchase', reference_id: args.p_reference_id, created_at: new Date().toISOString() });
+        return Promise.resolve({ data: { status: 'added', balance: item.current_stock }, error: null });
       }
       if (fnName === 'check_biz_permission') {
         return Promise.resolve({ data: true, error: null });

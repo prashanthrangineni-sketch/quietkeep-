@@ -1,5 +1,6 @@
 'use client';
 import { useAuth } from '@/lib/context/auth';
+import { useAaria } from '@/lib/context/aaria';
 import { resolveVoiceCommand } from '@/lib/voiceQueryEngine'; // TASK 5+10
 import { parseVoiceIntent, getIntentAction, isQueryIntent, CONFIDENCE_THRESHOLD } from '@/lib/voiceIntentEngine'; // Phase 2-4
 import { detectLanguage, setStoredLanguagePreference } from '@/lib/languageRouter'; // Step 2
@@ -362,6 +363,12 @@ function IntentCard({ intent, onUpdateState, onDelete, onEdit, onFeedback, acces
 
 export default function Dashboard() {
   const { user, accessToken, loading: authLoading, refreshToken } = useAuth();
+  // RV-QK-2 (10 Dec 2026): the "🎙 Voice" button starts Aaria's tap-to-talk,
+  // the same path as the round Aaria button: her engine, Telugu and Hindi,
+  // and words never dropped in silence. The old in-page recogniser did
+  // nothing at all on a phone with no browser recogniser, and only read
+  // English times. (The "lotus_wake" event still uses the old recogniser.)
+  const aaria = useAaria();
   const router = useRouter();
   const { voiceLang, displayLocale } = useLanguage();
 
@@ -374,6 +381,9 @@ export default function Dashboard() {
   const [loading, setLoading] = useState(true);
   const [content, setContent] = useState('');
   const [remindAt, setRemindAt] = useState('');
+  // True only when the person set "Remind at" by hand. A time guessed from
+  // the words (English-only parseDateTime) is a hint on screen, never sent.
+  const [remindAtTouched, setRemindAtTouched] = useState(false);
   const [contactInfo, setContactInfo] = useState('');
   const [showContactPicker, setShowContactPicker] = useState(false);
   const [assistMode, setAssistMode] = useState('note');
@@ -383,6 +393,7 @@ export default function Dashboard() {
   const [openLoopCount, setOpenLoopCount] = useState(0);
   const [listening, setListening] = useState(false);
   const [voiceSupported, setVoiceSupported] = useState(false);
+  const micOn = listening || aaria.status === 'listening';
   const [suggestions, setSuggestions] = useState([]);
   const [toast, setToast] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
@@ -431,7 +442,8 @@ export default function Dashboard() {
   useEffect(() => {
     const hasBrowserSpeech = 'webkitSpeechRecognition' in window || 'SpeechRecognition' in window;
     const hasNativeVoice = !!(window?.Capacitor?.Plugins?.VoicePlugin);
-    setVoiceSupported(hasBrowserSpeech || hasNativeVoice);
+    const hasMic = !!(navigator?.mediaDevices?.getUserMedia);   // Aaria's engine path needs only this
+    setVoiceSupported(hasBrowserSpeech || hasNativeVoice || hasMic);
     if (user?.id) {
       supabase.from('profiles').select('full_name, onboarding_done, subscription_tier, is_beta').eq('user_id', user.id).maybeSingle()
         .then(({ data }) => {
@@ -709,6 +721,15 @@ export default function Dashboard() {
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
 
+  // The "Remind at" time, sent only when the person picked it by hand. The
+  // box holds local wall-clock time ("2026-12-11T09:00"); the phone's own
+  // clock turns it into an exact instant.
+  function chosenTimeField() {
+    if (!remindAtTouched || !remindAt) return {};
+    const t = new Date(remindAt);
+    return Number.isNaN(t.getTime()) ? {} : { chosen_remind_at: t.toISOString() };
+  }
+
   async function handleSave() {
     if (savingRef.current || !content.trim() || !user) return;
     let commandText = content.trim();
@@ -773,7 +794,7 @@ export default function Dashboard() {
       const res = await safeFetch('/api/voice/capture', {
         method: 'POST',
         headers: { 'X-AI-Provider': (() => { try { return sessionStorage.getItem('qk_ai_provider') || 'default'; } catch { return 'default'; } })() },
-        body: JSON.stringify({ transcript: commandText, source: listening ? 'voice' : 'text', workspace_id: null, language: voiceLang || 'en-IN' }),
+        body: JSON.stringify({ transcript: commandText, source: listening ? 'voice' : 'text', workspace_id: null, language: voiceLang || 'en-IN', ...chosenTimeField() }),
         token: freshToken,
       });
       if (res.error) {
@@ -806,7 +827,7 @@ export default function Dashboard() {
         if (proof.ok) {
           const again = await safeFetch('/api/voice/capture', {
             method: 'POST',
-            body: JSON.stringify({ transcript: commandText, source: listening ? 'voice' : 'text', workspace_id: null, language: voiceLang || 'en-IN', biometric_proof: proof.proof }),
+            body: JSON.stringify({ transcript: commandText, source: listening ? 'voice' : 'text', workspace_id: null, language: voiceLang || 'en-IN', biometric_proof: proof.proof, ...chosenTimeField() }),
             token: freshToken,
             retries: 0,   // a proof is single-use: never sent twice
           });
@@ -861,7 +882,7 @@ export default function Dashboard() {
             .catch(() => {});
         }
 
-        setContent(''); setRemindAt(''); setContactInfo(''); setReminderType('app'); setSuggestions([]); setAutoDetected(null);
+        setContent(''); setRemindAt(''); setRemindAtTouched(false); setContactInfo(''); setReminderType('app'); setSuggestions([]); setAutoDetected(null);
         if (data.suggest_save && data.keep?.location_name) showToast(`📍 Save "${data.keep.location_name}" to activate geo reminder`);
         else { showToast('✓ Kept!'); setTalkResponse({ show: true, type: saved.intent_type === 'reminder' ? 'reminder' : saved.intent_type === 'expense' ? 'expense' : 'saved', language: voiceLang || 'en-IN', params: { time: saved.reminder_at || '', amount: saved.content?.match(/\d+/)?.[0] || '' } }); }
       }
@@ -1177,8 +1198,8 @@ export default function Dashboard() {
                 )}
               </div>
               {voiceSupported && (
-                <button onClick={listening ? stopVoice : startVoice} className="qk-btn qk-btn-sm" style={{ background: listening ? 'rgba(239,68,68,0.15)' : 'rgba(99,102,241,0.12)', border: `1px solid ${listening ? 'rgba(239,68,68,0.4)' : 'rgba(99,102,241,0.3)'}`, color: listening ? '#ef4444' : '#a5b4fc' }}>
-                  {listening ? (<><span style={{ width: 7, height: 7, background: '#ef4444', borderRadius: '50%', display: 'inline-block', animation: 'qk-pulse 1s ease infinite' }} /> Stop</>) : '🎙 Voice'}
+                <button data-testid="dashboard-voice" onClick={listening ? stopVoice : () => aaria.toggleListening()} className="qk-btn qk-btn-sm" style={{ background: micOn ? 'rgba(239,68,68,0.15)' : 'rgba(99,102,241,0.12)', border: `1px solid ${micOn ? 'rgba(239,68,68,0.4)' : 'rgba(99,102,241,0.3)'}`, color: micOn ? '#ef4444' : '#a5b4fc' }}>
+                  {micOn ? (<><span style={{ width: 7, height: 7, background: '#ef4444', borderRadius: '50%', display: 'inline-block', animation: 'qk-pulse 1s ease infinite' }} /> Stop</>) : '🎙 Voice'}
                 </button>
               )}
             </div>
@@ -1252,7 +1273,7 @@ export default function Dashboard() {
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginTop: 12 }}>
               <div>
                 <label style={{ fontSize: 11, color: 'var(--text-subtle)', display: 'block', marginBottom: 5 }}>Remind at {remindAt && <span style={{ color: '#6366f1' }}>✓</span>}</label>
-                <input type="datetime-local" value={remindAt} onChange={e => setRemindAt(e.target.value)} className="qk-input" style={{ padding: '8px 10px', fontSize: 12 }} />
+                <input type="datetime-local" value={remindAt} onChange={e => { setRemindAt(e.target.value); setRemindAtTouched(!!e.target.value); }} className="qk-input" style={{ padding: '8px 10px', fontSize: 12 }} />
               </div>
               <div>
                 <label style={{ fontSize: 11, color: 'var(--text-subtle)', display: 'block', marginBottom: 5 }}>Type</label>

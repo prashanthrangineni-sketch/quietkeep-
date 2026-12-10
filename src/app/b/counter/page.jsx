@@ -149,6 +149,9 @@ export default function CounterPage() {
   const syncOfflineQueue = useCallback((token, wsId) => {
     if (syncRef.current) return syncRef.current;
     const run = (async () => {
+      // Yield first, so syncRef.current is set before the finally below
+      // clears it (an empty queue would otherwise leave it set for good).
+      await Promise.resolve();
       try {
         const saved = localStorage.getItem(OFFLINE_STORAGE_KEY);
         if (!saved) return;
@@ -176,7 +179,7 @@ export default function CounterPage() {
         console.warn('[COUNTER SYNC ERROR]', e.message);
       } finally {
         setSyncing(false);
-        syncRef.current = null;
+        if (syncRef.current === run) syncRef.current = null;
       }
     })();
     syncRef.current = run;

@@ -17,6 +17,7 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
 import com.pranix.quietkeep.activities.SosCountdownActivity;
+import com.pranix.quietkeep.services.SosLauncher;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -97,12 +98,15 @@ public class SOSPlugin extends Plugin {
             return;
         }
         try {
-            Intent i = new Intent(getContext(), SosCountdownActivity.class);
-            i.putExtra(SosCountdownActivity.EXTRA_SOURCE, call.getString("source", "app"));
-            i.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            getContext().startActivity(i);
+            // Also when QuietKeep is not on screen (Android 10+ silently ignores
+            // a plain startActivity from the background): see SosLauncher.
+            SosLauncher.Result r = SosLauncher.launch(getContext(), call.getString("source", "app"));
             JSObject res = new JSObject();
-            res.put("started", true);
+            res.put("started", r.started);
+            res.put("shown_by", r.shownBy);
+            res.put("foreground", r.foreground);
+            res.put("full_screen_allowed", r.fullScreenAllowed);
+            if (r.reason != null) res.put("reason", r.reason);
             res.put("countdown_ms", SosCountdownActivity.COUNTDOWN_MS);
             call.resolve(res);
         } catch (Exception e) {

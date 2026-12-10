@@ -1,0 +1,153 @@
+// tests/biz-bills-checked-path.test.mjs
+// Bills go through the permission-checked server path (readiness item 2).
+//
+// Before 10 Dec 2026 the Bills screen wrote business_invoices straight from
+// the phone: bills never lowered stock, status changes were unchecked, and a
+// failed save said nothing. Runs the real route against tests/mock-supabase.mjs.
+
+import { register } from 'node:module';
+import fs from 'node:fs';
+register('./loader.mjs', import.meta.url);
+
+process.env.NEXT_PUBLIC_SUPABASE_URL = 'http://localhost:54321';
+process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = 'anon_test';
+process.env.SUPABASE_SERVICE_ROLE_KEY = 'service_role_test_secret';
+
+const { mockDb } = await import('./mock-supabase.mjs');
+const { POST, PATCH, GET } = await import('../src/app/api/business/invoices/route.js');
+
+let pass = 0, fail = 0;
+function check(name, ok, detail = '') {
+  console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${ok ? '' : `  ${detail}`}`);
+  ok ? pass++ : fail++;
+}
+const req = (method, body) => new Request('http://localhost/api/business/invoices', {
+  method, headers: { Authorization: 'Bearer t', 'Content-Type': 'application/json' },
+  ...(body ? { body: JSON.stringify(body) } : {}),
+});
+const stockOf = (id) => mockDb.tables.inventory_items.find(i => i.id === id).current_stock;
+
+function freshShop() {
+  mockDb.reset();
+  mockDb.tables.business_workspaces.push({ id: 'ws1', owner_user_id: 'u1' }, { id: 'ws2', owner_user_id: 'u9' });
+  mockDb.tables.inventory_items.push(
+    { id: 'soap', workspace_id: 'ws1', name: 'Soap', current_stock: 50 },
+    { id: 'rice', workspace_id: 'ws1', name: 'Rice 1kg', current_stock: 20 },
+  );
+}
+const bill = {
+  customer_name: 'Lakshmi', invoice_type: 'sales',
+  line_items: [{ name: 'Soap', qty: 3, rate: 40, gst_rate: 18 }, { name: 'rice 1KG', qty: 2, rate: 60, gst_rate: 5 }],
+  subtotal: 240, total_gst: 27.6, cgst: 13.8, sgst: 13.8, igst: 0, total_amount: 267.6, amount_paid: 0, amount_due: 267.6,
+};
+
+// ── The screen uses the server, not the table ───────────────────────────────
+{
+  const src = fs.readFileSync('src/app/b/invoices/page.jsx', 'utf8');
+  check('the Bills screen no longer writes the bills table directly',
+    !/from\('business_invoices'\)\.(insert|update|upsert|delete)/.test(src));
+  check('saving a bill goes to /api/business/invoices', src.includes("apiPost('/api/business/invoices'"));
+  check('sent / paid / cancel go to the server', /method: 'PATCH'/.test(src) && src.includes("setBillStatus(selectedInv, 'paid')")
+    && src.includes("setBillStatus(selectedInv, 'sent')") && src.includes("setBillStatus(selectedInv, 'cancelled')"));
+}
+
+// ── Create → draft, no stock taken yet ──────────────────────────────────────
+let invId;
+{
+  freshShop();
+  const res = await POST(req('POST', { ...bill, workspace_id: 'ws2', status: 'paid', pdf_url: 'https://evil' }));
+  const j = await res.json();
+  invId = j.data?.id;
+  const row = mockDb.tables.business_invoices[0];
+  check('a new bill is saved', res.status === 200 && !!invId);
+  check('it belongs to the caller\'s shop, whatever the body says', row?.workspace_id === 'ws1');
+  check('a new bill is always a draft (status from the phone is ignored)', row?.status === 'draft');
+  check('fields the phone may not set are dropped', row && row.pdf_url === undefined);
+  check('a draft does not touch stock', stockOf('soap') === 50 && stockOf('rice') === 20);
+}
+
+// ── Mark paid → stock goes down once ────────────────────────────────────────
+{
+  let res = await PATCH(req('PATCH', { id: invId, status: 'paid' }));
+  let j = await res.json();
+  check('mark paid works', res.status === 200 && j.data?.status === 'paid' && Number(j.data?.amount_due) === 0);
+  check('marking a bill paid lowers stock (names matched ignoring case)', stockOf('soap') === 47 && stockOf('rice') === 18,
+    `${stockOf('soap')} ${stockOf('rice')}`);
+  check('each change is recorded in stock movements',
+    mockDb.tables.stock_movements.filter(m => m.reference_id === invId && m.reason === 'invoice_sale').length === 2);
+
+  res = await PATCH(req('PATCH', { id: invId, status: 'paid' }));
+  check('tapping "paid" again does nothing more', res.status === 200 && stockOf('soap') === 47);
+
+  res = await PATCH(req('PATCH', { id: invId, status: 'sent' }));
+  check('a paid bill cannot go back to sent', res.status === 409 && stockOf('soap') === 47);
+
+  res = await POST(req('POST', { id: invId, total_amount: 1 }));
+  check('a paid bill\'s contents cannot be changed', res.status === 409);
+
+  // ── Cancel → exactly what was taken comes back, once ──────────────────────
+  res = await PATCH(req('PATCH', { id: invId, status: 'cancelled' }));
+  check('cancelling a paid bill puts its stock back', res.status === 200 && stockOf('soap') === 50 && stockOf('rice') === 20,
+    `${stockOf('soap')} ${stockOf('rice')}`);
+  res = await PATCH(req('PATCH', { id: invId, status: 'cancelled' }));
+  check('cancelling twice does not add stock twice', stockOf('soap') === 50);
+  res = await PATCH(req('PATCH', { id: invId, status: 'paid' }));
+  check('a cancelled bill cannot be marked paid', res.status === 409 && stockOf('soap') === 50);
+}
+
+// ── Draft → sent takes stock; draft → cancelled takes nothing ───────────────
+{
+  freshShop();
+  const a = (await (await POST(req('POST', bill))).json()).data.id;
+  await PATCH(req('PATCH', { id: a, status: 'sent' }));
+  check('marking a bill sent lowers stock', stockOf('soap') === 47);
+  await PATCH(req('PATCH', { id: a, status: 'paid' }));
+  check('sent then paid does not lower stock a second time', stockOf('soap') === 47);
+
+  const b = (await (await POST(req('POST', bill))).json()).data.id;
+  await PATCH(req('PATCH', { id: b, status: 'cancelled' }));
+  check('cancelling a draft leaves stock alone', stockOf('soap') === 47);
+
+  const pur = (await (await POST(req('POST', { ...bill, invoice_type: 'purchase' }))).json()).data.id;
+  await PATCH(req('PATCH', { id: pur, status: 'paid' }));
+  check('a purchase bill does not lower stock', stockOf('soap') === 47);
+}
+
+// ── Refusals and bad input ──────────────────────────────────────────────────
+{
+  freshShop();
+  mockDb.tables.business_invoices.push({ id: 'other', workspace_id: 'ws2', status: 'draft', line_items: bill.line_items });
+  let res = await PATCH(req('PATCH', { id: 'other', status: 'paid' }));
+  check('another shop\'s bill is not found', res.status === 404);
+  res = await POST(req('POST', { ...bill, total_amount: -5 }));
+  check('a negative total is refused', res.status === 400);
+  res = await POST(req('POST', { ...bill, line_items: [] }));
+  check('a bill with no items is refused', res.status === 400);
+  res = await POST(req('POST', { ...bill, customer_name: ' ' }));
+  check('a bill with no customer is refused', res.status === 400);
+  res = await PATCH(req('PATCH', { id: 'x', status: 'refunded' }));
+  check('an unknown status is refused', res.status === 400);
+
+  const asked = [];
+  mockDb.rpcHandlers.check_biz_permission = (a) => { asked.push(`${a.p_resource}.${a.p_action}`); return { data: false, error: null }; };
+  res = await POST(req('POST', bill));
+  check('without billing rights a bill cannot be made', res.status === 403 && mockDb.tables.business_invoices.length === 1);
+  res = await PATCH(req('PATCH', { id: 'other', status: 'cancelled' }));
+  res = await GET(req('GET'));
+  check('the right permissions are asked: create, cancel = delete, list = view',
+    JSON.stringify(asked) === JSON.stringify(['billing.create', 'billing.delete', 'billing.view']), JSON.stringify(asked));
+}
+
+// ── A failed status save is reported, not hidden ────────────────────────────
+{
+  freshShop();
+  const a = (await (await POST(req('POST', bill))).json()).data.id;
+  mockDb.failQueries.add('business_invoices');
+  const res = await PATCH(req('PATCH', { id: a, status: 'paid' }));
+  check('when the database refuses, the caller is told', res.status >= 400);
+  mockDb.failQueries.clear();
+  check('and stock is untouched', stockOf('soap') === 50);
+}
+
+console.log(`\n${pass} passed, ${fail} failed`);
+if (fail) process.exit(1);

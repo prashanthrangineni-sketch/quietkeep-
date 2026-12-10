@@ -3,7 +3,7 @@ import { useRouter } from 'next/navigation';
 import { GST_STATES, resolvePlaceOfSupply, splitGst, stateCodeFromGstin } from '@/lib/gst-place-of-supply';
 import { resolveWorkspace } from '@/lib/resolve-workspace';
 import { useAuth } from '@/lib/context/auth';
-import { apiPost, apiGet } from '@/lib/safeFetch';
+import { apiPost, apiGet, safeFetch } from '@/lib/safeFetch';
 import { canFrom, loadBizPermissions } from '@/lib/biz-can';
 /**
  * src/app/b/invoices/page.jsx
@@ -135,8 +135,10 @@ export default function InvoicesPage() {
     setSaving(true);
     const { ci, subtotal, totalGst, total } = calcTotals();
     const invNum = `INV-${Date.now().toString(36).toUpperCase()}`;
-    const { data } = await supabase.from('business_invoices').insert({
-      workspace_id: workspace.id, invoice_number: invNum,
+    // Saved through /api/business/invoices, which checks the permission and
+    // is the only place stock is lowered (it used to write the table directly).
+    const { data: res, error, status } = await apiPost('/api/business/invoices', {
+      invoice_number: invNum,
       invoice_type: form.invoice_type,
       customer_name: form.customer_name, customer_phone: form.customer_phone||null,
       customer_gstin: form.customer_gstin||null, customer_address: form.customer_address||null,
@@ -147,11 +149,27 @@ export default function InvoicesPage() {
       ...splitGst(totalGst, isInterState(workspace, form)),
       total_gst: totalGst, total_amount: total, amount_paid: 0, amount_due: total,
       invoice_date: form.invoice_date, due_date: form.due_date||null,
-      notes: form.notes||null, status: 'draft',
-    }).select().single();
+      notes: form.notes||null,
+    }, accessToken);
     setSaving(false);
+    const data = res?.data;
     if (data) { setSelectedInv(data); setView('detail'); loadInvoices(workspace.id); }
-    else alert(t('saveFailed'));
+    else alert(status === 403 ? t('noPermission') : t('saveFailed'));
+  }
+
+  // Sent / paid / cancelled. The server lowers stock the first time a bill
+  // leaves draft and puts it back if a sent or paid bill is cancelled.
+  async function setBillStatus(inv, status) {
+    const { data: res, error, status: code } = await safeFetch('/api/business/invoices', {
+      method: 'PATCH', body: JSON.stringify({ id: inv.id, status }), token: accessToken,
+    });
+    if (error || !res?.data) {
+      alert(code === 403 ? t('noPermissionChange') : t('saveFailed'));
+      return null;
+    }
+    if (res.stock?.error) alert(t('stockNotUpdated'));
+    loadInvoices(workspace.id);
+    return res.data;
   }
 
 
@@ -607,11 +625,8 @@ export default function InvoicesPage() {
             <div style={{ display:'flex', gap:8 }}>
               {selectedInv.status !== 'paid' && (
                 <button onClick={async () => {
-                  await supabase.from('business_invoices').update({
-                    status:'paid', amount_paid:selectedInv.total_amount, amount_due:0,
-                  }).eq('id', selectedInv.id);
-                  setSelectedInv({ ...selectedInv, status:'paid' });
-                  loadInvoices(workspace.id);
+                  const saved = await setBillStatus(selectedInv, 'paid');
+                  if (saved) setSelectedInv(saved);
                 }} style={{ flex:1, padding:'12px', borderRadius:10, border:'none',
                   background:G, color:'#fff', fontSize:13, fontWeight:700,
                   cursor:'pointer', fontFamily:'inherit' }}>
@@ -620,9 +635,8 @@ export default function InvoicesPage() {
               )}
               {selectedInv.status === 'draft' && (
                 <button onClick={async () => {
-                  await supabase.from('business_invoices').update({ status:'sent' }).eq('id', selectedInv.id);
-                  setSelectedInv({ ...selectedInv, status:'sent' });
-                  loadInvoices(workspace.id);
+                  const saved = await setBillStatus(selectedInv, 'sent');
+                  if (saved) setSelectedInv(saved);
                 }} style={{ flex:1, padding:'12px', borderRadius:10,
                   border:'1px solid rgba(59,130,246,0.3)', background:'rgba(59,130,246,0.08)',
                   color:'#60a5fa', fontSize:13, fontWeight:600, cursor:'pointer', fontFamily:'inherit' }}>
@@ -631,8 +645,7 @@ export default function InvoicesPage() {
               )}
               <button onClick={async () => {
                 if (!confirm(t('confirmCancel'))) return;
-                await supabase.from('business_invoices').update({ status:'cancelled' }).eq('id', selectedInv.id);
-                setView('list'); loadInvoices(workspace.id);
+                if (await setBillStatus(selectedInv, 'cancelled')) setView('list');
               }} style={{ width:42, padding:'12px', borderRadius:10,
                 border:'1px solid rgba(239,68,68,0.2)', background:'rgba(239,68,68,0.06)',
                 color:'#ef4444', fontSize:13, cursor:'pointer', fontFamily:'inherit' }}>

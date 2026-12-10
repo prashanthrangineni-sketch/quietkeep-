@@ -416,6 +416,8 @@ const words = {
     qaComply: "GST dates",
   },
   invoices: {
+    noPermissionChange: "You are not allowed to change this bill. Ask the shop owner.",
+    stockNotUpdated: "The bill is saved, but stock could not be updated. Check stock on the Stock page.",
     title: "🧾 Bills",
     subtitle: "GST bills · print + WhatsApp",
     newBtn: "+ New",

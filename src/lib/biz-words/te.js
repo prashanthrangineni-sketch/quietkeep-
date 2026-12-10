@@ -416,6 +416,8 @@ const words = {
     qaComply: "GST తేదీలు",
   },
   invoices: {
+    noPermissionChange: "ఈ బిల్లును మార్చడానికి మీకు అనుమతి లేదు. షాప్ యజమానిని అడగండి.",
+    stockNotUpdated: "బిల్లు సేవ్ అయింది, కానీ స్టాక్ అప్‌డేట్ కాలేదు. స్టాక్ పేజీలో చూడండి.",
     title: "🧾 బిల్లులు",
     subtitle: "GST బిల్లులు · ప్రింట్ + WhatsApp",
     newBtn: "+ కొత్తది",

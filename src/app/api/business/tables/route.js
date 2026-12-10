@@ -8,7 +8,6 @@
 export const dynamic = 'force-dynamic';
 import { requireBizPermission } from '@/lib/biz-rbac';
 import { createWriteClient } from '@/lib/supabase-bearer';
-import { ordersMissing } from '@/lib/table-orders';
 import { cleanTable, sortTables, MAX_TABLES, isRestaurant, tablesMissing as missing, isDuplicate as dup } from '@/lib/restaurant-tables';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -100,11 +99,16 @@ export async function DELETE(req) {
     if (!b || typeof b.id !== 'string' || !UUID.test(b.id)) return Response.json({ error: 'not_found' }, { status: 404 });
     const db = createWriteClient();
     // A table with an open order is not removed: its order would be lost
-    // from the screen. (Before the orders update is applied there are none.)
-    const { data: busy, error: busyErr } = await db.from('business_table_orders')
-      .select('id').eq('workspace_id', ctx.workspace.id).eq('table_id', b.id).eq('status', 'open').limit(1);
-    if (busyErr && !ordersMissing(busyErr)) return Response.json({ error: 'table_not_saved' }, { status: 500 });
-    if (!busyErr && (busy || []).length) return Response.json({ error: 'table_busy' }, { status: 409 });
+    // from the screen. The database function locks the table, so an order
+    // opening at the same moment and the removal never cross.
+    const rm = await db.rpc('table_remove', { p_workspace_id: ctx.workspace.id, p_table_id: b.id });
+    if (!rm.error) return Response.json({ ok: true, id: b.id });
+    const why = String(rm.error.message || '').trim();
+    if (why === 'table_busy') return Response.json({ error: 'table_busy' }, { status: 409 });
+    if (why === 'not_found') return Response.json({ error: 'not_found' }, { status: 404 });
+    const noFunction = rm.error.code === 'PGRST202' || rm.error.code === '42883';
+    if (!noFunction) return Response.json({ error: 'table_not_saved' }, { status: 500 });
+    // Before the orders update is applied there are no orders: hide it directly.
     // Hidden, not deleted: orders that point at it keep their table.
     const { data, error } = await db.from('business_tables')
       .update({ is_active: false, updated_at: new Date().toISOString() })

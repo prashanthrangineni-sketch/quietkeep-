@@ -5,18 +5,32 @@
 //   POST  { table_id, line_id, item_id? | name + unit_price, quantity, note? }   add a line (billing create)
 //   PATCH { line_id, quantity } | { line_id, cancel: true }                    change a line (billing create)
 //   DELETE { order_id }         cancel the whole open order                    (billing create)
+// Every change is one database function (migration 20261210180000) that
+// locks the table first, so changes from two phones never cross.
 // Lines sent to the kitchen (part 3) can be changed only by someone with
-// settings edit (the owner). Nothing is deleted: lines and orders are marked
-// cancelled. The line id comes from the phone, so a retry never adds twice.
-// Prices of the shop's items come from the item list, never from the phone.
+// settings edit (the owner, or a manager the owner allowed). Nothing is
+// deleted: lines and orders are marked cancelled. The line id comes from the
+// phone, so a retry never adds twice. A dish from the shop's list always
+// takes the shop's price; only a dish typed by hand carries a typed price.
 export const dynamic = 'force-dynamic';
 import { requireBizPermission } from '@/lib/biz-rbac';
 import { createWriteClient } from '@/lib/supabase-bearer';
-import { tablesMissing, isDuplicate } from '@/lib/restaurant-tables';
-import { UUID, cleanLine, cleanQty, lineName, orderTotal, menuItems, ordersMissing, MAX_LINES } from '@/lib/table-orders';
+import { tablesMissing } from '@/lib/restaurant-tables';
+import { UUID, cleanLine, cleanQty, orderTotal, menuItems, ordersMissing } from '@/lib/table-orders';
 
 const LINE_COLS = 'id,order_id,item_id,name,unit_price,quantity,note,status,created_at';
-const missing = (e) => ordersMissing(e) || tablesMissing(e);
+const missing = (e) => ordersMissing(e) || tablesMissing(e)
+  || (!!e && (e.code === 'PGRST202' || e.code === '42883') && /table_order|table_remove/.test(String(e.message || '')));
+// What a function refused, by the name it raised.
+const REFUSALS = {
+  table_not_found: 404, item_not_found: 404, line_not_found: 404, order_not_found: 404,
+  price_missing: 400, price_invalid: 400, too_many_lines: 400,
+  order_closed: 409, line_cancelled: 409, line_id_taken: 409, line_sent: 403,
+};
+function refusal(e) {
+  const k = String(e?.message || '').trim();
+  return Object.prototype.hasOwnProperty.call(REFUSALS, k) ? Response.json({ error: k }, { status: REFUSALS[k] }) : null;
+}
 const NOT_READY = () => Response.json({ error: 'orders_not_ready', message: 'Table orders need a database update first.' }, { status: 503 });
 const FAIL = (what) => Response.json({ error: what }, { status: 500 });
 class DbError extends Error { constructor(e) { super(e?.message || 'db'); this.db = e; } }
@@ -44,7 +58,7 @@ async function tableState(db, wsId, tableId) {
     .eq('workspace_id', wsId).eq('table_id', tableId).eq('status', 'open').maybeSingle());
   const lines = order
     ? must(await db.from('business_table_order_items').select(LINE_COLS)
-        .eq('order_id', order.id).eq('workspace_id', wsId).order('created_at', { ascending: true }).limit(MAX_LINES * 2))
+        .eq('order_id', order.id).eq('workspace_id', wsId).order('created_at', { ascending: true }).limit(1000))   // at most 300 dishes in use; cancelled ones beyond 1000 are not shown
     : [];
   return { table: { id: table.id, name: table.name, seats: table.seats, is_active: table.is_active !== false }, order: order || null, lines: lines || [], total: orderTotal(lines) };
 }
@@ -52,6 +66,8 @@ async function tableState(db, wsId, tableId) {
 function fail(e, tag) {
   if (e instanceof DbError) {
     if (missing(e.db)) return NOT_READY();
+    const r = refusal(e.db);
+    if (r) return r;
     console.error(`[TABLE ORDERS ${tag}]`, e.db?.code, e.message);
     return FAIL('orders_not_loaded');
   }
@@ -74,20 +90,10 @@ export async function GET(req) {
         .eq('workspace_id', wsId).order('name', { ascending: true }).limit(1000));
       return Response.json({ ...st, menu: menuItems(items) });
     }
-    const orders = must(await db.from('business_table_orders').select('id,table_id,opened_at')
-      .eq('workspace_id', wsId).eq('status', 'open').limit(1000));
-    const ids = (orders || []).map((o) => o.id);
-    const lines = ids.length
-      ? must(await db.from('business_table_order_items').select('order_id,unit_price,quantity,status')
-          .eq('workspace_id', wsId).in('order_id', ids).limit(MAX_LINES * 1000))
-      : [];
-    return Response.json({
-      orders: (orders || []).map((o) => {
-        const mine = lines.filter((l) => l.order_id === o.id);
-        return { id: o.id, table_id: o.table_id, opened_at: o.opened_at, total: orderTotal(mine),
-          lines: mine.filter((l) => l.status !== 'cancelled').length };
-      }),
-    });
+    // Totals are added up in the database (no row limit can drop dishes).
+    const orders = must(await db.rpc('table_orders_summary', { p_workspace_id: wsId }));
+    return Response.json({ orders: (Array.isArray(orders) ? orders : []).map((o) => ({
+      id: o.id, table_id: o.table_id, opened_at: o.opened_at, total: Number(o.total) || 0, lines: Number(o.lines) || 0 })) });
   } catch (e) { return fail(e, 'GET'); }
 }
 
@@ -102,64 +108,15 @@ export async function POST(req) {
     const f = c.fields;
     const db = createWriteClient();
     const wsId = ctx.workspace.id;
-
-    const table = must(await db.from('business_tables').select('id,is_active')
-      .eq('id', f.table_id).eq('workspace_id', wsId).maybeSingle());
-    if (!table || table.is_active === false) return Response.json({ error: 'table_not_found' }, { status: 404 });
-
-    // The same line sent again (a retry): nothing is added.
-    const seen = async () => {
-      const prev = must(await db.from('business_table_order_items').select('id,order_id,workspace_id').eq('id', f.id).maybeSingle());
-      if (!prev) return null;
-      if (prev.workspace_id !== wsId) return Response.json({ error: 'line_id_taken' }, { status: 409 });
-      const st = await tableState(db, wsId, f.table_id);
-      if (!st.order || st.order.id !== prev.order_id) return Response.json({ error: 'line_id_taken' }, { status: 409 });
-      return Response.json({ ...st, already: true });
-    };
-    const again = await seen();
-    if (again) return again;
-
-    let name = f.name;
-    let price = f.unit_price;
-    if (f.item_id) {
-      const item = must(await db.from('inventory_items').select('id,name,selling_price,status')
-        .eq('id', f.item_id).eq('workspace_id', wsId).maybeSingle());
-      if (!item || (item.status != null && item.status !== 'active')) return Response.json({ error: 'item_not_found' }, { status: 404 });
-      name = lineName(item.name);
-      // The shop's own price wins; a price from the phone only when the item has none.
-      if (item.selling_price != null) price = Number(item.selling_price);
-      if (price == null) return Response.json({ error: 'price_missing' }, { status: 400 });
-    }
-
-    // The table's open order, or a new one. Two waiters starting it at the
-    // same moment: the second insert hits the one-open-order rule and reads
-    // the first one's order.
-    const openOrder = async () => must(await db.from('business_table_orders').select('id')
-      .eq('workspace_id', wsId).eq('table_id', f.table_id).eq('status', 'open').maybeSingle());
-    let order = await openOrder();
-    if (!order) {
-      const ins = await db.from('business_table_orders')
-        .insert({ id: crypto.randomUUID(), workspace_id: wsId, table_id: f.table_id, status: 'open', opened_by: ctx.user.id })
-        .select('id').single();
-      if (ins.error && isDuplicate(ins.error)) order = await openOrder();
-      else order = must(ins);
-      if (!order) return FAIL('order_not_saved');
-    }
-
-    const cnt = await db.from('business_table_order_items').select('id', { count: 'exact', head: true })
-      .eq('order_id', order.id).eq('workspace_id', wsId);
-    if (cnt.error) throw new DbError(cnt.error);
-    if ((cnt.count || 0) >= MAX_LINES) return Response.json({ error: 'too_many_lines' }, { status: 400 });
-    const ins = await db.from('business_table_order_items').insert({
-      id: f.id, order_id: order.id, workspace_id: wsId, item_id: f.item_id, name, unit_price: price,
-      quantity: f.quantity, note: f.note, status: 'new', added_by: ctx.user.id,
-    }).select('id').single();
-    if (ins.error && isDuplicate(ins.error)) {
-      const r = await seen();
-      return r || Response.json({ error: 'line_id_taken' }, { status: 409 });
-    }
-    must(ins);
-    return Response.json(await tableState(db, wsId, f.table_id));
+    const r = must(await db.rpc('table_order_add_line', {
+      p_workspace_id: wsId, p_table_id: f.table_id, p_line_id: f.id, p_item_id: f.item_id,
+      // A dish from the list: its name and price come from the list, nothing from the phone.
+      p_name: f.item_id ? null : f.name, p_unit_price: f.item_id ? null : f.unit_price,
+      p_quantity: f.quantity, p_note: f.note, p_user: ctx.user.id,
+    }));
+    const st = await tableState(db, wsId, f.table_id);
+    if (!st) return Response.json({ error: 'table_not_found' }, { status: 404 });
+    return Response.json({ ...st, ...(r?.status === 'already' ? { already: true } : {}) });
   } catch (e) { return fail(e, 'POST'); }
 }
 
@@ -172,33 +129,20 @@ export async function PATCH(req) {
     if (typeof b.line_id !== 'string' || !UUID.test(b.line_id)) return Response.json({ error: 'line_not_found' }, { status: 404 });
     const cancel = b.cancel === true;
     const qty = cancel ? null : cleanQty(b.quantity);
-    if (!cancel && qty === null) return Response.json({ error: 'quantity_invalid' }, { status: 400 });
+    // The quantity the phone saw: a change made meanwhile on another phone is never overwritten.
+    const from = cancel ? null : cleanQty(b.from);
+    if (!cancel && (qty === null || from === null)) return Response.json({ error: 'quantity_invalid' }, { status: 400 });
     const db = createWriteClient();
     const wsId = ctx.workspace.id;
-
-    const line = must(await db.from('business_table_order_items').select('id,order_id,status')
-      .eq('id', b.line_id.toLowerCase()).eq('workspace_id', wsId).maybeSingle());
-    if (!line) return Response.json({ error: 'line_not_found' }, { status: 404 });
-    const order = must(await db.from('business_table_orders').select('id,table_id,status')
-      .eq('id', line.order_id).eq('workspace_id', wsId).maybeSingle());
-    if (!order) return Response.json({ error: 'line_not_found' }, { status: 404 });
-    if (order.status !== 'open') return Response.json({ error: 'order_closed' }, { status: 409 });
-    if (line.status === 'cancelled') {
-      if (cancel) return Response.json({ ...(await tableState(db, wsId, order.table_id)), already: true });
-      return Response.json({ error: 'line_cancelled' }, { status: 409 });
-    }
-    // What the kitchen already has is changed only by the owner.
-    if (line.status === 'sent' && !(await mayChangeSent(req))) {
-      return Response.json({ error: 'line_sent' }, { status: 403 });
-    }
-    const patch = cancel ? { status: 'cancelled' } : { quantity: qty };
-    const done = must(await db.from('business_table_order_items')
-      .update({ ...patch, updated_at: new Date().toISOString() })
-      .eq('id', line.id).eq('workspace_id', wsId).eq('status', line.status)
-      .select('id').maybeSingle());
-    // Changed by someone else in between (sent to the kitchen, or cancelled).
-    if (!done) return Response.json({ error: 'line_changed' }, { status: 409 });
-    return Response.json(await tableState(db, wsId, order.table_id));
+    const call = (maySent) => db.rpc('table_order_change_line', {
+      p_workspace_id: wsId, p_line_id: b.line_id.toLowerCase(), p_cancel: cancel, p_from: from, p_quantity: qty, p_may_change_sent: maySent });
+    let res = await call(false);
+    // Only for a dish the kitchen has: may this person change it?
+    if (res.error && String(res.error.message).trim() === 'line_sent' && (await mayChangeSent(req))) res = await call(true);
+    const r = must(res);
+    const st = await tableState(db, wsId, r.table_id);
+    if (r.status === 'changed') return Response.json({ error: 'line_changed', ...st }, { status: 409 });
+    return Response.json({ ...st, ...(r.status === 'already' ? { already: true } : {}) });
   } catch (e) { return fail(e, 'PATCH'); }
 }
 
@@ -210,19 +154,10 @@ export async function DELETE(req) {
     if (!b || typeof b.order_id !== 'string' || !UUID.test(b.order_id)) return Response.json({ error: 'order_not_found' }, { status: 404 });
     const db = createWriteClient();
     const wsId = ctx.workspace.id;
-    const order = must(await db.from('business_table_orders').select('id,table_id,status')
-      .eq('id', b.order_id).eq('workspace_id', wsId).maybeSingle());
-    if (!order) return Response.json({ error: 'order_not_found' }, { status: 404 });
-    if (order.status !== 'open') return Response.json({ error: 'order_closed' }, { status: 409 });
-    const sent = must(await db.from('business_table_order_items').select('id')
-      .eq('order_id', order.id).eq('workspace_id', wsId).eq('status', 'sent').limit(1));
-    if ((sent || []).length && !(await mayChangeSent(req))) return Response.json({ error: 'line_sent' }, { status: 403 });
-    const now = new Date().toISOString();
-    const done = must(await db.from('business_table_orders')
-      .update({ status: 'cancelled', closed_at: now, closed_by: ctx.user.id, updated_at: now })
-      .eq('id', order.id).eq('workspace_id', wsId).eq('status', 'open')
-      .select('id').maybeSingle());
-    if (!done) return Response.json({ error: 'order_closed' }, { status: 409 });
-    return Response.json({ ok: true, order_id: order.id, table_id: order.table_id });
+    const call = (maySent) => db.rpc('table_order_cancel', { p_workspace_id: wsId, p_order_id: b.order_id, p_user: ctx.user.id, p_may_change_sent: maySent });
+    let res = await call(false);
+    if (res.error && String(res.error.message).trim() === 'line_sent' && (await mayChangeSent(req))) res = await call(true);
+    const r = must(res);
+    return Response.json({ ok: true, order_id: b.order_id, table_id: r.table_id });
   } catch (e) { return fail(e, 'DELETE'); }
 }

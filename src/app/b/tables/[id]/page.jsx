@@ -62,8 +62,9 @@ export default function TableOrderPage() {
     if (k === 'line_sent') return t('lineSent');
     if (status === 403) return t('notAllowed');
     if (k === 'orders_not_ready') return t('notReady');
-    if (k === 'order_closed') return t('orderClosed');
-    if (k === 'line_changed' || k === 'line_cancelled' || k === 'line_not_found') return t('lineChanged');
+    if (k === 'order_closed' || k === 'order_not_found') return t('orderClosed');
+    if (k === 'line_changed' || k === 'line_cancelled') return t('lineChanged');
+    if (k === 'line_not_found') return t('lineGone');
     if (k === 'item_not_found') return t('itemGone');
     if (k === 'price_missing') return t('priceMissing');
     if (k === 'price_invalid') return t('priceInvalid');
@@ -84,14 +85,19 @@ export default function TableOrderPage() {
       const { res, json } = await call(method, payload);
       if (res.ok && json?.table) { setSt((old) => ({ ...json, menu: old?.menu || [] })); setRetry(null); return true; }
       if (res.ok && json?.ok) { setRetry(null); await load(); return true; }
-      setRetry(null);
-      setMsg(why(json, res.status));
+      // A clear refusal from the server: say why. Anything else (server
+      // trouble, a timeout on the way back): it is not known whether the
+      // change was saved, so say that, and a dish can be sent again safely
+      // (same id: never added twice).
+      const known = res.status < 500 && typeof json?.error === 'string';
+      if (known) { setRetry(null); setMsg(why(json, res.status)); }
+      else { setRetry(method === 'POST' ? payload : null); setMsg(t('unknownResult')); }
       await load();
       return false;
     } catch {
-      // Not known whether it arrived: keep it to send again with the same id.
-      if (method === 'POST') setRetry(payload);
+      setRetry(method === 'POST' ? payload : null);
       setMsg(t('notSent'));
+      await load();   // show what the server has now
       return false;
     } finally {
       setBusy(false);
@@ -104,9 +110,11 @@ export default function TableOrderPage() {
     const ok = await send('POST', { table_id: tableId, line_id: newLineId(), name: custom.name, unit_price: custom.price, quantity: 1 });
     if (ok) setCustom(null);
   }
+  // The quantity seen on this screen goes with the change, so a change made
+  // meanwhile on another phone is never overwritten.
   const setQty = (line, qty) => (qty <= 0
     ? send('PATCH', { line_id: line.id, cancel: true })
-    : send('PATCH', { line_id: line.id, quantity: qty }));
+    : send('PATCH', { line_id: line.id, from: Number(line.quantity), quantity: Math.round(qty * 1000) / 1000 }));
   async function cancelOrder() {
     if (!st?.order || !window.confirm(t('cancelConfirm', { name: st.table.name }))) return;
     await send('DELETE', { order_id: st.order.id });

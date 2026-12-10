@@ -18,8 +18,9 @@ function num(v) {
 /** A quantity: more than 0, at most 999, up to 3 decimals (half a kilo of biryani). */
 export function cleanQty(v) {
   const n = num(v);
-  if (!(n > 0) || n > MAX_QTY || Math.round(n * 1000) !== n * 1000) return null;
-  return n;
+  // Up to 3 decimals, allowing for how computers store decimals (1.005 is fine).
+  if (!(n > 0) || n > MAX_QTY || Math.abs(Math.round(n * 1000) - n * 1000) > 1e-6) return null;
+  return Math.round(n * 1000) / 1000;
 }
 
 /** A price in rupees: 0 or more, up to 2 decimals. */
@@ -66,14 +67,16 @@ export function lineName(name) {
   return Array.from(String(name || '').replace(/\s+/g, ' ').trim()).slice(0, LINE_NAME_MAX).join('');
 }
 
-/** The running total of an order in rupees, counted in paise so it never drifts. Cancelled lines are left out. */
+/** One dish's amount in paise: price × quantity, rounded to the paisa (as the database does). */
+export function linePaise(l) {
+  return Math.round(Math.round(Number(l.unit_price) * 100) * Number(l.quantity));
+}
+
+/** The running total of an order in rupees: each dish rounded to the paisa, then added. Cancelled dishes are left out. */
 export function orderTotal(lines) {
   let paise = 0;
-  for (const l of lines || []) {
-    if (l.status === 'cancelled') continue;
-    paise += Math.round(Number(l.unit_price) * 100) * Number(l.quantity);
-  }
-  return Math.round(paise) / 100;
+  for (const l of lines || []) if (l.status !== 'cancelled') paise += linePaise(l);
+  return paise / 100;
 }
 
 /** Items that can go on an order: active, with a name. */

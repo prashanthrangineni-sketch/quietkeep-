@@ -288,7 +288,7 @@ export default function BizOnboardingPage() {
       body: JSON.stringify(payload),
     });
     const json = await res.json().catch(() => null);
-    if (res.ok && json?.data) return json.data;
+    if (res.ok && json?.data) return json;
     const err = new Error(json?.error || `HTTP ${res.status}`);
     if (res.status === 403) err.denied = true;
     else if (res.status === 400 && json?.error) err.why = json.error;
@@ -352,10 +352,16 @@ export default function BizOnboardingPage() {
           ...locationPayload,
         };
         // The server makes the shop and its owner's staff row together.
-        await saveShop('/api/business/workspace/create', {
+        const made = await saveShop('/api/business/workspace/create', {
           ...insertBody,
           ...(custLangsAvailable && custLangs.join() !== 'en' ? { customer_languages: custLangs } : {}),
         });
+        if (made.existing) {
+          // This account already has a shop: nothing new was saved. Open it.
+          setError(t('alreadyHaveShop', { name: made.data?.name || '' }));
+          setTimeout(() => window.location.reload(), 2500);
+          return;
+        }
 
         await supabase.from('profiles').upsert({
           user_id: user.id,

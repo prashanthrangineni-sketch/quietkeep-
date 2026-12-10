@@ -8,11 +8,36 @@
 // Asking twice (a double tap, a retry) gives the same shop, not a second one.
 export const dynamic = 'force-dynamic';
 import { createBearerClient, createWriteClient, unauthorized } from '@/lib/supabase-bearer';
-import { cleanShopDetails } from '@/lib/shop-details';
+import { cleanShopDetails, ensureOwnerRow } from '@/lib/shop-details';
 
 async function ownShops(db, userId) {
   return db.from('business_workspaces').select('*').eq('owner_user_id', userId)
     .order('created_at', { ascending: true }).order('id', { ascending: true });
+}
+
+const NOT_CREATED = { error: 'shop_not_created', message: 'The shop could not be set up. Please try again.' };
+
+// The person already has a shop (a double tap, or two taps at once): answer
+// with that shop only once it is really there with its owner row.
+// A shop made in the last minute is still being set up by the other request,
+// which makes the owner row itself: wait for it (never write a second one).
+async function existingShop(db, shopRow, user, fields) {
+  const young = Date.now() - Date.parse(shopRow.created_at || 0) < 60000;
+  let owner;
+  if (young) {
+    owner = { ok: false };
+    for (let i = 0; i < 8 && !owner.ok; i++) {
+      const { data: rows } = await db.from('business_members').select('id')
+        .eq('workspace_id', shopRow.id).eq('user_id', user.id).limit(1);
+      if (rows && rows.length) owner = { ok: true };
+      else await new Promise((r) => setTimeout(r, 400));
+    }
+  } else {
+    owner = await ensureOwnerRow(db, shopRow, user, { phone: fields.phone });
+  }
+  const { data: still } = await db.from('business_workspaces').select('*').eq('id', shopRow.id).maybeSingle();
+  if (!owner.ok || !still) return Response.json(NOT_CREATED, { status: 500 });
+  return Response.json({ data: still, existing: true });
 }
 
 export async function POST(req) {
@@ -28,7 +53,7 @@ export async function POST(req) {
     const db = createWriteClient();
     const { data: before, error: readErr } = await ownShops(db, user.id);
     if (readErr) return Response.json({ error: readErr.message }, { status: 500 });
-    if (before && before.length) return Response.json({ data: before[0], existing: true });
+    if (before && before.length) return existingShop(db, before[0], user, checked.fields);
 
     const { data: ws, error } = await db.from('business_workspaces')
       .insert({ ...checked.fields, owner_user_id: user.id }).select().single();
@@ -38,26 +63,14 @@ export async function POST(req) {
     const { data: after } = await ownShops(db, user.id);
     if (after && after.length > 1 && after[0].id !== ws.id) {
       await db.from('business_workspaces').delete().eq('id', ws.id);
-      return Response.json({ data: after[0], existing: true });
+      return existingShop(db, after[0], user, checked.fields);
     }
 
-    const meta = user.user_metadata || {};
-    const ownerPhone = (checked.fields.phone || user.phone || '').replace(/^\+?91/, '') || null;
-    const { error: memberErr } = await db.from('business_members').insert({
-      workspace_id: ws.id,
-      user_id: user.id,
-      name: String(meta.full_name || '').trim() || ws.name || 'Owner',
-      phone: ownerPhone,
-      email: user.email || null,
-      role: 'owner',
-      access_role: 'owner',
-      status: 'active',
-      date_of_joining: new Date().toISOString().slice(0, 10),
-    });
-    if (memberErr) {
+    const owner = await ensureOwnerRow(db, ws, user, { phone: checked.fields.phone });
+    if (!owner.ok) {
       const { error: undoErr } = await db.from('business_workspaces').delete().eq('id', ws.id);
-      console.error('[WORKSPACE CREATE] owner row failed', memberErr.message, undoErr ? `; removing shop failed: ${undoErr.message}` : '');
-      return Response.json({ error: 'shop_not_created', message: 'The shop could not be set up. Please try again.' }, { status: 500 });
+      console.error('[WORKSPACE CREATE] owner row failed', owner.error, undoErr ? `; removing shop failed: ${undoErr.message}` : '');
+      return Response.json(NOT_CREATED, { status: 500 });
     }
 
     return Response.json({ data: ws, created: true });

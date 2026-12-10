@@ -178,6 +178,7 @@ const waiter = () => { mockDb.mockUser = { id: 'u2', email: 'waiter@example.com'
     const missingKeys = keys.filter((k) => typeof words.tables?.[k] !== 'string' || !words.tables[k].trim());
     check(`every Tables word is there in ${lang}`, keys.length > 20 && missingKeys.length === 0, missingKeys.join(','));
   }
+  check('the owner always gets the change buttons, even with no owner permission list', /d\?\.is_owner === true \|\| d\?\.permissions\?\.settings\?\.edit === true/.test(page));
   check('the More menu shows Tables only for a restaurant', /isRestaurant\(workspace\?\.business_type\)[\s\S]{0,80}'\/b\/tables'/.test(more));
 }
 

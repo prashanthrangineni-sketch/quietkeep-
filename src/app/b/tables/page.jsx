@@ -57,7 +57,9 @@ export default function TablesPage() {
       load();
       fetch('/api/business/permissions', { headers: { Authorization: `Bearer ${accessToken}` } })
         .then((r) => (r.ok ? r.json() : null))
-        .then((d) => setCanEdit(d?.permissions?.settings?.edit === true))
+        // The owner always may (the server passes owners even when the shop has no
+        // owner permission list); staff need settings edit.
+        .then((d) => setCanEdit(d?.is_owner === true || d?.permissions?.settings?.edit === true))
         .catch(() => setCanEdit(false)); // the server checks again on every change
     })();
   }, [authLoading, user, accessToken, router, load]);

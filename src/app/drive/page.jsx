@@ -87,6 +87,9 @@ export default function DriveModePage() {
   const keepIdxRef = useRef(0);
   const keepsRef = useRef([]);
   const callTimerRef = useRef(null);
+  // Bumped when the person leaves the app: a call still being announced
+  // ("Calling … in 4 seconds") must not start its countdown afterwards.
+  const callGenRef = useRef(0);
   const tokenRef = useRef(accessToken);
   tokenRef.current = accessToken;
   keepIdxRef.current = keepIdx;
@@ -429,6 +432,7 @@ export default function DriveModePage() {
   // Otherwise it could fire later, unseen, and behind the app lock (which
   // hides the Cancel button). The person says or taps Call again on return.
   useEffect(() => onLeaveApp(() => {
+    callGenRef.current += 1;             // a call still being announced will not start
     if (!callTimerRef.current) return;
     clearInterval(callTimerRef.current);
     callTimerRef.current = null;
@@ -458,7 +462,9 @@ export default function DriveModePage() {
       const contactKeep = findContactBySpokenName(cmd);
       if (contactKeep?.contact_phone) {
         const name = contactKeep.contact_name || 'contact';
+        const gen = callGenRef.current;
         drivespeak(`Calling ${name} in 4 seconds. Tap cancel to stop.`, () => {
+          if (gen !== callGenRef.current) return; // left the app while it was being announced
           initiateCallWithConfirmation(name, contactKeep.contact_phone);
         });
       } else {

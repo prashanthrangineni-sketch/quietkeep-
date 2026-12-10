@@ -72,3 +72,14 @@ test('Drive page: leaving the app clears the pending call timer and the overlay'
   assert.match(m[1], /setCallConfirm\(null\);/)
   assert.doesNotMatch(m[1], /tel:/)                              // never dials on leave
 })
+
+test('Drive page: leaving while "Calling … in 4 seconds" is still being spoken also cancels', () => {
+  const page = readFileSync(new URL('../src/app/drive/page.jsx', import.meta.url), 'utf8').replace(/\r\n/g, '\n')
+  const leave = page.match(/useEffect\(\(\) => onLeaveApp\(\(\) => \{([\s\S]*?)\}\), \[\]\);/)[1]
+  assert.match(leave, /callGenRef\.current \+= 1;/)
+  // the bump comes before the "no countdown yet" early return
+  assert.ok(leave.indexOf('callGenRef.current += 1') < leave.indexOf('if (!callTimerRef.current) return;'))
+  const start = page.match(/const gen = callGenRef\.current;\n\s*drivespeak\(`Calling \$\{name\} in 4 seconds[^`]*`, \(\) => \{\n\s*if \(gen !== callGenRef\.current\) return;[^\n]*\n\s*initiateCallWithConfirmation\(/)
+  assert.ok(start, 'the announced call checks it is still wanted before starting the countdown')
+  assert.equal((page.match(/initiateCallWithConfirmation\(name/g) || []).length, 1) // the only caller
+})

@@ -50,7 +50,9 @@ async function takeStock(db, wsId, inv) {
   if (!isSale(inv)) return { updated: 0, missed: 0 };
   try {
     const { decrementStockForInvoice } = await import('@/lib/inventory-stock');
-    return await decrementStockForInvoice(db, wsId, inv.line_items, inv.id);
+    const res = await decrementStockForInvoice(db, wsId, inv.line_items, inv.id);
+    if (res.error) console.error('[INVOICES] stock only partly lowered for', inv.id, res.error);
+    return res.error ? { ...res, error: 'stock_not_updated' } : res;
   } catch (e) {
     // The bill itself is saved; say so in the log and to the caller.
     console.error('[INVOICES] stock not lowered for', inv.id, e.message);
@@ -58,34 +60,40 @@ async function takeStock(db, wsId, inv) {
   }
 }
 
-// Puts back exactly what this bill took (its own stock movements), once.
+// Puts back exactly what this bill took (its own stock movements), once per
+// item. The "returned" record is written FIRST and removed again if the stock
+// change fails, so the records always match the stock: a cancel that failed
+// half-way can simply be tapped again and finishes the rest.
 async function returnStock(db, wsId, invId) {
   const { data: moves, error } = await db.from('stock_movements')
-    .select('item_id,change,reason')
+    .select('id,item_id,change,reason')
     .eq('workspace_id', wsId).eq('reference_id', invId);
   if (error) return { error: 'stock_not_returned' };
   const list = moves || [];
-  if (list.some(m => m.reason === 'invoice_cancel')) return { returned: 0, already: true };
-  const taken = list.filter(m => m.reason === 'invoice_sale' || m.reason === 'recipe_sale');
-  const nowIso = new Date().toISOString();
-  let returned = 0;
-  for (const m of taken) {
-    const back = -Number(m.change);
+  const owed = new Map();
+  for (const m of list) {
+    if (m.reason === 'invoice_sale' || m.reason === 'recipe_sale') owed.set(m.item_id, (owed.get(m.item_id) || 0) - Number(m.change));
+    if (m.reason === 'invoice_cancel') owed.set(m.item_id, (owed.get(m.item_id) || 0) - Number(m.change));
+  }
+  const { changeStock } = await import('@/lib/inventory-stock');
+  let returned = 0, failed = 0;
+  for (const [itemId, back] of owed) {
     if (!(back > 0)) continue;
-    const { data: item } = await db.from('inventory_items')
-      .select('id,current_stock').eq('id', m.item_id).eq('workspace_id', wsId).maybeSingle();
-    if (!item) continue;
-    const balance = Number(item.current_stock || 0) + back;
-    const { error: upErr } = await db.from('inventory_items')
-      .update({ current_stock: balance, updated_at: nowIso }).eq('id', item.id);
-    if (upErr) return { error: 'stock_not_returned', returned };
-    await db.from('stock_movements').insert({
-      workspace_id: wsId, item_id: item.id, change: back, balance_after: balance,
-      reason: 'invoice_cancel', reference_id: invId, created_at: nowIso,
-    });
+    const { data: rec, error: recErr } = await db.from('stock_movements').insert({
+      workspace_id: wsId, item_id: itemId, change: back, balance_after: null,
+      reason: 'invoice_cancel', reference_id: invId, created_at: new Date().toISOString(),
+    }).select('id').single();
+    if (recErr || !rec) { failed++; continue; }
+    const res = await changeStock(db, wsId, itemId, back);
+    if (!res.ok) {
+      await db.from('stock_movements').delete().eq('id', rec.id);
+      failed++;
+      continue;
+    }
+    await db.from('stock_movements').update({ balance_after: res.balance }).eq('id', rec.id);
     returned++;
   }
-  return { returned };
+  return failed ? { returned, error: 'stock_not_returned' } : { returned };
 }
 
 export async function GET(req) {
@@ -126,11 +134,12 @@ export async function POST(req) {
         .select('id,workspace_id,status').eq('id', body.id).maybeSingle();
       if (!existing || existing.workspace_id !== wsId) return Response.json({ error: 'Not found' }, { status: 404 });
       // Once a bill has gone out its contents are fixed; cancel it instead.
-      if ((existing.status || 'draft') !== 'draft') {
+      if (String(existing.status || 'draft').toLowerCase() !== 'draft') {
         return Response.json({ error: 'Only a draft bill can be changed' }, { status: 409 });
       }
       const { data, error } = await db.from('business_invoices')
-        .update(row).eq('id', body.id).eq('workspace_id', wsId).eq('status', 'draft')
+        .update(row).eq('id', body.id).eq('workspace_id', wsId)
+        [existing.status == null ? 'is' : 'eq']('status', existing.status ?? null)
         .select().maybeSingle();
       if (error) return Response.json({ error: error.message }, { status: 500 });
       if (!data) return Response.json({ error: 'The bill was changed by someone else; reload it' }, { status: 409 });
@@ -177,8 +186,15 @@ export async function PATCH(req) {
       .select('*').eq('id', body.id).maybeSingle();
     if (!inv || inv.workspace_id !== wsId) return Response.json({ error: 'Not found' }, { status: 404 });
 
-    const from = inv.status || 'draft';
-    if (from === to) return Response.json({ data: inv, unchanged: true });
+    const from = String(inv.status || 'draft').toLowerCase();
+    if (from === to) {
+      // A cancel that could not put all stock back can be tapped again to finish.
+      if (to === 'cancelled') {
+        const stock = await returnStock(db, wsId, inv.id);
+        return Response.json({ data: inv, unchanged: true, stock });
+      }
+      return Response.json({ data: inv, unchanged: true });
+    }
     if (from === 'cancelled') return Response.json({ error: 'This bill is cancelled' }, { status: 409 });
     if (to === 'sent' && from !== 'draft') return Response.json({ error: 'Only a draft can be marked sent' }, { status: 409 });
 
@@ -186,9 +202,10 @@ export async function PATCH(req) {
     if (to === 'paid') { patch.amount_paid = inv.total_amount ?? 0; patch.amount_due = 0; }
 
     // Only one change wins: the update requires the status we just read.
-    const { data: updated, error } = await db.from('business_invoices')
-      .update(patch).eq('id', inv.id).eq('workspace_id', wsId).eq('status', from)
-      .select().maybeSingle();
+    // (Older bills may say 'Draft' or have no status: match what is stored.)
+    let q = db.from('business_invoices').update(patch).eq('id', inv.id).eq('workspace_id', wsId);
+    q = inv.status === null || inv.status === undefined ? q.is('status', null) : q.eq('status', inv.status);
+    const { data: updated, error } = await q.select().maybeSingle();
     if (error) return Response.json({ error: error.message }, { status: 500 });
     if (!updated) return Response.json({ error: 'The bill was changed by someone else; reload it' }, { status: 409 });
 

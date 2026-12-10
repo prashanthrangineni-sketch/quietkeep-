@@ -76,6 +76,7 @@ export default function InvoicesPage() {
   // Bills and messages go out in the shop's customer language.
   const custLang = billLang(workspace?.customer_languages);
   const [selectedInv, setSelectedInv] = useState(null);
+  const [loadFailed, setLoadFailed]   = useState(false);
   // The shop's own state, used to pre-select the dropdown so the common
   // intra-state sale needs no thought from the shopkeeper.
   const homeStateCode = stateCodeFromGstin(workspace?.gstin);
@@ -113,8 +114,10 @@ export default function InvoicesPage() {
 
   const loadInvoices = useCallback(async (wsId) => {
     setLoading(true);
-    const { data } = await supabase.from('business_invoices').select('*')
+    const { data, error } = await supabase.from('business_invoices').select('*')
       .eq('workspace_id', wsId).order('invoice_date', { ascending: false });
+    // A failed load used to look like "No bills yet".
+    setLoadFailed(!!error);
     setInvoices(data || []);
     setLoading(false);
   }, []);
@@ -130,14 +133,17 @@ export default function InvoicesPage() {
     if (!form.customer_name || !workspace) return;
     // Bills are the 'billing' permission ('invoices' never existed, so this
     // check could only pass while permissions were missing).
-    const perms = permissions || (permsRef.current ? await permsRef.current : {});
+    const perms = permissions || (permsRef.current ? await permsRef.current : null);
+    if (!perms) { alert(t('saveFailed')); return; } // could not check: never say "not allowed"
     if (!canFrom(perms)('billing', 'create')) { alert(t('noPermission')); return; }
     setSaving(true);
     const { ci, subtotal, totalGst, total } = calcTotals();
     const invNum = `INV-${Date.now().toString(36).toUpperCase()}`;
     // Saved through /api/business/invoices, which checks the permission and
     // is the only place stock is lowered (it used to write the table directly).
-    const { data: res, error, status } = await apiPost('/api/business/invoices', {
+    // retries: 0 - if the reply is lost, a second automatic send could make
+    // the same bill twice.
+    const { data: res, error, status, network } = await safeFetch('/api/business/invoices', { method: 'POST', retries: 0, token: accessToken, body: JSON.stringify({
       invoice_number: invNum,
       invoice_type: form.invoice_type,
       customer_name: form.customer_name, customer_phone: form.customer_phone||null,
@@ -150,10 +156,11 @@ export default function InvoicesPage() {
       total_gst: totalGst, total_amount: total, amount_paid: 0, amount_due: total,
       invoice_date: form.invoice_date, due_date: form.due_date||null,
       notes: form.notes||null,
-    }, accessToken);
+    }) });
     setSaving(false);
     const data = res?.data;
     if (data) { setSelectedInv(data); setView('detail'); loadInvoices(workspace.id); }
+    else if (network) { alert(t('maybeSaved')); loadInvoices(workspace.id); setView('list'); }
     else alert(status === 403 ? t('noPermission') : t('saveFailed'));
   }
 
@@ -164,7 +171,8 @@ export default function InvoicesPage() {
       method: 'PATCH', body: JSON.stringify({ id: inv.id, status }), token: accessToken,
     });
     if (error || !res?.data) {
-      alert(code === 403 ? t('noPermissionChange') : t('saveFailed'));
+      alert(code === 403 ? t('noPermissionChange') : code === 409 ? t('changedReload') : t('saveFailed'));
+      if (code === 409) loadInvoices(workspace.id);
       return null;
     }
     if (res.stock?.error) alert(t('stockNotUpdated'));
@@ -270,6 +278,11 @@ export default function InvoicesPage() {
             {loading ? (
               <div style={{ display:'flex', justifyContent:'center', padding:40 }}>
                 <div className="qk-spinner" />
+              </div>
+            ) : loadFailed ? (
+              <div role="alert" style={{ textAlign:'center', padding:'48px 20px' }}>
+                <div style={{ fontSize:14, fontWeight:700, color:'#dc2626', marginBottom:10 }}>{t('loadFailed')}</div>
+                <button onClick={() => workspace && loadInvoices(workspace.id)} className="qk-btn qk-btn-sm">{t('retry')}</button>
               </div>
             ) : filtered.length === 0 ? (
               <div style={{ textAlign:'center', padding:'48px 20px' }}>

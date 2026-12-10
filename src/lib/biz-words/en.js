@@ -416,6 +416,10 @@ const words = {
     qaComply: "GST dates",
   },
   invoices: {
+    loadFailed: "Bills could not be loaded. Check the internet and try again.",
+    retry: "Try again",
+    changedReload: "This bill was changed on another phone. The list has been refreshed.",
+    maybeSaved: "The connection dropped. The bill may have been saved: check the list before making it again.",
     noPermissionChange: "You are not allowed to change this bill. Ask the shop owner.",
     stockNotUpdated: "The bill is saved, but stock could not be updated. Check stock on the Stock page.",
     title: "🧾 Bills",

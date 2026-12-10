@@ -46,7 +46,7 @@ const bill = {
   const src = fs.readFileSync('src/app/b/invoices/page.jsx', 'utf8');
   check('the Bills screen no longer writes the bills table directly',
     !/from\('business_invoices'\)\.(insert|update|upsert|delete)/.test(src));
-  check('saving a bill goes to /api/business/invoices', src.includes("apiPost('/api/business/invoices'"));
+  check('saving a bill goes to /api/business/invoices', src.includes("safeFetch('/api/business/invoices', { method: 'POST'"));
   check('sent / paid / cancel go to the server', /method: 'PATCH'/.test(src) && src.includes("setBillStatus(selectedInv, 'paid')")
     && src.includes("setBillStatus(selectedInv, 'sent')") && src.includes("setBillStatus(selectedInv, 'cancelled')"));
 }
@@ -147,6 +147,56 @@ let invId;
   check('when the database refuses, the caller is told', res.status >= 400);
   mockDb.failQueries.clear();
   check('and stock is untouched', stockOf('soap') === 50);
+}
+
+// ── Found by the independent check (10 Dec 2026) ───────────────────────────
+{
+  freshShop();
+  await POST(req('POST', { ...bill, line_items: [{ name: 'Soap', qty: 3 }] }));
+  mockDb.tables.business_invoices[0].id = 'billA'; // the mock can give two rows made in the same ms one id
+  await POST(req('POST', { ...bill, line_items: [{ name: 'Soap', qty: 2 }] }));
+  mockDb.tables.business_invoices[1].id = 'billB';
+  const a = 'billA', b = 'billB';
+  await Promise.all([PATCH(req('PATCH', { id: a, status: 'paid' })), PATCH(req('PATCH', { id: b, status: 'sent' }))]);
+  check('two different bills for the same item at the same moment both count (50 - 3 - 2 = 45)', stockOf('soap') === 45, String(stockOf('soap')));
+
+  freshShop();
+  const c = (await (await POST(req('POST', bill))).json()).data.id;
+  mockDb.failQueries.add('inventory_items');
+  const r = await (await PATCH(req('PATCH', { id: c, status: 'paid' }))).json();
+  mockDb.failQueries.clear();
+  check('if stock cannot be read, the reply says stock was not updated (no quiet miss)',
+    r.data?.status === 'paid' && r.stock?.error === 'stock_not_updated', JSON.stringify(r.stock));
+
+  freshShop();
+  const d = (await (await POST(req('POST', bill))).json()).data.id;
+  await PATCH(req('PATCH', { id: d, status: 'paid' }));
+  check('(stock taken)', stockOf('soap') === 47);
+  mockDb.failInserts.add('stock_movements');
+  const r1 = await (await PATCH(req('PATCH', { id: d, status: 'cancelled' }))).json();
+  mockDb.failInserts.delete('stock_movements');
+  check('a cancel that cannot record the return says so and changes no stock',
+    r1.stock?.error === 'stock_not_returned' && stockOf('soap') === 47, JSON.stringify(r1.stock));
+  const r2 = await (await PATCH(req('PATCH', { id: d, status: 'cancelled' }))).json();
+  check('tapping cancel again finishes putting the stock back', stockOf('soap') === 50 && stockOf('rice') === 20 && !r2.stock?.error,
+    `${stockOf('soap')} ${JSON.stringify(r2.stock)}`);
+  await PATCH(req('PATCH', { id: d, status: 'cancelled' }));
+  check('and a third tap adds nothing more', stockOf('soap') === 50);
+
+  freshShop();
+  mockDb.tables.business_invoices.push(
+    { id: 'old1', workspace_id: 'ws1', status: 'Draft', invoice_type: 'sales', line_items: [{ name: 'Soap', qty: 1 }], total_amount: 40 },
+    { id: 'old2', workspace_id: 'ws1', status: null, invoice_type: 'sales', line_items: [{ name: 'Soap', qty: 1 }], total_amount: 40 },
+  );
+  let res = await PATCH(req('PATCH', { id: 'old1', status: 'paid' }));
+  check('an older bill saved as "Draft" takes stock when paid', res.status === 200 && stockOf('soap') === 49);
+  res = await PATCH(req('PATCH', { id: 'old2', status: 'paid' }));
+  check('an older bill with no status can be marked paid', res.status === 200 && stockOf('soap') === 48);
+}
+{
+  const src = fs.readFileSync('src/app/b/invoices/page.jsx', 'utf8');
+  check('a failed list load is shown, not "No bills yet"', src.includes("t('loadFailed')") && src.includes('setLoadFailed(!!error)'));
+  check('a bill save is never sent twice automatically', /safeFetch\('\/api\/business\/invoices', \{ method: 'POST', retries: 0/.test(src));
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

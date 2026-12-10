@@ -30,7 +30,8 @@ declare
   v_balance numeric;
   v_inserted uuid;
 begin
-  if p_quantity is null or p_quantity <= 0 then
+  -- NaN is not <= 0 in Postgres, so it is refused by name.
+  if p_quantity is null or p_quantity = 'NaN'::numeric or p_quantity <= 0 then
     raise exception 'quantity must be more than 0' using errcode = '22023';
   end if;
 
@@ -47,7 +48,7 @@ begin
 
   update public.inventory_items
      set current_stock = coalesce(current_stock, 0) + p_quantity,
-         purchase_price = coalesce(p_unit_cost, purchase_price),
+         purchase_price = case when p_unit_cost is null or p_unit_cost = 'NaN'::numeric or p_unit_cost < 0 then purchase_price else p_unit_cost end,
          updated_at = now()
    where id = p_item_id and workspace_id = p_workspace_id
   returning current_stock into v_balance;

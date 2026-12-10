@@ -169,14 +169,16 @@ function fresh() {
   // Save again adds only the missing line.
   fresh();
   mockDb.purchaseFailItems.add(ID.soap);
-  const part = await buy({ client_purchase_id: 'part-1', lines: [{ item_id: ID.rice, quantity: 7 }, { item_id: ID.soap, quantity: 1 }] });
+  const part = await buy({ client_purchase_id: 'part-1', lines: [{ item_id: ID.rice, quantity: 7, unit_cost: 40 }, { item_id: ID.soap, quantity: 1, unit_cost: 10 }] });
+  const ledgerAfterPart = mockDb.tables.business_ledger.length;
   mockDb.purchaseFailItems.clear();
+  check('a purchase with a failed line writes no books line yet', part.status === 500 && ledgerAfterPart === 0, `${ledgerAfterPart}`);
   const dalBefore = stockOf(ID.soap);
-  const fin = await buy({ client_purchase_id: 'part-1', lines: [{ item_id: ID.rice, quantity: 7 }, { item_id: ID.soap, quantity: 1 }] });
+  const fin = await buy({ client_purchase_id: 'part-1', lines: [{ item_id: ID.rice, quantity: 7, unit_cost: 40 }, { item_id: ID.soap, quantity: 1, unit_cost: 10 }] });
   const fj = await fin.json();
   check('a line that failed is reported (500), and Save again adds only that line', part.status === 500 && fin.status === 200
     && fj.added === 1 && fj.already === 1 && stockOf(ID.rice) === 9 && stockOf(ID.soap) === dalBefore + 1
-    && mockDb.tables.business_ledger.length <= 1, `${part.status} ${fin.status} ${JSON.stringify(fj)}`);
+    && mockDb.tables.business_ledger.length === 1, `${part.status} ${fin.status} ${JSON.stringify(fj)}`);
   // Before the Consoles thread adds the database function: 503, nothing changed.
   fresh();
   mockDb.purchaseFunctionMissing = true;
@@ -184,6 +186,7 @@ function fresh() {
   check('without the database update a purchase answers 503 and changes nothing', nr.status === 503 && (await nr.json()).error === 'purchase_not_ready'
     && stockOf(ID.rice) === 2 && mockDb.tables.business_ledger.length === 0 && mockDb.tables.stock_movements.length === 0);
   const mig = fs.readFileSync('supabase/migrations/20261210150000_business_purchase_stock.sql', 'utf8');
+  check('the database function refuses a NaN quantity', mig.includes("p_quantity = 'NaN'::numeric"));
   check('the database function does the record and the stock in one step, server only',
     /on conflict \(id\) do nothing/.test(mig) && /set current_stock = coalesce\(current_stock, 0\) \+ p_quantity/.test(mig)
     && /revoke all on function public\.purchase_add_stock\([^)]*\) from public, anon, authenticated;/.test(mig)

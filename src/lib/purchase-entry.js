@@ -98,8 +98,10 @@ export async function recordPurchase(db, workspaceId, userId, purchase) {
       p_unit_cost: l.unit_cost ?? null,
     });
     if (missingFunction(error)) {
-      // Nothing was written yet for this line; stop before the books line.
-      return { ok: false, purchase_id: pid, added, already, failed, error: 'purchase_not_ready' };
+      // Nothing was written for this line; stop before the books line. If an
+      // earlier line did go in (the function vanished mid-way), say "not
+      // finished" rather than "nothing saved"; Save again completes it.
+      return { ok: false, purchase_id: pid, added, already, failed, error: added || already ? 'purchase_not_finished' : 'purchase_not_ready' };
     }
     if (!error && data?.status === 'added') added++;
     else if (!error && data?.status === 'already') already++;
@@ -108,7 +110,9 @@ export async function recordPurchase(db, workspaceId, userId, purchase) {
 
   // The expense line in the books (only when there is an amount).
   let ledger = 'none';
-  if (purchase.total > 0) {
+  // Only once every line's stock is in: the books never show a purchase whose
+  // stock was not all added. Save again adds the rest, then writes it once.
+  if (purchase.total > 0 && failed.length === 0) {
     const credit = purchase.paidBy === 'credit';
     const summary = purchase.lines.map((l) => `${l.quantity}x ${names.get(l.item_id)}`).join(', ');
     const { error: ledErr } = await db.from('business_ledger').insert({
@@ -133,6 +137,7 @@ export async function recordPurchase(db, workspaceId, userId, purchase) {
     else ledger = 'failed';
   }
 
+  if (failed.length) ledger = 'waiting';
   const ok = failed.length === 0 && ledger !== 'failed';
   return { ok, purchase_id: pid, added, already, failed, ledger, ...(ok ? {} : { error: 'purchase_not_finished' }) };
 }

@@ -73,7 +73,7 @@ export default function TablesPage() {
     const k = json?.error;
     if (status === 403) return t('notAllowed');
     if (status === 401) return t('signedOut');
-    if (status === 404) return t('gone');
+    if (status === 404 && k === 'not_found') return t('gone');
     if (k === 'not_restaurant') return t('notRestaurant');
     if (k === 'name_taken') return t('nameTaken');
     if (k === 'name_required') return t('nameRequired');
@@ -93,7 +93,7 @@ export default function TablesPage() {
       if (res.ok && json?.table) { setEditing(null); await load(); }
       else {
         setMsg(why(json, res.status));
-        if (res.status === 404) { setEditing(null); await load(); }
+        if (res.status === 404 && json?.error === 'not_found') { setEditing(null); await load(); }
       }
     } catch {
       setMsg(t('notSaved'));
@@ -110,7 +110,7 @@ export default function TablesPage() {
       if (res.ok && json?.ok) { setEditing(null); await load(); }
       else {
         setMsg(why(json, res.status));
-        if (res.status === 404) { setEditing(null); await load(); }
+        if (res.status === 404 && json?.error === 'not_found') { setEditing(null); await load(); }
       }
     } catch {
       setMsg(t('notSaved'));

@@ -197,7 +197,7 @@ const waiter = () => { mockDb.mockUser = { id: 'u2', email: 'waiter@example.com'
   check('the screen says when it is not a restaurant, and has no retry when access is refused',
     /isRestaurant\(ws\.business_type\)\) \{ setState\('not_restaurant'\)/.test(page) && /res\.status === 403\) \{ setState\('no_access'\)/.test(page));
   check('a removed-elsewhere table, an expired sign-in and a server error each get their own message (not "check the internet")',
-    /status === 404\) return t\('gone'\)/.test(page) && /status === 401\) return t\('signedOut'\)/.test(page) && /return t\('serverError'\);/.test(page));
+    /status === 404 && k === 'not_found'\) return t\('gone'\)/.test(page) && /status === 401\) return t\('signedOut'\)/.test(page) && /return t\('serverError'\);/.test(page));
   check('the owner always gets the change buttons, even with no owner permission list', /d\?\.is_owner === true \|\| d\?\.permissions\?\.settings\?\.edit === true/.test(page));
   check('the More menu shows Tables only for a restaurant', /isRestaurant\(workspace\?\.business_type\)[\s\S]{0,80}'\/b\/tables'/.test(more));
 }

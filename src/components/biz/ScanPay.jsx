@@ -13,6 +13,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { parseUpiUri, buildUpiPayUri } from '@/lib/upi';
+import { qrDataUrl } from '@/lib/upi-qr';
 import { useBizLang } from '@/lib/hooks/useBizLang';
 import { inr } from '@/lib/biz-lang';
 
@@ -140,8 +141,9 @@ export default function ScanPay({ token, onProduct, onText, onUpi }) {
         cu: 'INR',
       });
 
-      // Render standard QR via QR service or canvas
-      const qrImageUrl = `https://api.qrserver.com/v1/create-qr-code/?size=250x250&data=${encodeURIComponent(uri)}`;
+      // Drawn on the phone (it used to be fetched from a public QR website,
+      // which needed the internet and sent the UPI ID and amount to that site).
+      const qrImageUrl = qrDataUrl(uri, { size: 250 });
 
       setCollectQr({
         uri,

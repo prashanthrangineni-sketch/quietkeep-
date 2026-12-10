@@ -35,6 +35,23 @@ check('no pranix.in link', !html.includes('pranix.in'));
 check('<title> matches the headline', /<title>[^<]*Meet Aaria[^<]*<\/title>/.test(html));
 check('search/sharing description is set', /<meta name="description" content="[^"]*Aaria/.test(html) && /<meta property="og:description"/.test(html));
 
+// SOS signed out (help never sits behind a sign-in): the home page carries the
+// SOS button in its server HTML, and the Emergency screen and sign-in pages
+// answer without a session and offer SOS / 112 before any JavaScript runs.
+check('signed-out SOS button to /emergency is in the HTML of "/"', /<a[^>]*href="\/emergency"[^>]*data-testid="signed-out-sos"/.test(html));
+for (const path of ['/login', '/biz-login']) {
+  const r = await fetch(`${base}${path}`, { redirect: 'manual' });
+  const h = await r.text();
+  check(`GET ${path} answers 200 with no session (got ${r.status})`, r.status === 200);
+  check(`${path} has the SOS button to /emergency in its HTML`, /<a[^>]*href="\/emergency"[^>]*data-testid="signed-out-sos"/.test(h));
+}
+{
+  const r = await fetch(`${base}/emergency`, { redirect: 'manual' });
+  const h = await r.text();
+  check(`GET /emergency answers 200 with no session (got ${r.status})`, r.status === 200);
+  check('/emergency offers SOS / 112 in its HTML', /data-testid="(sos-on-lock|call-112)"/.test(h) && /tel:112/.test(h));
+}
+
 if (fail) {
   console.log(`\n${fail} check(s) failed.`);
   process.exit(1);

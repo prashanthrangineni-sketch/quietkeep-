@@ -220,6 +220,24 @@ export function isWithinGracePeriod(gracePeriodMs = 15_000): boolean {
   return Date.now() - lastAuthTimestamp < gracePeriodMs;
 }
 
+/**
+ * True when the fingerprint was accepted within the last `withinMs`, also
+ * after the page was reloaded (the time is kept on the phone). Used by the
+ * Emergency screen: someone who unlocked moments ago is not sent to the
+ * lock screen when an SOS link reloads the app.
+ */
+export async function wasUnlockedRecently(withinMs: number): Promise<boolean> {
+  let at = lastAuthTimestamp || 0;
+  if (!at) {
+    try {
+      const { value } = await Preferences.get({ key: PREF_LAST_AUTH_KEY });
+      at = Number(value) || 0;
+    } catch { at = 0; }
+  }
+  const age = Date.now() - at;
+  return at > 0 && age >= 0 && age < withinMs;
+}
+
 export function recordBackgroundTime(): void {
   lastBackgroundTimestamp = Date.now();
   Preferences.set({

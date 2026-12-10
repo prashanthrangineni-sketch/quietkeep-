@@ -93,29 +93,44 @@ export async function POST(req) {
 
     if (!mine.length) return NextResponse.json({ ok: true, claimed: 0 });
 
-    // One workspace per person in practice, but claim every match rather than
-    // guessing which is "the" one -- a person can legitimately be staff at two
-    // businesses run from this app.
-    const ids = mine.map(m => m.id);
-    const { error: updErr } = await db
-      .from('business_members')
-      .update({
-        user_id: user.id,
-        status: 'active',
-        invite_token: null,
-        updated_at: new Date().toISOString(),
-      })
-      .in('id', ids)
-      .is('user_id', null); // re-checked at write time, so a race cannot double-claim
-
-    if (updErr) return NextResponse.json({ error: updErr.message }, { status: 400 });
+    // A person can be staff at two businesses, so every shop is claimed -- but
+    // only ONE row per shop, and none in a shop where they already have a row.
+    // The database allows one staff row per person per shop
+    // (business_members_workspace_user_key): claiming two rows of one shop in
+    // a single update used to fail as a whole, and silently on every sign-in,
+    // which also blocked the person's other shops. So: row by row.
+    const { data: already, error: ownErr } = await db
+      .from('business_members').select('workspace_id').eq('user_id', user.id);
+    if (ownErr) return NextResponse.json({ error: ownErr.message }, { status: 400 });
+    const taken = new Set((already || []).map(m => m.workspace_id));
+    const claimedRows = [];
+    let skipped = 0;
+    for (const m of mine) {
+      if (taken.has(m.workspace_id)) { skipped++; continue; }
+      const { data: got, error: updErr } = await db
+        .from('business_members')
+        .update({
+          user_id: user.id,
+          status: 'active',
+          invite_token: null,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', m.id)
+        .is('user_id', null) // re-checked at write time, so a race cannot double-claim
+        .select('id');
+      if (updErr && updErr.code === '23505') { taken.add(m.workspace_id); skipped++; continue; } // a row in this shop already
+      if (updErr) return NextResponse.json({ error: updErr.message, claimed: claimedRows.length }, { status: 400 });
+      if (got && got.length) { claimedRows.push(m); taken.add(m.workspace_id); }
+    }
+    const ids = claimedRows.map(m => m.id);
 
     console.log('[claim-membership] claimed', ids.length, 'row(s) for user', user.id);
 
     return NextResponse.json({
       ok: true,
       claimed: ids.length,
-      workspace_ids: [...new Set(mine.map(m => m.workspace_id))],
+      skipped,
+      workspace_ids: [...new Set(claimedRows.map(m => m.workspace_id))],
     });
   } catch (e) {
     console.error('[claim-membership]', e.message);

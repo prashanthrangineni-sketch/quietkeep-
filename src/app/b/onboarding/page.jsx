@@ -16,7 +16,7 @@ import { validateUpiId, parseUpiUri } from '@/lib/upi';
 import { decodeQrFromImageFile } from '@/lib/qr-decoder';
 import BizLanguageSettings from '@/components/biz/BizLanguageSettings';
 import { useBizLang } from '@/lib/hooks/useBizLang';
-import { readCustomerLangs, saveCustomerLangs, customerLangsColumnExists } from '@/lib/biz-lang';
+import { readCustomerLangs, customerLangsColumnExists } from '@/lib/biz-lang';
 
 const BIZ_TYPES = [
   { value: 'retail',        emoji: '🏪' },
@@ -280,6 +280,21 @@ export default function BizOnboardingPage() {
     }
   }
 
+  // Send shop details to the server; throws with the reason when not saved.
+  async function saveShop(url, payload) {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${accessToken}` },
+      body: JSON.stringify(payload),
+    });
+    const json = await res.json().catch(() => null);
+    if (res.ok && json?.data) return json;
+    const err = new Error(json?.error || `HTTP ${res.status}`);
+    if (res.status === 403) err.denied = true;
+    else if (res.status === 400 && json?.error) err.why = json.error;
+    throw err;
+  }
+
   async function finish() {
     if (!bizName.trim()) { setError(t('nameRequired')); return; }
 
@@ -297,7 +312,6 @@ export default function BizOnboardingPage() {
       const locationPayload = {
         lat: lat !== null && lat !== '' && !isNaN(lat) ? Number(lat) : null,
         lng: lng !== null && lng !== '' && !isNaN(lng) ? Number(lng) : null,
-        location_set_at: (lat !== null && lng !== null) ? (locationSetAt || new Date().toISOString()) : null,
         show_on_cart2save: showOnCart2Save,
         address: address.trim() || null,
         upi_id: cleanUpi || null,
@@ -311,27 +325,10 @@ export default function BizOnboardingPage() {
           gstin: gstin.trim() || null,
           phone: phone.trim() || null,
           ...locationPayload,
-          updated_at: new Date().toISOString(),
         };
 
-        // Call API endpoint to trigger server-side outbox queueing & RLS guards
-        if (accessToken) {
-          try {
-            await fetch('/api/business/workspace', {
-              method: 'POST',
-              headers: {
-                'Content-Type': 'application/json',
-                Authorization: `Bearer ${accessToken}`,
-              },
-              body: JSON.stringify(updateBody),
-            });
-          } catch (apiErr) {
-            console.error('[b/onboarding] API update error:', apiErr);
-          }
-        }
-
-        const { error: e } = await supabase.from('business_workspaces').update(updateBody).eq('id', wsId);
-        if (e) throw e;
+        // Saved only through the server, which checks every field.
+        await saveShop('/api/business/workspace', updateBody);
 
         await supabase.from('profiles').upsert({
           user_id: user.id,
@@ -348,40 +345,22 @@ export default function BizOnboardingPage() {
       } else {
         // INSERT new workspace
         const insertBody = {
-          owner_user_id: user.id,
           name: bizName.trim(),
           business_type: bizType,
           gstin: gstin.trim() || null,
           phone: phone.trim() || null,
           ...locationPayload,
         };
-        const { data: ws, error: e } = await supabase.from('business_workspaces').insert(insertBody).select('id').single();
-        if (e) throw e;
-
-        if (ws?.id) {
-          const ownerName =
-            (user.user_metadata?.full_name || '').trim() ||
-            bizName.trim() ||
-            'Owner';
-          const ownerPhone =
-            (phone.trim() || user.phone || '').replace(/^\+?91/, '') || null;
-          const { error: memberErr } = await supabase.from('business_members').insert({
-            workspace_id: ws.id,
-            user_id: user.id,
-            name: ownerName,
-            phone: ownerPhone,
-            email: user.email || null,
-            role: 'owner',
-            access_role: 'owner',
-            status: 'active',
-            date_of_joining: new Date().toISOString().slice(0, 10),
-          });
-          if (memberErr) console.error('[b/onboarding] owner member insert failed', memberErr);
-          // Customer languages picked during set-up. Saved on their own so a
-          // database without that column yet can never stop a shop being created.
-          if (custLangsAvailable && custLangs.join() !== 'en') {
-            await saveCustomerLangs(supabase, ws.id, custLangs);
-          }
+        // The server makes the shop and its owner's staff row together.
+        const made = await saveShop('/api/business/workspace/create', {
+          ...insertBody,
+          ...(custLangsAvailable && custLangs.join() !== 'en' ? { customer_languages: custLangs } : {}),
+        });
+        if (made.existing) {
+          // This account already has a shop: nothing new was saved. Open it.
+          setError(t('alreadyHaveShop', { name: made.data?.name || '' }));
+          setTimeout(() => window.location.reload(), 2500);
+          return;
         }
 
         await supabase.from('profiles').upsert({
@@ -400,7 +379,7 @@ export default function BizOnboardingPage() {
       }
     } catch (e) {
       console.error('[b/onboarding] save failed', e);
-      setError(t('failed'));
+      setError(e?.why ? t('failedWhy', { why: e.why }) : e?.denied ? t('notAllowed') : t('failed'));
     } finally {
       setSaving(false);
     }

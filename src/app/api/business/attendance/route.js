@@ -44,10 +44,25 @@ export async function POST(req) {
       }
     }
 
+    // The person must be on THIS shop's team (a member id from another shop
+    // would otherwise be accepted and logged here).
+    if (body.member_id) {
+      const { data: member } = await db
+        .from('business_members').select('workspace_id').eq('id', body.member_id).maybeSingle();
+      if (!member || member.workspace_id !== ctx.workspace.id) {
+        return Response.json({ error: 'Forbidden' }, { status: 403 });
+      }
+    }
+
     const { workspace_id: _ignore, ...safe } = body;
     const payload = { ...safe, workspace_id: ctx.workspace.id };
 
-    const { data, error } = await db.from('attendance_logs').upsert(payload).select().single();
+    // The attendance screen marks a person for a day: one row per person per
+    // day (attendance_logs has that rule), so a second tap updates the first.
+    const byDay = !body.id && body.member_id && body.log_date;
+    const { data, error } = await db.from('attendance_logs')
+      .upsert(payload, byDay ? { onConflict: 'workspace_id,member_id,log_date' } : undefined)
+      .select().single();
     if (error) return Response.json({ error: error.message }, { status: 500 });
     return Response.json({ data });
   } catch (e) {

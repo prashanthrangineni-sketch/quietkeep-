@@ -103,27 +103,11 @@ export default function BizNavbar() {
           .eq('workspace_id', ws.id)
           .eq('user_id', session.user.id)
           .maybeSingle();
-        if (!mine) {
-          const { data: prof } = await supabase
-            .from('profiles')
-            .select('full_name')
-            .eq('user_id', session.user.id)
-            .maybeSingle();
-          await supabase.from('business_members').insert({
-            workspace_id: ws.id,
-            user_id: session.user.id,
-            name:
-              (prof?.full_name || '').trim() ||
-              (session.user.user_metadata?.full_name || '').trim() ||
-              ws.name ||
-              'Owner',
-            phone: (session.user.phone || '').replace(/^\+?91/, '') || null,
-            email: session.user.email || null,
-            role: 'owner',
-            access_role: 'owner',
-            status: 'active',
-            date_of_joining: new Date().toISOString().slice(0, 10),
-          });
+        if (!mine && session.access_token) {
+          // Made on the server (the phone no longer writes staff rows).
+          fetch('/api/business/workspace/owner-row', {
+            method: 'POST', headers: { Authorization: `Bearer ${session.access_token}` },
+          }).catch(() => {});
         }
       }
     });

@@ -37,7 +37,7 @@ export default function JoinPage() {
           body: JSON.stringify({ token }),
         });
         const data = await res.json();
-        if (!res.ok) { setStatus('error'); setMsg(data.error ? { text: data.error } : { k: 'joinFailed' }); return; }
+        if (!res.ok) { setStatus('error'); setMsg(data.message || data.error ? { text: data.message || data.error } : { k: 'joinFailed' }); return; }
         document.cookie = 'qk_app_mode=business; path=/; max-age=2592000; SameSite=Lax';
         setStatus('done');
         setMsg({ k: 'joined' });

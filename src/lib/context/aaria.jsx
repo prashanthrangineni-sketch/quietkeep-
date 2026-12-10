@@ -52,7 +52,7 @@ import { nativeVoiceMayHoldMic, pauseNativeVoiceForTurn, resumeNativeVoiceSoon, 
 import { checkForNotices } from '@/lib/aaria-watch';
 import { isSpeaking, looksLikeSelfEcho } from '@/lib/barge-in';
 import { lastKnownPosition } from '@/lib/geo';
-import { isSosUtterance, triggerSOS } from '@/lib/sos';
+import { isSosUtterance, triggerSOS, emergencyCallNumber } from '@/lib/sos';
 import { getActiveRun, recordStep } from '@/lib/step-log';
 import { getDriveSpeedKmh } from '@/lib/drive-speed'; // DRV-02 speed gate
 import { understand as sharedBrainUnderstand, decide as sharedBrainDecide } from '@/lib/brain'; // AG-I3 shared brain v0
@@ -1143,16 +1143,27 @@ export function AariaProvider({ children }) {
             recordStep({
               heard_text: text,
               decided_action: 'sos',
-              action_level: 'pin',
-              asked_confirmation: true,
+              action_level: 'sos',          // SOS asks for nothing (safety rule)
+              asked_confirmation: false,
               result: 'sos_triggered',
             });
           } catch { }
         }
         const r = await triggerSOS('dock', { navigate: (p) => router.push(p) });
         if (r.path === 'native' && r.started) say('SOS. Ten seconds to cancel.');
-        else if (r.path === 'native') say('SOS is already running.');
+        else if (r.path === 'native' && r.reason === 'already_running') say('SOS is already running.');
+        else if (r.path === 'native') { say('SOS could not start. Opening Emergency.'); router.push('/emergency?sos=1'); }
         else say('Opening Emergency. Hold the red button.');
+        setTranscript(''); setInterim(''); setOpen(false);
+        return;
+      }
+
+      // An emergency number ("call 112", "call ambulance"): the dialler, now,
+      // with no fingerprint and no server (safety rule, 10 Dec 2026).
+      const emergencyNumber = emergencyCallNumber(text);
+      if (emergencyNumber) {
+        say(`Calling ${emergencyNumber.split('').join(' ')}.`);
+        try { window.location.href = `tel:${emergencyNumber}`; } catch { }
         setTranscript(''); setInterim(''); setOpen(false);
         return;
       }

@@ -11,6 +11,8 @@
 // answer of its own.
 
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { setEmergencyCountdown, EMERGENCY_Z } from '@/lib/emergency-active';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/context/auth';
 import useAndroidBack from '@/lib/useAndroidBack';
@@ -34,6 +36,13 @@ export default function RideSafetyPage() {
   const [status, setStatus]       = useState('');
   const [sensorOk, setSensorOk]   = useState(null);
   const [countdown, setCountdown] = useState(null);
+  // While the crash countdown is up, the app lock must not put the
+  // fingerprint prompt over it.
+  const countdownUp = countdown !== null;
+  useEffect(() => {
+    setEmergencyCountdown('ride', countdownUp);
+    return () => setEmergencyCountdown('ride', false);
+  }, [countdownUp]);
   const [isDrill, setIsDrill]     = useState(false);
   const [outcome, setOutcome]     = useState(null);
   const [lastEvents, setLastEvents] = useState([]);
@@ -403,9 +412,12 @@ export default function RideSafetyPage() {
         )}
       </div>
 
-      {countdown !== null && (
-        <div style={{
-          position: 'fixed', inset: 0, zIndex: 9999, background: isDrill ? 'rgba(37,99,235,0.97)' : 'rgba(220,38,38,0.97)',
+      {/* The crash countdown is drawn straight on the page body, ABOVE the app
+          lock (the app itself is hidden and untouchable while locked), so
+          "I'm okay" can always be tapped. It shows no personal data. */}
+      {countdown !== null && typeof document !== 'undefined' && createPortal(
+        <div data-testid="ride-countdown" style={{
+          position: 'fixed', inset: 0, zIndex: EMERGENCY_Z, background: isDrill ? 'rgba(37,99,235,0.97)' : 'rgba(220,38,38,0.97)',
           display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: 24, textAlign: 'center',
         }}>
           <div style={{ color: '#fff', fontSize: 26, fontWeight: 800 }}>
@@ -423,7 +435,8 @@ export default function RideSafetyPage() {
             style={{ marginTop: 12, width: '100%', maxWidth: 360, padding: '16px', borderRadius: 14, border: '2px solid #fff', background: 'transparent', color: '#fff', fontSize: 17, fontWeight: 700 }}>
             {isDrill ? 'Finish the test now' : 'Send help now'}
           </button>
-        </div>
+        </div>,
+        document.body
       )}
       <NavbarClient />
     </>

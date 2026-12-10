@@ -19,6 +19,11 @@ const SOS_PHRASES = new Set([
   // English
   'sos', 'emergency', 'help', 'help me', 'help me please', 'i need help', 'save me', 'send help', 'call for help',
   'aaria sos', 'aaria emergency', 'aaria help', 'aaria help me',
+  's o s', 'sos please', 'sos sos', 'please help me', 'please help', 'someone help me', 'somebody help me', 'help help',
+  'bachao bachao', 'koi bachao', 'कोई बचाओ', 'बचाओ बचाओ',
+  // Commands to start it (the same list for the dock and Drive Mode)
+  'send sos', 'sos now', 'start sos', 'call sos', 'trigger sos', 'sos alert', 'send sos alert', 'aaria send sos',
+  'sos bhejo', 'sos karo', 'sos pampu', 'sos pampandi', 'एसओएस भेजो',
   // Hindi (Devanagari + romanised)
   'bachao', 'mujhe bachao', 'madad', 'madad karo', 'mujhe madad chahiye', 'emergency hai', 'help karo',
   'बचाओ', 'मुझे बचाओ', 'मदद', 'मदद करो', 'मुझे मदद चाहिए', 'इमरजेंसी', 'आपातकाल', 'इमरजेंसी है',
@@ -36,12 +41,38 @@ export function normaliseUtterance(text) {
     .replace(/^(?:hey|hi|hello|ok|okay) /u, '');
 }
 
+// "Call 112", "call ambulance": the person asks for an emergency number. It
+// goes straight to the phone's dialler with the number filled in, on the
+// phone, before the server - never through the "unknown number needs a
+// fingerprint" rule (safety rule, 10 Dec 2026). Whole utterance only, as above.
+const EMERGENCY_CALLS = [
+  [/^(?:call|dial|phone)\s+(?:112|1 1 2|one one two)$/, '112'],
+  [/^(?:call|dial|phone)\s+(?:an?\s+|the\s+)?ambulance$|^(?:call|dial)\s+(?:108|1 0 8)$/, '108'],
+  [/^(?:call|dial|phone)\s+(?:the\s+)?police$|^(?:call|dial)\s+(?:100|1 0 0)$/, '112'],
+  [/^(?:call|dial|phone)\s+(?:the\s+)?fire(?:\s+brigade)?$|^(?:call|dial)\s+(?:101|1 0 1)$/, '101'],
+  [/^(?:call|dial)\s+(?:women(?:'s)?\s+helpline|1091)$/, '1091'],
+  [/^(?:112|ambulance|police)\s+(?:ko\s+)?(?:call|phone)\s*(?:karo|kijiye|cheyyi|cheyyandi)$/, null],
+  [/^ambulance\s+bulao$|^एम्बुलेंस\s+बुलाओ$|^అంబులెన్స్\s+పిలవండి$/, '108'],
+  [/^police\s+bulao$|^पुलिस\s+बुलाओ$|^పోలీసులను\s+పిలవండి$/, '112'],
+];
+
+/** The emergency number a whole utterance asks to call, or null. */
+export function emergencyCallNumber(text) {
+  const t = normaliseUtterance(text);
+  if (!t || t.split(' ').length > 5) return null;
+  for (const [re, num] of EMERGENCY_CALLS) {
+    if (re.test(t)) return num || (/ambulance/.test(t) ? '108' : '112');
+  }
+  return null;
+}
+
 /** True only when the WHOLE utterance is an SOS phrase. */
 export function isSosUtterance(text) {
   const t = normaliseUtterance(text);
   if (!t) return false;
-  if (t.split(' ').length > 4) return false;
-  return SOS_PHRASES.has(t);
+  if (t.split(' ').length > 5) return false;
+  // "aaria sos now", "aaria bachao": the wake name in front does not matter.
+  return SOS_PHRASES.has(t) || SOS_PHRASES.has(t.replace(/^(?:aaria|aria|ariya) /u, ''));
 }
 
 function plugin() {

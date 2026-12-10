@@ -13,6 +13,8 @@ import { speak, cancelSpeech } from '@/components/VoiceTalkback';
 //   mode on Capacitor WebView where speechSynthesis has no voices loaded.
 
 import { useState, useEffect, useRef } from 'react';
+import { useRouter } from 'next/navigation';
+import { triggerSOS, isSosUtterance, emergencyCallNumber } from '@/lib/sos';
 import { onLeaveApp } from '@/lib/on-leave-app';
 import { supabase } from '@/lib/supabase';
 import { isNavigationRequest, extractDestination, navigationUrl } from '@/lib/intent-executor';
@@ -44,6 +46,17 @@ function drivespeak(text, onEnd) {
 }
 
 export default function DriveModePage() {
+  const router = useRouter();
+  // SOS starts at once, never after speech and never by reloading the page:
+  // a reload re-runs the app lock, and SOS must never wait for a fingerprint
+  // (safety rule, 10 Dec 2026). On the phone: the native countdown + SMS. On
+  // the web: the Emergency screen, opened in place.
+  async function startDriveSos() {
+    const r = await triggerSOS('drive', { navigate: (p) => router.push(p) });
+    if (r.path === 'native' && r.started) drivespeak('S O S. Ten seconds to cancel.');
+    else if (r.path === 'native' && r.reason === 'already_running') drivespeak('S O S is already running.');
+    else if (r.path === 'native') { drivespeak('S O S could not start. Calling 1 1 2.'); try { window.location.href = 'tel:112'; } catch { } }
+  }
   const { user, accessToken, loading: authLoading } = useAuth();
   useAndroidBack();
   const [keeps, setKeeps] = useState([]);
@@ -445,6 +458,16 @@ export default function DriveModePage() {
   }
 
   function handleVoiceCommand(cmd) {
+    // SOS and emergency numbers first, before maps or contacts (safety rule).
+    // The same whole-phrase list as the dock ("sos", "send sos", "help me",
+    // "bachao"...). A question or "cancel sos" that only mentions it does not count.
+    if (isSosUtterance(cmd)) { startDriveSos(); return; }
+    const emergencyNumber = emergencyCallNumber(cmd);
+    if (emergencyNumber) {
+      drivespeak(`Calling ${emergencyNumber.split('').join(' ')}.`);
+      try { window.location.href = `tel:${emergencyNumber}`; } catch { }
+      return;
+    }
     // "navigate to X" / "set location to X" / "take me to X" → start the route.
     // Previously every Maps command opened the bare map with no destination.
     const destination = isNavigationRequest(cmd) ? extractDestination(cmd) : '';
@@ -494,8 +517,6 @@ export default function DriveModePage() {
       recordUpkeep({ event: 'fuel', litres: litres || null, amountRupees: rupees || null });
     } else if (/(service|serviced|servicing)/.test(cmd) && /(done|finished|complete|over)/.test(cmd)) {
       recordUpkeep({ event: 'service' });
-    } else if (cmd.includes('sos')) {
-      drivespeak('S O S activated.', () => { window.location.href = '/emergency'; });
     } else if (cmd.includes('save last 60') || cmd.includes('save 60') || cmd.includes('black box') || cmd.includes('save record')) {
       drivespeak('Saving. Recording fifteen more seconds.');
       freezeBlackbox('voice_save').then((r) => {
@@ -566,7 +587,7 @@ export default function DriveModePage() {
     { icon: speaking ? '🔊' : '📋', label: speaking ? 'Reading…' : 'Read Keep', color: '#fbbf24', bg: 'rgba(251,191,36,0.15)',
       action: readNextKeep },
     { icon: '🆘', label: 'SOS', color: '#f87171', bg: 'rgba(248,113,113,0.18)',
-      action: () => { drivespeak('S O S activated.', () => { window.location.href = '/emergency'; }); } },
+      action: () => { startDriveSos(); } },
     { icon: '🏠', label: 'Home', color: '#94a3b8', bg: 'rgba(148,163,184,0.1)',
       action: () => { drivespeak('Leaving drive mode.', () => { window.location.href = '/dashboard'; }); } },
   ];

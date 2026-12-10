@@ -59,7 +59,7 @@ export default function KotPrintPage() {
           <h1>KOT {d.ticket.kot_no}</h1>
           {d.ticket.order_cancelled && <h1 data-testid="kot-order-cancelled">*** {t('orderCancelled')} ***</h1>}
           <div className="row"><span>{t('table')}</span><b>{d.ticket.table || t('tableGone')}</b></div>
-          <div className="row"><span>{bizDate(d.ticket.created_at, lang)}</span><span>{bizTime(d.ticket.created_at, lang)}</span></div>
+          <div className="row"><span>{bizDate(d.ticket.kot_date, lang, { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })}</span><span>{bizTime(d.ticket.created_at, lang)}</span></div>
           <hr />
           {d.ticket.lines.map((l) => (
             <div key={l.id} style={{ padding: '2px 0', textDecoration: l.cancelled ? 'line-through' : 'none' }}>

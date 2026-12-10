@@ -106,6 +106,7 @@ export default function KitchenPage() {
                       {l.note && <div style={{ fontSize: 13, color: '#b45309' }}>{l.note}</div>}
                     </div>
                   ))}
+                  {k.lines_cut && <p role="alert" data-testid="kitchen-lines-cut" style={{ color: '#b91c1c', fontSize: 13 }}>{t('linesCut')}</p>}
                   <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
                     <button type="button" onClick={() => ready(k)} disabled={!!busy} data-testid="kitchen-ready"
                       style={{ flex: 1, padding: 12, borderRadius: 10, border: 'none', background: k.order_cancelled ? '#6b7280' : '#10b981', color: '#fff', fontWeight: 800, fontSize: 15 }}>
@@ -119,11 +120,16 @@ export default function KitchenPage() {
             {data.ready.length > 0 && (
               <section style={{ marginTop: 20 }}>
                 <h2 style={{ fontSize: 15, color: 'var(--text-muted)' }}>{t('readyRecently')}</h2>
-                {data.ready.map((k) => (
-                  <div key={k.id} style={{ fontSize: 14, padding: '4px 0', color: 'var(--text-muted)' }}>
-                    KOT {k.kot_no} · {k.table || t('tableGone')} · {bizTime(k.ready_at, lang)}
-                  </div>
-                ))}
+                {data.ready.map((k) => {
+                  // Changed after it was sent (a quantity, or the order cancelled): say so, so the cook looks.
+                  const changed = k.order_cancelled || k.lines.some((l) => l.now != null);
+                  return (
+                    <div key={k.id} style={{ fontSize: 14, padding: '4px 0', color: 'var(--text-muted)' }}>
+                      <Link href={`/b/kitchen/ticket/${k.id}`} style={{ color: 'inherit' }}>KOT {k.kot_no} · {k.table || t('tableGone')} · {bizTime(k.ready_at, lang)}</Link>
+                      {changed && <span data-testid="kitchen-ready-changed" style={{ marginLeft: 6, background: '#fde68a', color: '#000', fontWeight: 800, padding: '0 6px', borderRadius: 6 }}>{k.order_cancelled ? t('orderCancelled') : t('changedSinceReady')}</span>}
+                    </div>
+                  );
+                })}
               </section>
             )}
           </>

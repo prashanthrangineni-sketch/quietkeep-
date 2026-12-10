@@ -120,11 +120,30 @@ export default function TableOrderPage() {
   const setQty = (line, qty) => (qty <= 0
     ? send('PATCH', { line_id: line.id, cancel: true })
     : send('PATCH', { line_id: line.id, from: Number(line.quantity), quantity: Math.round(qty * 1000) / 1000 }));
+  // Did a ticket whose answer was lost get made? { id, no } if yes, 'none' if
+  // not, 'unknown' if that cannot be told right now.
+  async function lookTicket(id) {
+    try {
+      const res = await fetch(`/api/business/kitchen?ticket_id=${encodeURIComponent(id)}`, { headers: { Authorization: `Bearer ${accessToken}` }, cache: 'no-store' });
+      const json = await res.json().catch(() => null);
+      if (res.ok && json?.ticket) return { id: json.ticket.id, no: json.ticket.kot_no };
+      if (res.status === 404 && json?.error === 'ticket_not_found') return 'none';
+      return 'unknown';
+    } catch { return 'unknown'; }
+  }
   async function sendToKitchen() {
     if (!st?.order || busy) return;
-    const ticketId = kot?.pendingId || newLineId();
     setBusy(true); setKotMsg('');
+    let ticketId = kot?.pendingId || null;
+    let unsure = false;
     try {
+      // An earlier tap whose answer was lost: if its ticket was made, the
+      // dishes now waiting are newer ones and need a ticket of their own.
+      if (ticketId) {
+        const was = await lookTicket(ticketId);
+        if (was && was.no) { setKot({ id: was.id, no: was.no }); ticketId = null; }
+      }
+      ticketId = ticketId || newLineId();
       const res = await fetch('/api/business/kitchen', {
         method: 'POST',
         headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
@@ -136,23 +155,31 @@ export default function TableOrderPage() {
         // "already": this ticket was made by an earlier tap whose answer was lost.
         // Dishes added since stay new, and the send button shows again for them.
         setKotMsg(t(json.already ? 'kotAlready' : 'kotSent', { no: json.kot_no }));
+      } else if (res.status === 401) {
+        setKot(null); setKotMsg(t('signedOut'));
       } else if (res.status < 500 && typeof json?.error === 'string') {
         setKot(null);
         setKotMsg(json.error === 'kitchen_not_ready' ? t('kitchenNotReady')
+          : json.error === 'ticket_id_taken' ? t('kotUnknown')
           : json.error === 'nothing_to_send' ? t('nothingToSend')
           : json.error === 'order_closed' ? t('orderClosed')
           : res.status === 403 ? t('notAllowed') : t('serverError'));
       } else if (res.status === 503 && json?.error === 'kitchen_not_ready') {
         setKot(null); setKotMsg(t('kitchenNotReady'));
       } else {
-        setKot({ pendingId: ticketId }); setKotMsg(t('kotUnknown'));
+        unsure = true;
       }
     } catch {
-      setKot({ pendingId: ticketId }); setKotMsg(t('kotUnknown'));
-    } finally {
-      setBusy(false);
-      await load();
+      unsure = true;
     }
+    if (unsure) {
+      // Ask once more whether the ticket was made, so the waiter is not left guessing.
+      const was = await lookTicket(ticketId);
+      if (was && was.no) { setKot({ id: was.id, no: was.no }); setKotMsg(t('kotSent', { no: was.no })); }
+      else { setKot({ pendingId: ticketId }); setKotMsg(was === 'none' ? t('kotNotSent') : t('kotUnknown')); }
+    }
+    setBusy(false);
+    await load();
   }
 
   async function cancelOrder() {
@@ -221,7 +248,10 @@ export default function TableOrderPage() {
                 )}
                 {kotMsg && (
                   <p role="status" style={{ margin: '8px 0 0', fontSize: 14 }}>
-                    {kotMsg}{' '}
+                    {/* Still unsure, and no dish left to send: the dishes went, so
+                        "tap again" would point at a button that is not there. */}
+                    {kot?.pendingId && newCount === 0 ? t('kotCheckKitchen') : kotMsg}{' '}
+                    {kot?.pendingId && newCount === 0 && <Link href="/b/kitchen" data-testid="open-kitchen" style={{ color: G, fontWeight: 700 }}>{t('openKitchen')}</Link>}
                     {kot?.id && <Link href={`/b/kitchen/ticket/${kot.id}`} data-testid="print-kot" style={{ color: G, fontWeight: 700 }}>{t('printKot')}</Link>}
                   </p>
                 )}

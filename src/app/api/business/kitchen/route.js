@@ -14,7 +14,9 @@ import { createWriteClient } from '@/lib/supabase-bearer';
 import { UUID } from '@/lib/table-orders';
 import { kitchenMissing, ticketView } from '@/lib/kitchen-tickets';
 
-const OPEN_LIMIT = 200;
+const OPEN_LIMIT = 60;          // open tickets shown at once; the screen says when there are more
+const LINE_BATCH = 3;
+const ROW_CAP = 1000;
 const NOT_READY = () => Response.json({ error: 'kitchen_not_ready', message: 'Kitchen tickets need a database update first.' }, { status: 503 });
 const REFUSALS = { order_not_found: 404, ticket_not_found: 404, order_closed: 409, nothing_to_send: 409, ticket_id_taken: 409 };
 class DbError extends Error { constructor(e) { super(e?.message || 'db'); this.db = e; } }
@@ -42,12 +44,20 @@ async function withLines(db, wsId, tickets) {
   if (!tickets.length) return [];
   const ids = tickets.map((t) => t.id);
   const tableIds = [...new Set(tickets.map((t) => t.table_id))];
-  const lines = must(await db.from('business_table_order_items').select('id,ticket_id,name,quantity,sent_quantity,note,status,created_at')
-    .eq('workspace_id', wsId).in('ticket_id', ids).order('created_at', { ascending: true }).limit(1000));
+  // A ticket holds at most one order's dishes (300 in use), so three tickets
+  // at a time stay under the 1000-row reply limit. If a batch still fills
+  // it, the reply says some dishes are not shown instead of hiding them.
+  const batches = [];
+  for (let i = 0; i < ids.length; i += LINE_BATCH) batches.push(ids.slice(i, i + LINE_BATCH));
+  const parts = await Promise.all(batches.map(async (b) => must(await db.from('business_table_order_items')
+    .select('id,ticket_id,name,quantity,sent_quantity,note,status,created_at')
+    .eq('workspace_id', wsId).in('ticket_id', b).order('created_at', { ascending: true }).limit(ROW_CAP)) || []));
+  const lines = parts.flat();
+  const cut = new Set(parts.flatMap((p, i) => (p.length >= ROW_CAP ? batches[i] : [])));
   const tables = must(await db.from('business_tables').select('id,name').eq('workspace_id', wsId).in('id', tableIds).limit(1000));
   const orderIds = [...new Set(tickets.map((t) => t.order_id))];
   const orders = must(await db.from('business_table_orders').select('id,status').eq('workspace_id', wsId).in('id', orderIds).limit(1000));
-  return tickets.map((t) => ticketView(t, lines || [], tables || [], orders || []));
+  return tickets.map((t) => ({ ...ticketView(t, lines, tables || [], orders || []), ...(cut.has(t.id) ? { lines_cut: true } : {}) }));
 }
 
 export async function GET(req) {

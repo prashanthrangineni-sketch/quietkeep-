@@ -140,6 +140,12 @@ const tickets = () => mockDb.tables.business_kitchen_tickets;
   const one4 = await call('GET', undefined, `?ticket_id=${U(602)}`);
   check('a cancelled order is marked on the kitchen screen and on the printed ticket', g3.json.tickets.find((k) => k.id === U(602))?.order_cancelled === true && one4.json.ticket.order_cancelled === true);
   ord.status = was; dosa.quantity = sentQ;
+  // A ticket with more dishes than one reply can carry says so, instead of hiding them.
+  for (let i = 0; i < 1000; i++) items().push({ id: `bulk${i}`, workspace_id: tickets()[1].workspace_id, order_id: tickets()[1].order_id, ticket_id: U(602), name: `Bulk ${i}`, quantity: 1, sent_quantity: 1, status: 'cancelled', created_at: new Date(Date.now() + 5000 + i).toISOString() });
+  const g4 = await call('GET');
+  const k602 = g4.json.tickets.find((k) => k.id === U(602));
+  check('a ticket whose dishes do not fit in one reply is marked, not shown short', k602?.lines_cut === true && g4.json.tickets.filter((k) => k.lines_cut).length <= 3);
+  mockDb.tables.business_table_order_items = items().filter((l) => !String(l.id).startsWith('bulk'));
   mockDb.mockUser = { id: 'u9', email: 'other@example.com' };
   const other = await call('GET', undefined, `?ticket_id=${U(602)}`);
   const otherReady = await call('PATCH', { ticket_id: U(602) });
@@ -181,20 +187,22 @@ const tickets = () => mockDb.tables.business_kitchen_tickets;
     && /revoke insert, update, delete, truncate on public\.business_kitchen_tickets from anon, authenticated/.test(sql)
     && (sql.match(/from public, anon, authenticated;/g) || []).length === 2);
   const order = fs.readFileSync(new URL('../src/app/b/tables/[id]/page.jsx', import.meta.url), 'utf8');
-  check('an unclear send keeps its ticket id, so "send again" never makes a second ticket', /const ticketId = kot\?\.pendingId \|\| newLineId\(\);/.test(order) && /setKot\(\{ pendingId: ticketId \}\)/.test(order));
+  check('an unclear send keeps its ticket id, so "send again" never makes a second ticket', /let ticketId = kot\?\.pendingId \|\| null;/.test(order) && /ticketId = ticketId \|\| newLineId\(\);/.test(order) && /setKot\(\{ pendingId: ticketId \}\)/.test(order));
   const kitchen = fs.readFileSync(new URL('../src/app/b/kitchen/page.jsx', import.meta.url), 'utf8');
   check('the kitchen screen refreshes itself and says when a refresh failed', /setInterval\(load, REFRESH_MS\)/.test(kitchen) && /data-testid="kitchen-stale"/.test(kitchen));
   const more = fs.readFileSync(new URL('../src/app/b/more/page.jsx', import.meta.url), 'utf8');
   check('a lost answer then "send again" says the ticket was already sent, not "sent"', /t\(json\.already \? 'kotAlready' : 'kotSent'/.test(order));
   check('a cancelled order shows a red "do not make" banner and the button says Clear', /data-testid="kitchen-order-cancelled"/.test(kitchen) && /t\('clear'\)/.test(kitchen) && /data-testid="kitchen-changed"/.test(kitchen));
-  check('the kitchen list says when tickets beyond the first 200 are hidden', /data-testid="kitchen-more"/.test(kitchen));
+  check('after a lost answer the screen asks the server whether the ticket was made, and never says "tap again" with no button', /async function lookTicket\(id\)/.test(order) && /kot\?\.pendingId && newCount === 0 \? t\('kotCheckKitchen'\)/.test(order) && /if \(was && was\.no\) \{ setKot\(\{ id: was\.id, no: was\.no \}\); ticketId = null; \}/.test(order));
+  check('a ticket changed or cancelled after "Ready" is flagged in the ready list', /data-testid="kitchen-ready-changed"/.test(kitchen) && /data-testid="kitchen-lines-cut"/.test(kitchen));
+  check('the kitchen list says when tickets beyond the first ones are hidden', /data-testid="kitchen-more"/.test(kitchen));
   const printPage = fs.readFileSync(new URL('../src/app/b/kitchen/ticket/[id]/page.jsx', import.meta.url), 'utf8');
   check('the print page sends a signed-out user to sign in and tells staff without access', /res\.status === 401\) \{ router\.replace\('\/biz-login'\)/.test(printPage) && /setState\('no_access'\)/.test(printPage));
   check('the sent quantity is kept, and a retry waiting on the lock answers "already"', /sent_quantity = quantity/.test(sql) && (sql.match(/return jsonb_build_object\('status', 'already', 'ticket_id'/g) || []).length === 2);
   check('the More menu shows Kitchen for restaurants', /href: '\/b\/kitchen'/.test(more));
   const pages = ['../src/app/b/kitchen/page.jsx', '../src/app/b/kitchen/ticket/[id]/page.jsx'].map((f) => fs.readFileSync(new URL(f, import.meta.url), 'utf8')).join('\n');
   const keys = new Set([...pages.matchAll(/\bt\('(\w+)'/g)].map((m) => m[1]).concat([...more.matchAll(/\btk\('(\w+)'/g)].map((m) => m[1])));
-  const orderKeys = ['kotAlready', 'sendKitchen', 'sendKitchenAgain', 'kotSent', 'kotUnknown', 'kitchenNotReady', 'nothingToSend', 'printKot'];
+  const orderKeys = ['kotNotSent', 'kotCheckKitchen', 'openKitchen', 'signedOut', 'kotAlready', 'sendKitchen', 'sendKitchenAgain', 'kotSent', 'kotUnknown', 'kitchenNotReady', 'nothingToSend', 'printKot'];
   for (const lang of ['en', 'te', 'hi']) {
     const w = (await import(`../src/lib/biz-words/${lang}.js`)).default;
     const miss = [...keys].filter((k) => !w.kitchen?.[k]).concat(orderKeys.filter((k) => !w.tableOrder?.[k]));

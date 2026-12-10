@@ -1331,6 +1331,7 @@ console.log('\n--- 5. Testing POST /api/business/dunning (Shared caps & window) 
     phone: '+919876543210'
   });
   mockDb.tables.business_ledger.push({
+    entry_type: 'credit',
     id: 'led_opted',
     workspace_id: 'ws_dun',
     party_name: 'Sharma Ji',
@@ -1369,6 +1370,7 @@ console.log('\n--- 5. Testing POST /api/business/dunning (Shared caps & window) 
     whatsapp_opted_in: true
   });
   mockDb.tables.business_ledger.push({
+    entry_type: 'credit',
     id: 'led_capped',
     workspace_id: 'ws_dun',
     party_name: 'Ramesh',
@@ -1418,6 +1420,7 @@ console.log('\n--- 5. Testing POST /api/business/dunning (Shared caps & window) 
     whatsapp_opted_in: true
   });
   mockDb.tables.business_ledger.push({
+    entry_type: 'credit',
     id: 'led_ok_1',
     workspace_id: 'ws_dun',
     party_name: 'Suresh',
@@ -1463,6 +1466,7 @@ console.log('\n--- 5. Testing POST /api/business/dunning (Shared caps & window) 
     whatsapp_opted_in: true
   });
   mockDb.tables.business_ledger.push({
+    entry_type: 'credit',
     id: 'led_err_1',
     workspace_id: 'ws_dun',
     party_name: 'Ramesh',

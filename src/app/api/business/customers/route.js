@@ -38,7 +38,9 @@ export async function POST(req) {
       }
     }
 
-    const { workspace_id: _ignore, ...safe } = body;
+    // The balance and business total change only through the khata
+    // (/api/business/khata), so every change has an entry behind it.
+    const { workspace_id: _ignore, outstanding_balance: _b, total_business: _t, last_transaction_date: _d, ...safe } = body;
     const payload = { ...safe, workspace_id: ctx.workspace.id };
     if (payload.phone) {
       payload.phone = normalizePhoneNumber(payload.phone);

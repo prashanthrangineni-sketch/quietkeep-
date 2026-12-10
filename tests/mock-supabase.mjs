@@ -171,8 +171,9 @@ function createQueryBuilder(table) {
         if (mockDb.failInserts.has(table)) {
           return { data: null, error: { message: `RLS error: no INSERT policy on ${table}` } };
         }
-        if (isUpsert && upsertOpts.onConflict) {
-          const conflictKeys = upsertOpts.onConflict.split(',').map(s => s.trim());
+        // Like PostgREST: an upsert with no onConflict matches on the primary key.
+        if (isUpsert && (upsertOpts.onConflict || insertData.every(r => r.id))) {
+          const conflictKeys = (upsertOpts.onConflict || 'id').split(',').map(s => s.trim());
           const results = [];
           for (const row of insertData) {
             const existingIdx = tbl.findIndex(r => conflictKeys.every(k => r[k] === row[k]));

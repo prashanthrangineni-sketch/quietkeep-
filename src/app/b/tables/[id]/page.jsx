@@ -28,6 +28,10 @@ export default function TableOrderPage() {
   const [retry, setRetry] = useState(null);      // a line that did not reach the server: sent again with the SAME id
   const [q, setQ] = useState('');
   const [custom, setCustom] = useState(null);    // { name, price } for a dish typed by hand
+  // Kitchen (part 3): a send keeps its ticket id until it is known to have
+  // arrived, so "Send again" never makes a second ticket.
+  const [kot, setKot] = useState(null);           // { pendingId } while unsure, { no, id } once sent
+  const [kotMsg, setKotMsg] = useState('');
 
   const call = useCallback(async (method, payload, query = '') => {
     const res = await fetch(`${API}${query}`, {
@@ -116,6 +120,68 @@ export default function TableOrderPage() {
   const setQty = (line, qty) => (qty <= 0
     ? send('PATCH', { line_id: line.id, cancel: true })
     : send('PATCH', { line_id: line.id, from: Number(line.quantity), quantity: Math.round(qty * 1000) / 1000 }));
+  // Did a ticket whose answer was lost get made? { id, no } if found yet,
+  // otherwise 'none' or 'unknown' (neither proves it was not sent).
+  async function lookTicket(id) {
+    try {
+      const res = await fetch(`/api/business/kitchen?ticket_id=${encodeURIComponent(id)}`, { headers: { Authorization: `Bearer ${accessToken}` }, cache: 'no-store' });
+      const json = await res.json().catch(() => null);
+      if (res.ok && json?.ticket) return { id: json.ticket.id, no: json.ticket.kot_no };
+      if (res.status === 404 && json?.error === 'ticket_not_found') return 'none';
+      return 'unknown';
+    } catch { return 'unknown'; }
+  }
+  async function sendToKitchen() {
+    if (!st?.order || busy) return;
+    setBusy(true); setKotMsg('');
+    // After a lost answer the same ticket id is sent again: the server either
+    // makes that ticket now or answers "already" with its number (it waits if
+    // the first send is still running). Dishes added since stay new, and the
+    // button then shows again for them with a fresh ticket id.
+    let ticketId = kot?.pendingId || null;
+    let unsure = false;
+    try {
+      ticketId = ticketId || newLineId();
+      const res = await fetch('/api/business/kitchen', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ order_id: st.order.id, ticket_id: ticketId }),
+      });
+      const json = await res.json().catch(() => null);
+      if (res.ok && json?.ok) {
+        setKot({ id: json.ticket_id, no: json.kot_no });
+        // "already": this ticket was made by an earlier tap whose answer was lost.
+        // Dishes added since stay new, and the send button shows again for them.
+        setKotMsg(t(json.already ? 'kotAlready' : 'kotSent', { no: json.kot_no }));
+      } else if (res.status === 401) {
+        setKot(null); setKotMsg(t('signedOut'));
+      } else if (res.status < 500 && typeof json?.error === 'string') {
+        setKot(null);
+        setKotMsg(json.error === 'kitchen_not_ready' ? t('kitchenNotReady')
+          : json.error === 'ticket_id_taken' ? t('serverError')
+          : json.error === 'nothing_to_send' ? (kot?.pendingId ? t('kotCheckKitchen') : t('nothingToSend'))
+          : json.error === 'order_closed' ? t('orderClosed')
+          : res.status === 403 ? t('notAllowed') : t('serverError'));
+      } else if (res.status === 503 && json?.error === 'kitchen_not_ready') {
+        setKot(null); setKotMsg(t('kitchenNotReady'));
+      } else {
+        unsure = true;
+      }
+    } catch {
+      unsure = true;
+    }
+    if (unsure) {
+      // Ask once whether the ticket was made. "Not found" is not proof it was
+      // not sent (the first send may still be running), so only a found
+      // ticket changes the message; otherwise the same ticket id is kept.
+      const was = await lookTicket(ticketId);
+      if (was && was.no) { setKot({ id: was.id, no: was.no }); setKotMsg(t('kotSent', { no: was.no })); }
+      else { setKot({ pendingId: ticketId }); setKotMsg(t('kotUnknown')); }
+    }
+    setBusy(false);
+    await load();
+  }
+
   async function cancelOrder() {
     if (!st?.order || !window.confirm(t('cancelConfirm', { name: st.table.name }))) return;
     await send('DELETE', { order_id: st.order.id });
@@ -127,6 +193,7 @@ export default function TableOrderPage() {
     return (s ? all.filter((i) => i.name.toLowerCase().includes(s)) : all).slice(0, 60);
   }, [st, q]);
   const live = (st?.lines || []).filter((l) => l.status !== 'cancelled');
+  const newCount = live.filter((l) => l.status === 'new').length;
 
   const btn = { padding: '8px 12px', borderRadius: 10, border: '1px solid var(--border)', background: 'var(--surface)', color: 'var(--text)', fontSize: 16, minWidth: 40 };
   const input = { width: '100%', padding: 12, borderRadius: 10, border: '1px solid var(--border)', background: 'var(--surface)', color: 'var(--text)', fontSize: 16, boxSizing: 'border-box' };
@@ -170,6 +237,26 @@ export default function TableOrderPage() {
                 <span>{t('total')}</span><span data-testid="order-total">{inr(st.total)}</span>
               </div>
             </section>
+
+            {st.order && (newCount > 0 || kotMsg) && (
+              <section data-testid="kitchen-send" style={{ margin: '0 0 18px' }}>
+                {newCount > 0 && (
+                  <button type="button" onClick={sendToKitchen} disabled={busy} data-testid="send-kitchen"
+                    style={{ ...btn, width: '100%', padding: 14, background: '#b45309', color: '#fff', border: 'none', fontWeight: 800 }}>
+                    {kot?.pendingId ? t('sendKitchenAgain') : t('sendKitchen', { n: newCount })}
+                  </button>
+                )}
+                {kotMsg && (
+                  <p role="status" style={{ margin: '8px 0 0', fontSize: 14 }}>
+                    {/* Still unsure, and no dish left to send: the dishes went, so
+                        "tap again" would point at a button that is not there. */}
+                    {kot?.pendingId && newCount === 0 ? t('kotCheckKitchen') : kotMsg}{' '}
+                    {kot?.pendingId && newCount === 0 && <Link href="/b/kitchen" data-testid="open-kitchen" style={{ color: G, fontWeight: 700 }}>{t('openKitchen')}</Link>}
+                    {kot?.id && <Link href={`/b/kitchen/ticket/${kot.id}`} data-testid="print-kot" style={{ color: G, fontWeight: 700 }}>{t('printKot')}</Link>}
+                  </p>
+                )}
+              </section>
+            )}
 
             <section>
               <h2 style={{ fontSize: 16, margin: '0 0 8px' }}>{t('addDish')}</h2>

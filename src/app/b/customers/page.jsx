@@ -5,6 +5,7 @@ import { useAuth } from '@/lib/context/auth';
 import { useState, useEffect, useCallback } from 'react';
 import { supabase } from '@/lib/supabase';
 import BizNavbar from '@/components/biz/BizNavbar';
+import KhataPanel from '@/components/biz/KhataPanel';
 import { normalizePhoneNumber } from '@/lib/business-limits';
 import { useBizLang, useCustomerLang } from '@/lib/hooks/useBizLang';
 import { inr, bizDate, bizT } from '@/lib/biz-lang';
@@ -98,10 +99,15 @@ export default function CustomersPage() {
     setSelected(null);
   }
 
+  // The khata panel reports the balance after each entry; keep the list in step.
+  const setBalance = useCallback((id, balance) => {
+    setCustomers(prev => prev.map(c => (c.id === id && Number(c.outstanding_balance) !== balance) ? { ...c, outstanding_balance: balance } : c));
+  }, []);
+
   const filtered = customers.filter(c =>
     c.name.toLowerCase().includes(search.toLowerCase()) || (c.phone || '').includes(search)
   );
-  const totalOutstanding = customers.reduce((s, c) => s + (parseFloat(c.outstanding_balance) || 0), 0);
+  const totalOutstanding = customers.reduce((s, c) => s + Math.max(0, parseFloat(c.outstanding_balance) || 0), 0);
 
   return (
     <div style={{ minHeight: '100dvh', background: 'var(--bg)', paddingTop: 56, paddingBottom: 'calc(52px + env(safe-area-inset-bottom,0px) + 16px)' }}>
@@ -211,6 +217,11 @@ export default function CustomersPage() {
                           <div style={{ fontSize: 13, fontWeight: 800, color: '#f59e0b' }}>{inr(outstanding)}</div>
                           <div style={{ fontSize: 10, color: '#f59e0b' }}>{t('outstanding')}</div>
                         </>
+                      ) : outstanding < 0 ? (
+                        <>
+                          <div style={{ fontSize: 13, fontWeight: 800, color: G }}>{inr(-outstanding)}</div>
+                          <div style={{ fontSize: 10, color: G }}>{t('advance')}</div>
+                        </>
                       ) : (
                         <span className="qk-badge qk-badge-accent" style={{ fontSize: 10 }}>{t('clear')}</span>
                       )}
@@ -235,6 +246,8 @@ export default function CustomersPage() {
                           </div>
                         ))}
                       </div>
+
+                      <KhataPanel customerId={c.id} accessToken={accessToken} onBalance={b => setBalance(c.id, b)} />
 
                       {/* Notes */}
                       {c.notes && (

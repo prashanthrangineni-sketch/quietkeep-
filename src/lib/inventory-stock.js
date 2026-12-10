@@ -316,6 +316,9 @@ export async function decrementStockForInvoice(db, workspaceId, lineItems, invoi
  * @param workspaceId uuid
  * @param params      { clientSaleId, items, paymentMode, totalAmount, source, createdBy, metadata }
  */
+/** The ledger reference that ties a counter sale's income line to the sale. */
+export function counterLedgerRef(saleId) { return `counter:${saleId}`; }
+
 export async function recordCounterSale(db, workspaceId, params = {}) {
   const {
     clientSaleId = null,
@@ -413,6 +416,8 @@ export async function recordCounterSale(db, workspaceId, params = {}) {
         transaction_date: new Date().toISOString().split('T')[0],
         source: 'counter',
         created_by: createdBy,
+        // Links the income line to its sale so an undo can take it back out.
+        invoice_number: counterLedgerRef(saleRow.id),
       });
     }
   } catch (_) {}
@@ -466,6 +471,12 @@ export async function undoCounterSale(db, workspaceId, saleId) {
     returnReason: 'counter_undo',
   });
   if (back.error) return { ok: false, error: back.error, cancelled: true };
+
+  // Take the sale's income line out of the books. Safe to run again.
+  const { error: ledErr } = await db.from('business_ledger').delete()
+    .eq('workspace_id', workspaceId).eq('source', 'counter')
+    .eq('invoice_number', counterLedgerRef(saleId));
+  if (ledErr) return { ok: false, error: 'stock_not_returned', ledger: ledErr.message, cancelled: true };
   return already
     ? { ok: true, already_cancelled: true, returned: back.returned }
     : { ok: true, undone: true, returned: back.returned };

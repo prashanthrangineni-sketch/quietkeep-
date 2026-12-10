@@ -380,6 +380,8 @@ const words = {
     noItemsTitle: "No items yet",
     noItemsBody: "Add your items in Stock and they show here as big buttons.",
     addItems: "Add items",
+    offlineRefused: "{n} sale(s) made offline were not saved by the server, so they are not sold. The stock shown is correct again.",
+    offlineNotAllowed: "{n} sale(s) made offline were not saved: you are not allowed to make sales in this shop. Ask the owner.",
   },
   dashboard: {
     newInvoice: "+ Bill",

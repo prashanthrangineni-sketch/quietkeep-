@@ -202,7 +202,10 @@ export function buildCounterReceiptHTML(sale, ws, lang = 'en') {
   const esc = escHtml;
   const lines = receiptLines(sale);
   const when = sale?.created_at ? new Date(sale.created_at) : new Date();
-  const time = `${bizDate(when.toISOString().slice(0, 10), l) || ''} ${when.toTimeString().slice(0, 5)}`;
+  // The phone's own date and time (toISOString would give the UTC date, a
+  // day early for sales between midnight and 5:30 am in India).
+  const ymd = `${when.getFullYear()}-${String(when.getMonth() + 1).padStart(2, '0')}-${String(when.getDate()).padStart(2, '0')}`;
+  const time = `${bizDate(ymd, l) || ''} ${when.toTimeString().slice(0, 5)}`;
   const mode = String(sale?.payment_mode || '').toLowerCase() === 'upi' ? t('paidUpi') : t('paidCash');
   const fontLink = BIZ_FONT_URL[l] ? `<link rel="stylesheet" href="${BIZ_FONT_URL[l]}"/>` : '';
   const rows = lines.map((i) =>

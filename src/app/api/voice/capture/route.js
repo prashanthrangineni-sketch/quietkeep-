@@ -48,6 +48,7 @@ import {
 } from '@/lib/decision-protocol' // v16: Phase 8 protocol adoption
 import { buildMemoryContext } from '@/lib/style-engine' // v15: Memory Context
 import { cleanListenEvidence } from '@/lib/listen-stream'
+import { reminderTitle } from '@/lib/reminder-title' // RV-QK-1: the task, not the sentence
 import { decide, DECISION, fingerprintCategory, FINGERPRINT_CATEGORY } from '@/lib/action-levels'
 import { decideVoiceGate, isPrivateRead, formatBiometricPromptReason, getUnlockPrompt, getCancelledPrompt } from '@/lib/voice-gate' // item 2: the safety check before every action
 import { recordStep } from '@/lib/step-log' // AG-AARIA-37: 100-task step recorder
@@ -798,7 +799,7 @@ export async function POST(request) {
           .insert({
             user_id:       user.id,
             keep_id:       openQuestion.id,
-            reminder_text: openQuestion.voice_text || openQuestion.content || text,
+            reminder_text: reminderTitle(openQuestion.voice_text || openQuestion.content || text),
             scheduled_for: answer.reminderAt.toISOString(),
             is_active:     true,
             recurrence:    detectRepeat(`${openQuestion.voice_text || openQuestion.content || ''} ${text}`) || 'none',
@@ -1861,7 +1862,9 @@ export async function POST(request) {
         .insert({
           user_id:       user.id,
           keep_id:       keep.id,
-          reminder_text: text,
+          // RV-QK-1: "remind me to call mom at 5 pm" is saved as "Call mom".
+          // The time has its own field; the keep keeps the full sentence.
+          reminder_text: reminderTitle(text),
           scheduled_for: reminderAt.toISOString(),
           is_active:     true,
           recurrence:    repeatOf || 'none',

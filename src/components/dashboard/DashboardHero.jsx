@@ -9,6 +9,7 @@
  * phone number or an email fragment (phone-OTP accounts have
  * "<mobile>@quietkeep.com" emails, which produced "Good morning, 9194...").
  */
+import { reminderTitle } from '@/lib/reminder-title'; // RV-QK-1
 import { useState, useEffect } from 'react';
 import { supabase } from '@/lib/supabase';
 
@@ -101,7 +102,7 @@ export default function DashboardHero({ userName, topReminder, onReminderTap }) 
               fontSize: 13, fontWeight: 600, color: 'var(--text)',
               overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
             }}>
-              {topReminder.reminder_text || topReminder.content || 'Reminder'}
+              {reminderTitle(topReminder.reminder_text || topReminder.content) || 'Reminder'}
             </div>
             <div style={{ fontSize: 11, color: '#f59e0b', marginTop: 2 }}>
               {topReminder.scheduled_for && !isNaN(new Date(topReminder.scheduled_for).getTime())

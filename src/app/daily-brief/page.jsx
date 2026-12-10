@@ -7,6 +7,7 @@ import { useLanguage } from '@/lib/context/language';
 import NavbarClient from '@/components/NavbarClient';
 import WeatherWidget from '@/components/WeatherWidget';
 import { readBrief } from '@/components/VoiceTalkback';
+import { reminderTitle } from '@/lib/reminder-title'; // RV-QK-1
 
 export default function DailyBriefPage() {
   const { user, accessToken, loading: authLoading } = useAuth();
@@ -232,7 +233,7 @@ export default function DailyBriefPage() {
         {/* Upcoming reminders */}
         {brief?.reminders?.length > 0 && (
           <Section title="Reminders This Week">
-            {brief.reminders.map((r, i) => <Item key={i} text={r.content} meta={new Date(r.reminder_at).toLocaleString('en-IN', { weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })} metaColor="#f59e0b" />)}
+            {brief.reminders.map((r, i) => <Item key={i} text={reminderTitle(r.content)} meta={new Date(r.reminder_at).toLocaleString('en-IN', { weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })} metaColor="#f59e0b" />)}
           </Section>
         )}
 

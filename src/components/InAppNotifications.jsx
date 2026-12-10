@@ -8,6 +8,7 @@
 import { useEffect, useRef, useCallback } from 'react';
 import { supabase } from '@/lib/supabase';
 import { speak } from '@/components/VoiceTalkback';
+import { reminderTitle } from '@/lib/reminder-title'; // RV-QK-1
 
 const POLL_INTERVAL = 60 * 1000; // 60 seconds
 const SHOWN_KEY = 'qk_shown_notifs'; // localStorage set of shown notification ids
@@ -72,9 +73,9 @@ export default function InAppNotifications({ userId }) {
         const key = `rem_${r.id}`;
         if (shown.has(key)) continue;
         markShown(key);
-        const msg = `⏰ Reminder: ${r.reminder_text}`;
+        const msg = `⏰ Reminder: ${reminderTitle(r.reminder_text)}`;
         showToast(msg);
-        speak(`Reminder: ${r.reminder_text}`);
+        speak(`Reminder: ${reminderTitle(r.reminder_text)}`);
       }
 
       // Check new proactive nudges (unread)

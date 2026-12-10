@@ -97,7 +97,16 @@
     "aiSummary": "AI ಸಾರಾಂಶ",
     "generating": "ಸಾರಾಂಶ ಸಿದ್ಧವಾಗುತ್ತಿದೆ...",
     "noEvents": "ಯಾವುದೇ ಈವೆಂಟ್‌ಗಳಿಲ್ಲ",
-    "noReminders": "ಜ್ಞಾಪನೆಗಳಿಲ್ಲ"
+    "noReminders": "ಜ್ಞಾಪನೆಗಳಿಲ್ಲ",
+    "card": "Today's Brief",
+    "remindersToday": "{count} reminders today",
+    "openKeeps": "{count} open keeps",
+    "nextUp": "Next",
+    "nothingToday": "No reminders today",
+    "freeDaysOnly": "Mon/Wed/Fri only",
+    "freeDaysNote": "Daily Brief is available every day on Personal Pro.",
+    "upgradeDaily": "Upgrade for daily access →",
+    "openFull": "Open Full Daily Brief →"
   },
   "finance": {
     "title": "ಹಣಕಾಸು",

@@ -97,7 +97,16 @@
     "aiSummary": "AI சுருக்கம்",
     "generating": "உருவாக்கப்படுகிறது...",
     "noEvents": "நிகழ்வுகள் இல்லை",
-    "noReminders": "நினைவூட்டல்கள் இல்லை"
+    "noReminders": "நினைவூட்டல்கள் இல்லை",
+    "card": "Today's Brief",
+    "remindersToday": "{count} reminders today",
+    "openKeeps": "{count} open keeps",
+    "nextUp": "Next",
+    "nothingToday": "No reminders today",
+    "freeDaysOnly": "Mon/Wed/Fri only",
+    "freeDaysNote": "Daily Brief is available every day on Personal Pro.",
+    "upgradeDaily": "Upgrade for daily access →",
+    "openFull": "Open Full Daily Brief →"
   },
   "finance": {
     "title": "நிதி",

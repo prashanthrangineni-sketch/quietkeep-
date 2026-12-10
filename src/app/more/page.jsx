@@ -63,6 +63,7 @@ export default function MorePage() {
       { icon: '📷', title: 'AI Camera',       sub: 'Capture with location, people & AI',   href: '/camera' },
     ]},
     { label: 'Money', rows: [
+      { icon: '💰', title: 'Finance',         sub: 'Spending, budgets & expenses',         href: '/finance' },
       { icon: '🏦', title: 'Import Statement',sub: 'Pull expenses from a bank statement',  href: '/finance/import' },
       { icon: '💳', title: 'Bill Reminders',  sub: 'Tax, FASTag, electricity & EMIs',      href: '/bills' },
       { icon: '📄', title: 'Documents',       sub: 'Store & track expiry',                 href: '/documents' },

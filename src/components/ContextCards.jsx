@@ -6,6 +6,7 @@
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { supabase } from '@/lib/supabase';
+import { reminderTitle } from '@/lib/reminder-title'; // RV-QK-1
 
 export default function ContextCards({ userId }) {
   const [cards, setCards] = useState([]);
@@ -42,7 +43,7 @@ export default function ContextCards({ userId }) {
         border: 'rgba(251,191,36,0.2)',
         title: `${dueReminders.length} reminder${dueReminders.length > 1 ? 's' : ''} due today`,
         lines: dueReminders.map(r => ({
-          text: r.reminder_text,
+          text: reminderTitle(r.reminder_text),
           sub: new Date(r.scheduled_for).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }),
         })),
         href: '/reminders',

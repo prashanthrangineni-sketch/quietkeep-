@@ -416,6 +416,8 @@ const words = {
     qaComply: "GST dates",
   },
   invoices: {
+    permsFailed: "Could not check what you are allowed to do, so bill buttons are hidden. Check the internet.",
+    returnStockAgain: "Put the stock back again",
     loadFailed: "Bills could not be loaded. Check the internet and try again.",
     retry: "Try again",
     changedReload: "This bill was changed on another phone. The list has been refreshed.",

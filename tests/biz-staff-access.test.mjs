@@ -87,8 +87,12 @@ check('a cashier (staff) can make a bill but not see the team',
 check('not loaded yet → nothing allowed', canFrom(null)('billing', 'create') === false);
 check('empty answer → nothing allowed (used to allow everything)', canFrom({})('ledger', 'delete') === false);
 check('loaded answer is followed', canFrom({ ledger: { delete: true } })('ledger', 'delete') === true);
-check('a failed permissions call resolves to nothing allowed',
-  JSON.stringify(await loadBizPermissions(async () => { throw new Error('offline'); }, 't')) === '{}');
+{
+  const failed = await loadBizPermissions(async () => { throw new Error('offline'); }, 't');
+  const refused = await loadBizPermissions(async () => ({ data: null, error: 'x', status: 500 }), 't');
+  check('a failed permissions call resolves to nothing allowed (null = could not check)',
+    failed === null && refused === null && canFrom(failed)('billing', 'create') === false);
+}
 
 for (const page of ['src/app/b/invoices/page.jsx', 'src/app/b/ledger/page.jsx', 'src/app/b/chat/page.jsx']) {
   const src = fs.readFileSync(page, 'utf8');

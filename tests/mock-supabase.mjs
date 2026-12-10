@@ -191,6 +191,13 @@ function createQueryBuilder(table) {
           }
           return { data: isSingle ? results[0] : results, error: null };
         } else {
+          // Like Postgres: an explicitly given id that is already taken is
+          // refused with a duplicate-key error (generated ids are not checked,
+          // since the mock can hand out the same one within a millisecond).
+          const taken = insertData.find(row => row.id && tbl.some(r => r.id === row.id));
+          if (taken) {
+            return { data: null, error: { code: '23505', message: `duplicate key value violates unique constraint "${table}_pkey"` } };
+          }
           const created = insertData.map((row, idx) => ({
             id: row.id || `gen_${Date.now()}_${idx}`,
             created_at: nextCreatedAt(),

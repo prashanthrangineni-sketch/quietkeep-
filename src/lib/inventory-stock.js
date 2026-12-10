@@ -100,7 +100,7 @@ export function calculateAccuracyScore(itemCounts) {
  *
  * @returns {{ ok: boolean, balance?: number, error?: string }}
  */
-export async function changeStock(db, workspaceId, itemId, delta, extra = {}) {
+export async function changeStock(db, workspaceId, itemId, delta, extra = {}, { noNegative = false } = {}) {
   for (let attempt = 0; attempt < 6; attempt++) {
     const { data: row, error: readErr } = await db.from('inventory_items')
       .select('id,current_stock').eq('id', itemId).eq('workspace_id', workspaceId).maybeSingle();
@@ -108,6 +108,8 @@ export async function changeStock(db, workspaceId, itemId, delta, extra = {}) {
     if (!row) return { ok: false, error: 'item not found' };
     const before = row.current_stock;
     const balance = num(num(before) + num(delta));
+    // Checked against the stock as it is now, on every retry.
+    if (noNegative && num(delta) < 0 && balance < 0) return { ok: false, error: 'below_zero', stock: num(before) };
     let q = db.from('inventory_items')
       .update({ ...extra, current_stock: balance, updated_at: new Date().toISOString() })
       .eq('id', itemId).eq('workspace_id', workspaceId);
@@ -131,7 +133,7 @@ export async function changeStock(db, workspaceId, itemId, delta, extra = {}) {
  *
  * @returns {{ ok: boolean, balance?: number, mvt?: object, duplicate?: boolean, error?: string }}
  */
-export async function moveStock(db, workspaceId, itemId, delta, { reason, referenceId = null, id, extra } = {}) {
+export async function moveStock(db, workspaceId, itemId, delta, { reason, referenceId = null, id, extra, noNegative = false } = {}) {
   const mvt = {
     id: id || crypto.randomUUID(),
     workspace_id: workspaceId, item_id: itemId, change: num(delta), balance_after: null,
@@ -142,10 +144,10 @@ export async function moveStock(db, workspaceId, itemId, delta, { reason, refere
     const duplicate = recErr && (recErr.code === '23505' || /duplicate key/i.test(recErr.message || ''));
     return { ok: false, duplicate: !!duplicate, error: recErr ? recErr.message : 'not recorded' };
   }
-  const res = await changeStock(db, workspaceId, itemId, delta, extra);
+  const res = await changeStock(db, workspaceId, itemId, delta, extra, { noNegative });
   if (!res.ok) {
     await db.from('stock_movements').delete().eq('id', rec.id);
-    return { ok: false, error: res.error };
+    return { ok: false, error: res.error, ...(res.stock !== undefined ? { stock: res.stock } : {}) };
   }
   await db.from('stock_movements').update({ balance_after: res.balance }).eq('id', rec.id);
   return { ok: true, balance: res.balance, mvt: { ...mvt, id: rec.id, balance_after: res.balance } };

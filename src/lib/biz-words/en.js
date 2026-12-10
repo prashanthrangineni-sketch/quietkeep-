@@ -1263,7 +1263,6 @@ const words = {
     nothingToSend: "Everything on this order is already with the kitchen.",
     printKot: "Print KOT",
     kotAlready: "KOT {no} was already sent.",
-    kotNotSent: "Not sent to the kitchen. Tap again.",
     kotCheckKitchen: "Not sure the kitchen got it, but the dishes show as sent. Check the Kitchen screen for the KOT number.",
     openKitchen: "Open Kitchen",
   },
@@ -1298,6 +1297,7 @@ const words = {
     moreHidden: "Showing the oldest {n} tickets. Mark some ready to see the rest.",
     linesCut: "Some dishes of this ticket could not be shown. Open Print to see them all.",
     changedSinceReady: "changed: check it",
+    readyMore: "Showing the latest {n} ready tickets.",
   },
 };
 

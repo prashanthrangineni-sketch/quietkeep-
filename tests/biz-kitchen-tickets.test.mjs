@@ -118,6 +118,7 @@ const tickets = () => mockDb.tables.business_kitchen_tickets;
   check('the kitchen sees tickets still being made, oldest first, with table, number and dishes',
     g.status === 200 && g.json.tickets.map((k) => `${k.table}#${k.kot_no}`).join(',') === 'Table 1#1,Table 2#2'
     && g.json.tickets[0].lines.length === 2 && g.json.tickets[0].lines[1].note === 'extra chutney' && g.json.tickets[0].lines[1].quantity === 0.5, JSON.stringify(g.json));
+  check('the owner may mark tickets ready; tickets come in KOT order', g.json.can_mark === true && g.json.tickets.map((k) => k.kot_no).join() === [...g.json.tickets].map((k) => k.kot_no).sort((x, y) => x - y).join());
   check('...and nothing of another shop', !JSON.stringify(g.json).includes('Their dish'));
   const r = await call('PATCH', { ticket_id: U(601) });
   const r2 = await call('PATCH', { ticket_id: U(601) });
@@ -159,7 +160,8 @@ const tickets = () => mockDb.tables.business_kitchen_tickets;
   const g = await call('GET');
   const s = await call('POST', { order_id: O1, ticket_id: U(701) });
   const p = await call('PATCH', { ticket_id: U(701) });
-  check('view-only staff see the kitchen screen but cannot send or mark ready', g.status === 200 && s.status === 403 && p.status === 403 && tickets().length === 0);
+  check('view-only staff see the kitchen screen but cannot send or mark ready', g.status === 200 && g.json.can_mark === false && s.status === 403 && p.status === 403 && tickets().length === 0);
+  check('...and their kitchen screen shows no Ready button', /data\.can_mark !== false && <button/.test(fs.readFileSync(new URL('../src/app/b/kitchen/page.jsx', import.meta.url), 'utf8')));
   roles.u2 = {};
   check('staff with no billing access are refused', (await call('GET')).status === 403);
   const anon = await K.GET(new Request('http://localhost/api/business/kitchen'));
@@ -193,8 +195,8 @@ const tickets = () => mockDb.tables.business_kitchen_tickets;
   const more = fs.readFileSync(new URL('../src/app/b/more/page.jsx', import.meta.url), 'utf8');
   check('a lost answer then "send again" says the ticket was already sent, not "sent"', /t\(json\.already \? 'kotAlready' : 'kotSent'/.test(order));
   check('a cancelled order shows a red "do not make" banner and the button says Clear', /data-testid="kitchen-order-cancelled"/.test(kitchen) && /t\('clear'\)/.test(kitchen) && /data-testid="kitchen-changed"/.test(kitchen));
-  check('after a lost answer the screen asks the server whether the ticket was made, and never says "tap again" with no button', /async function lookTicket\(id\)/.test(order) && /kot\?\.pendingId && newCount === 0 \? t\('kotCheckKitchen'\)/.test(order) && /if \(was && was\.no\) \{ setKot\(\{ id: was\.id, no: was\.no \}\); ticketId = null; \}/.test(order));
-  check('a ticket changed or cancelled after "Ready" is flagged in the ready list', /data-testid="kitchen-ready-changed"/.test(kitchen) && /data-testid="kitchen-lines-cut"/.test(kitchen));
+  check('after a lost answer the screen asks the server whether the ticket was made, and never says "tap again" with no button', /async function lookTicket\(id\)/.test(order) && /kot\?\.pendingId && newCount === 0 \? t\('kotCheckKitchen'\)/.test(order) && !/kotNotSent/.test(order) && /else \{ setKot\(\{ pendingId: ticketId \}\); setKotMsg\(t\('kotUnknown'\)\); \}/.test(order));
+  check('a ticket changed or cancelled after "Ready" is flagged in the ready list', /l\.now != null \|\| l\.cancelled/.test(kitchen) && /data-testid="kitchen-ready-changed"/.test(kitchen) && /data-testid="kitchen-lines-cut"/.test(kitchen));
   check('the kitchen list says when tickets beyond the first ones are hidden', /data-testid="kitchen-more"/.test(kitchen));
   const printPage = fs.readFileSync(new URL('../src/app/b/kitchen/ticket/[id]/page.jsx', import.meta.url), 'utf8');
   check('the print page sends a signed-out user to sign in and tells staff without access', /res\.status === 401\) \{ router\.replace\('\/biz-login'\)/.test(printPage) && /setState\('no_access'\)/.test(printPage));
@@ -202,7 +204,7 @@ const tickets = () => mockDb.tables.business_kitchen_tickets;
   check('the More menu shows Kitchen for restaurants', /href: '\/b\/kitchen'/.test(more));
   const pages = ['../src/app/b/kitchen/page.jsx', '../src/app/b/kitchen/ticket/[id]/page.jsx'].map((f) => fs.readFileSync(new URL(f, import.meta.url), 'utf8')).join('\n');
   const keys = new Set([...pages.matchAll(/\bt\('(\w+)'/g)].map((m) => m[1]).concat([...more.matchAll(/\btk\('(\w+)'/g)].map((m) => m[1])));
-  const orderKeys = ['kotNotSent', 'kotCheckKitchen', 'openKitchen', 'signedOut', 'kotAlready', 'sendKitchen', 'sendKitchenAgain', 'kotSent', 'kotUnknown', 'kitchenNotReady', 'nothingToSend', 'printKot'];
+  const orderKeys = ['kotCheckKitchen', 'openKitchen', 'signedOut', 'kotAlready', 'sendKitchen', 'sendKitchenAgain', 'kotSent', 'kotUnknown', 'kitchenNotReady', 'nothingToSend', 'printKot'];
   for (const lang of ['en', 'te', 'hi']) {
     const w = (await import(`../src/lib/biz-words/${lang}.js`)).default;
     const miss = [...keys].filter((k) => !w.kitchen?.[k]).concat(orderKeys.filter((k) => !w.tableOrder?.[k]));

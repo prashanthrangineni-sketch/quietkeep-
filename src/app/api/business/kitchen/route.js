@@ -16,6 +16,7 @@ import { kitchenMissing, ticketView } from '@/lib/kitchen-tickets';
 
 const OPEN_LIMIT = 60;          // open tickets shown at once; the screen says when there are more
 const LINE_BATCH = 3;
+const READY_LIMIT = 50;
 const ROW_CAP = 1000;
 const NOT_READY = () => Response.json({ error: 'kitchen_not_ready', message: 'Kitchen tickets need a database update first.' }, { status: 503 });
 const REFUSALS = { order_not_found: 404, ticket_not_found: 404, order_closed: 409, nothing_to_send: 409, ticket_id_taken: 409 };
@@ -25,8 +26,9 @@ async function body(req) { try { return await req.json(); } catch { return null;
 
 async function ctxFor(req, view = false) {
   let ctx = await requireBizPermission(req, 'billing', 'create');
-  if (view && ctx.error && ctx.user) ctx = await requireBizPermission(req, 'billing', 'view');
-  return ctx;
+  if (!ctx.error) return { ...ctx, canMark: true };
+  if (view && ctx.user) ctx = await requireBizPermission(req, 'billing', 'view');
+  return { ...ctx, canMark: false };
 }
 function fail(e, tag) {
   if (e instanceof DbError) {
@@ -76,15 +78,18 @@ export async function GET(req) {
       return Response.json({ ticket: (await withLines(db, wsId, [t]))[0], shop: shop?.name || null });
     }
     const open = must(await db.from('business_kitchen_tickets').select(cols)
-      .eq('workspace_id', wsId).eq('status', 'new').order('created_at', { ascending: true }).limit(OPEN_LIMIT + 1));
+      .eq('workspace_id', wsId).eq('status', 'new')
+      .order('kot_date', { ascending: true }).order('kot_no', { ascending: true }).limit(OPEN_LIMIT + 1));
     const hourAgo = new Date(Date.now() - 60 * 60 * 1000).toISOString();
     const ready = must(await db.from('business_kitchen_tickets').select(cols)
-      .eq('workspace_id', wsId).eq('status', 'ready').gte('ready_at', hourAgo).order('ready_at', { ascending: false }).limit(50));
+      .eq('workspace_id', wsId).eq('status', 'ready').gte('ready_at', hourAgo).order('ready_at', { ascending: false }).limit(READY_LIMIT + 1));
     const more = (open || []).length > OPEN_LIMIT;
     return Response.json({
       tickets: await withLines(db, wsId, (open || []).slice(0, OPEN_LIMIT)),
       more,
-      ready: await withLines(db, wsId, ready || []),
+      can_mark: ctx.canMark,
+      ready_more: (ready || []).length > READY_LIMIT,
+      ready: await withLines(db, wsId, (ready || []).slice(0, READY_LIMIT)),
     });
   } catch (e) { return fail(e, 'GET'); }
 }

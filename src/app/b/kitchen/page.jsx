@@ -108,10 +108,10 @@ export default function KitchenPage() {
                   ))}
                   {k.lines_cut && <p role="alert" data-testid="kitchen-lines-cut" style={{ color: '#b91c1c', fontSize: 13 }}>{t('linesCut')}</p>}
                   <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
-                    <button type="button" onClick={() => ready(k)} disabled={!!busy} data-testid="kitchen-ready"
+                    {data.can_mark !== false && <button type="button" onClick={() => ready(k)} disabled={!!busy} data-testid="kitchen-ready"
                       style={{ flex: 1, padding: 12, borderRadius: 10, border: 'none', background: k.order_cancelled ? '#6b7280' : '#10b981', color: '#fff', fontWeight: 800, fontSize: 15 }}>
                       {busy === k.id ? t('saving') : k.order_cancelled ? t('clear') : t('ready')}
-                    </button>
+                    </button>}
                     <Link href={`/b/kitchen/ticket/${k.id}`} style={{ padding: 12, borderRadius: 10, border: '1px solid var(--border)', color: 'var(--text)', fontSize: 14 }}>{t('print')}</Link>
                   </div>
                 </div>
@@ -120,9 +120,10 @@ export default function KitchenPage() {
             {data.ready.length > 0 && (
               <section style={{ marginTop: 20 }}>
                 <h2 style={{ fontSize: 15, color: 'var(--text-muted)' }}>{t('readyRecently')}</h2>
+                {data.ready_more && <p role="status" data-testid="kitchen-ready-more" style={{ fontSize: 13, color: '#b45309' }}>{t('readyMore', { n: data.ready.length })}</p>}
                 {data.ready.map((k) => {
                   // Changed after it was sent (a quantity, or the order cancelled): say so, so the cook looks.
-                  const changed = k.order_cancelled || k.lines.some((l) => l.now != null);
+                  const changed = k.order_cancelled || k.lines.some((l) => l.now != null || l.cancelled);
                   return (
                     <div key={k.id} style={{ fontSize: 14, padding: '4px 0', color: 'var(--text-muted)' }}>
                       <Link href={`/b/kitchen/ticket/${k.id}`} style={{ color: 'inherit' }}>KOT {k.kot_no} · {k.table || t('tableGone')} · {bizTime(k.ready_at, lang)}</Link>

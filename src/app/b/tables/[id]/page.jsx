@@ -120,8 +120,8 @@ export default function TableOrderPage() {
   const setQty = (line, qty) => (qty <= 0
     ? send('PATCH', { line_id: line.id, cancel: true })
     : send('PATCH', { line_id: line.id, from: Number(line.quantity), quantity: Math.round(qty * 1000) / 1000 }));
-  // Did a ticket whose answer was lost get made? { id, no } if yes, 'none' if
-  // not, 'unknown' if that cannot be told right now.
+  // Did a ticket whose answer was lost get made? { id, no } if found yet,
+  // otherwise 'none' or 'unknown' (neither proves it was not sent).
   async function lookTicket(id) {
     try {
       const res = await fetch(`/api/business/kitchen?ticket_id=${encodeURIComponent(id)}`, { headers: { Authorization: `Bearer ${accessToken}` }, cache: 'no-store' });
@@ -134,15 +134,13 @@ export default function TableOrderPage() {
   async function sendToKitchen() {
     if (!st?.order || busy) return;
     setBusy(true); setKotMsg('');
+    // After a lost answer the same ticket id is sent again: the server either
+    // makes that ticket now or answers "already" with its number (it waits if
+    // the first send is still running). Dishes added since stay new, and the
+    // button then shows again for them with a fresh ticket id.
     let ticketId = kot?.pendingId || null;
     let unsure = false;
     try {
-      // An earlier tap whose answer was lost: if its ticket was made, the
-      // dishes now waiting are newer ones and need a ticket of their own.
-      if (ticketId) {
-        const was = await lookTicket(ticketId);
-        if (was && was.no) { setKot({ id: was.id, no: was.no }); ticketId = null; }
-      }
       ticketId = ticketId || newLineId();
       const res = await fetch('/api/business/kitchen', {
         method: 'POST',
@@ -160,7 +158,7 @@ export default function TableOrderPage() {
       } else if (res.status < 500 && typeof json?.error === 'string') {
         setKot(null);
         setKotMsg(json.error === 'kitchen_not_ready' ? t('kitchenNotReady')
-          : json.error === 'ticket_id_taken' ? t('kotUnknown')
+          : json.error === 'ticket_id_taken' ? t('serverError')
           : json.error === 'nothing_to_send' ? t('nothingToSend')
           : json.error === 'order_closed' ? t('orderClosed')
           : res.status === 403 ? t('notAllowed') : t('serverError'));
@@ -173,10 +171,12 @@ export default function TableOrderPage() {
       unsure = true;
     }
     if (unsure) {
-      // Ask once more whether the ticket was made, so the waiter is not left guessing.
+      // Ask once whether the ticket was made. "Not found" is not proof it was
+      // not sent (the first send may still be running), so only a found
+      // ticket changes the message; otherwise the same ticket id is kept.
       const was = await lookTicket(ticketId);
       if (was && was.no) { setKot({ id: was.id, no: was.no }); setKotMsg(t('kotSent', { no: was.no })); }
-      else { setKot({ pendingId: ticketId }); setKotMsg(was === 'none' ? t('kotNotSent') : t('kotUnknown')); }
+      else { setKot({ pendingId: ticketId }); setKotMsg(t('kotUnknown')); }
     }
     setBusy(false);
     await load();

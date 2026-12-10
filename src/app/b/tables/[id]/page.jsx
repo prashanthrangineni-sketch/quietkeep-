@@ -3,7 +3,8 @@
 // item 10, part 2). Waiters add dishes from the shop's item list (or type
 // one with its price), change quantities and remove lines. All changes go
 // through /api/business/tables/orders; nothing is deleted. The kitchen
-// ticket (part 3) and the bill (part 4) come next.
+// ticket (part 3) and the bill (part 4, components/biz/TableBill) sit
+// below the order.
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
@@ -12,6 +13,7 @@ import BizNavbar from '@/components/biz/BizNavbar';
 import { useBizLang } from '@/lib/hooks/useBizLang';
 import { inr } from '@/lib/biz-lang';
 import { newLineId } from '@/lib/table-orders';
+import TableBill from '@/components/biz/TableBill';
 
 const G = '#10b981';
 const API = '/api/business/tables/orders';
@@ -237,6 +239,9 @@ export default function TableOrderPage() {
                 <span>{t('total')}</span><span data-testid="order-total">{inr(st.total)}</span>
               </div>
             </section>
+
+            <TableBill tableId={tableId} tableName={st.table?.name} order={live.length ? st.order : null} total={st.total}
+              canBill={st.can_take !== false} accessToken={accessToken} onChanged={load} refreshKey={st.order?.id || 'none'} />
 
             {st.order && (newCount > 0 || kotMsg) && (
               <section data-testid="kitchen-send" style={{ margin: '0 0 18px' }}>

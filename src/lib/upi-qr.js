@@ -19,12 +19,16 @@ import { normalizeUpiId } from './upi.js';
  * @param {number} amount   rupees
  * @param {string} note     shown in the customer's UPI app (bill / receipt number)
  */
+// Cut to at most n letters without splitting an emoji or other two-part
+// character (a half character makes encodeURIComponent throw).
+function cut(text, n) { return Array.from(text).slice(0, n).join(''); }
+
 export function billUpiUri(ws, amount, note) {
   const pa = normalizeUpiId(ws?.upi_id);
   const am = Math.round((Number(amount) || 0) * 100) / 100;
-  if (!pa || !(am > 0)) return null;
-  const pn = String(ws?.name || 'Shop').replace(/\s+/g, ' ').trim().slice(0, 50) || 'Shop';
-  const tn = String(note || 'Bill').replace(/\s+/g, ' ').trim().slice(0, 50) || 'Bill';
+  if (!pa || !(am > 0) || !Number.isFinite(am)) return null;
+  const pn = cut(String(ws?.name || 'Shop').replace(/\s+/g, ' ').trim(), 50) || 'Shop';
+  const tn = cut(String(note || 'Bill').replace(/\s+/g, ' ').trim(), 50) || 'Bill';
   // Written out here (not with URLSearchParams): the UPI ID stays as it is
   // ("@" not "%40") and spaces are %20, not "+", which some UPI apps misread.
   return `upi://pay?pa=${pa}&pn=${encodeURIComponent(pn)}&am=${am.toFixed(2)}&tn=${encodeURIComponent(tn)}&cu=INR`;

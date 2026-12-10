@@ -70,7 +70,7 @@ const basket = (extra = {}) => ({
   const page = fs.readFileSync('src/app/b/counter/page.jsx', 'utf8');
   check('a refused sale puts back only what the screen took (a 0 tile does not become 1)', page.includes('const taken = {};') && page.includes('sign * taken[it.id]'));
   check('offline sales the server refuses are explained and the real stock reloaded',
-    page.includes("t('offlineRefused'") && page.includes("t('offlineNotAllowed'") && page.includes('const refusedAll = res.status >= 400 && res.status < 500;'));
+    page.includes("t('offlineRefused'") && page.includes("t('offlineNotAllowed'") && page.includes('if (res.status === 403) { refused += chunk.length; notAllowed = true; continue; }'));
   check('items tapped while a refused Charge was waiting are kept', page.includes('keeping anything tapped meanwhile'));
 }
 
@@ -132,6 +132,22 @@ const basket = (extra = {}) => ({
   check('the counter loads the whole shop row, so the receipt has the shop name and language',
     page.includes("resolveWorkspace(supabase, user.id, '*')"));
   check('the receipt can be printed and sent on WhatsApp', page.includes('buildCounterReceiptHTML(') && page.includes('buildCounterReceiptText('));
+}
+
+// ── Second independent check (10 Dec 2026) ─────────────────────────────────
+{
+  const q = (quantity) => checkSale({ items: [{ name: 'Soap', quantity, unit_price: 40 }] });
+  check('a quantity written as "0x10" or "1e3" is refused, not read as 16 or 1000', !!q('0x10').error && !!q('1e3').error);
+  check('"2" and "1.5" written as text are still fine', q('2').total === 80 && q('1.5').total === 60);
+  const p = (unit_price) => checkSale({ items: [{ name: 'Soap', quantity: 1, unit_price }] });
+  check('a price of true, false or [5] is refused', !!p(true).error && !!p(false).error && !!p([5]).error);
+  const src = fs.readFileSync('src/app/b/counter/page.jsx', 'utf8');
+  const sync = src.slice(src.indexOf('const syncOfflineQueue'), src.indexOf('// Monitor network status'));
+  check('offline sales are sent in groups of at most 200 (the server limit)', /SYNC_CHUNK = 200/.test(src)
+    && sync.includes('queue.slice(i, i + SYNC_CHUNK)'));
+  check('an expired sign-in or any answer but "saved" / "not allowed" keeps the offline sales',
+    sync.includes("if (!res.ok && res.status !== 403) break;") && !/status >= 400 && res\.status < 500/.test(sync));
+  check('a finished undo shows the server\'s stock again', /result === 'ok' \|\| result === 'gone'\) \{[\s\S]{0,200}loadCounterData/.test(src));
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

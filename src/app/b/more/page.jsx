@@ -22,6 +22,7 @@ export default function BizMorePage() {
   const [isPlatformAdmin, setIsPlatformAdmin] = useState(false);
   const { t } = useBizLang('more');
   const { t: tt } = useBizLang('tables');
+  const { t: tk } = useBizLang('kitchen');
   useEffect(() => {
     if (authLoading) return; // wait for auth context to resolve
     if (!user) { router.replace('/biz-login'); return; }
@@ -66,7 +67,8 @@ export default function BizMorePage() {
       items: [
         // Restaurants get their table list first (readiness item 10).
         ...(isRestaurant(workspace?.business_type)
-          ? [{ href: '/b/tables', icon: '🍽️', title: tt('moreTitle'), sub: tt('moreSub') }]
+          ? [{ href: '/b/tables', icon: '🍽️', title: tt('moreTitle'), sub: tt('moreSub') },
+             { href: '/b/kitchen', icon: '👨‍🍳', title: tk('moreTitle'), sub: tk('moreSub') }]
           : []),
         { href: '/b/team',       icon: '👨‍💼', title: t('teamTitle'), sub: t('teamSub') },
         { href: '/b/chat',       icon: '💬', title: t('chatTitle'), sub: t('chatSub') }, // ← NEW

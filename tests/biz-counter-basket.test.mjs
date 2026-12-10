@@ -147,7 +147,8 @@ const basket = (extra = {}) => ({
     && sync.includes('queue.slice(i, i + SYNC_CHUNK)'));
   check('an expired sign-in or any answer but "saved" / "not allowed" keeps the offline sales',
     sync.includes("if (!res.ok && res.status !== 403) break;") && !/status >= 400 && res\.status < 500/.test(sync));
-  check('a finished undo shows the server\'s stock again', /result === 'ok' \|\| result === 'gone'\) \{[\s\S]{0,200}loadCounterData/.test(src));
+  check('a finished undo shows the server\'s stock again, quietly (no spinner)', /result === 'ok' \|\| result === 'gone'\) \{[\s\S]{0,200}refreshItemsQuietly\(\)/.test(src));
+  check('the quiet refresh keeps sales still waiting on the phone off the tiles', src.includes('waiting[li.item_id] = (waiting[li.item_id] || 0) + (Number(li.quantity) || 0)'));
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

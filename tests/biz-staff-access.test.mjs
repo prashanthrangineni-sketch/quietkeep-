@@ -87,8 +87,12 @@ check('a cashier (staff) can make a bill but not see the team',
 check('not loaded yet → nothing allowed', canFrom(null)('billing', 'create') === false);
 check('empty answer → nothing allowed (used to allow everything)', canFrom({})('ledger', 'delete') === false);
 check('loaded answer is followed', canFrom({ ledger: { delete: true } })('ledger', 'delete') === true);
-check('a failed permissions call resolves to nothing allowed',
-  JSON.stringify(await loadBizPermissions(async () => { throw new Error('offline'); }, 't')) === '{}');
+{
+  const failed = await loadBizPermissions(async () => { throw new Error('offline'); }, 't');
+  const refused = await loadBizPermissions(async () => ({ data: null, error: 'x', status: 500 }), 't');
+  check('a failed permissions call resolves to nothing allowed (null = could not check)',
+    failed === null && refused === null && canFrom(failed)('billing', 'create') === false);
+}
 
 for (const page of ['src/app/b/invoices/page.jsx', 'src/app/b/ledger/page.jsx', 'src/app/b/chat/page.jsx']) {
   const src = fs.readFileSync(page, 'utf8');
@@ -103,10 +107,12 @@ for (const page of ['src/app/b/invoices/page.jsx', 'src/app/b/ledger/page.jsx', 
     /if \(error\) \{ alert\(status === 403 \? tr\('noAccess'\) : tr\('saveFailed'\)\); return; \}/.test(led));
   const inv = fs.readFileSync('src/app/b/invoices/page.jsx', 'utf8');
   check('bills: New, Mark paid, Mark sent and Cancel are each gated by a permission',
-    inv.includes("{canDo('billing', 'create') && <button") && (inv.match(/canDo\('billing', 'edit'\) && \(/g) || []).length === 2
+    inv.includes("{canDo('billing', 'create') && <button") && (inv.match(/canDo\('billing', 'create'\) && \(/g) || []).length === 2
     && inv.includes("canDo('billing', 'delete') && ("));
-  check('bills: a status change the database silently refuses (0 rows) is reported',
-    (inv.match(/if \(error \|\| !changed\?\.length\) \{ alert\(t\('noPermissionChange'\)\); return; \}/g) || []).length === 3);
+  // Status changes go through /api/business/invoices here (cashiers may mark
+  // paid: billing.create), and every refusal comes back as an error.
+  check('bills: status changes go through the server and a refusal is reported',
+    !/from\('business_invoices'\)\.update/.test(inv) && inv.includes("code === 403 ? t('noPermissionChange')"));
 }
 {
   const src = fs.readFileSync('src/app/b/invoices/page.jsx', 'utf8');

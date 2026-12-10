@@ -24,6 +24,8 @@ import { inr } from '@/lib/biz-lang';
 const G = '#10b981';
 const G_DIM = 'rgba(16, 185, 129, 0.12)';
 const OFFLINE_STORAGE_KEY = 'quietkeep_offline_counter_sales';
+// Undone sales whose stock did not all go back yet (finished from the red bar).
+const UNDO_RETRY_KEY = 'quietkeep_counter_undo_unfinished';
 
 // Helper emoji picker for common retail items
 function getItemEmoji(name = '') {
@@ -67,6 +69,8 @@ export default function CounterPage() {
   const [syncing, setSyncing] = useState(false);
 
   // Undo banner state (10 seconds)
+  const [undoRetry, setUndoRetry] = useState([]); // [{ sale_id, name }]
+  const pendingSalesRef = useRef(new Map()); // clientSaleId -> Promise<server sale id | null>
   const [activeUndo, setActiveUndo] = useState(null); // { saleId, item, timerId, secondsLeft, totalSeconds: 10 }
   const [undoProgress, setUndoProgress] = useState(100);
 
@@ -98,33 +102,88 @@ export default function CounterPage() {
     } catch (_) {}
   };
 
-  // Sync offline queue to server with idempotency
-  const syncOfflineQueue = useCallback(async (token, wsId) => {
+  const saveUndoRetry = (list) => {
+    setUndoRetry(list);
+    try { localStorage.setItem(UNDO_RETRY_KEY, JSON.stringify(list)); } catch (_) {}
+  };
+  useEffect(() => {
     try {
-      const saved = localStorage.getItem(OFFLINE_STORAGE_KEY);
-      if (!saved) return;
-      const queue = JSON.parse(saved);
-      if (!Array.isArray(queue) || queue.length === 0) return;
+      const saved = JSON.parse(localStorage.getItem(UNDO_RETRY_KEY) || '[]');
+      if (Array.isArray(saved)) setUndoRetry(saved);
+    } catch (_) {}
+  }, []);
 
-      setSyncing(true);
-      const res = await fetch('/api/business/counter', {
+  // Ask the server to undo a sale. 'ok', 'denied' (not allowed), 'gone'
+  // (never reached the server) or 'failed' (stock not all back yet).
+  const sendUndo = async (body) => {
+    try {
+      const res = await fetch('/api/business/counter/undo', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({ batch: queue }),
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${accessToken}` },
+        body: JSON.stringify(body),
       });
-
-      if (res.ok) {
-        // Clear synced items
-        saveOfflineQueue([]);
-      }
-    } catch (e) {
-      console.warn('[COUNTER SYNC ERROR]', e.message);
-    } finally {
-      setSyncing(false);
+      const json = await res.json().catch(() => ({}));
+      if (res.ok && json.ok !== false) return 'ok';
+      if (res.status === 403) return 'denied';
+      if (res.status === 404 && !body.sale_id) return 'gone';
+      return 'failed';
+    } catch (_) {
+      return 'failed';
     }
+  };
+
+  const finishUnfinishedUndos = async (quiet = false) => {
+    const left = [];
+    for (const u of undoRetry) {
+      const r = await sendUndo(u.sale_id ? { sale_id: u.sale_id } : { client_sale_id: u.client_sale_id });
+      if (r === 'failed') left.push(u);
+      else if (r === 'denied') alert(t('undoNotAllowed'));
+    }
+    saveUndoRetry(left);
+    if (!quiet && left.some((u) => !u.check)) alert(t('undoFailed'));
+    if (workspace?.id) loadCounterData(accessToken, workspace.id);
+  };
+
+  // Sync offline queue to server with idempotency
+  const syncRef = useRef(null); // the offline sync in progress, if any
+  const syncOfflineQueue = useCallback((token, wsId) => {
+    if (syncRef.current) return syncRef.current;
+    const run = (async () => {
+      // Yield first, so syncRef.current is set before the finally below
+      // clears it (an empty queue would otherwise leave it set for good).
+      await Promise.resolve();
+      try {
+        const saved = localStorage.getItem(OFFLINE_STORAGE_KEY);
+        if (!saved) return;
+        const queue = JSON.parse(saved);
+        if (!Array.isArray(queue) || queue.length === 0) return;
+
+        setSyncing(true);
+        const res = await fetch('/api/business/counter', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({ batch: queue }),
+        });
+
+        if (res.ok) {
+          // Clear only what was sent: a sale queued meanwhile stays queued.
+          const sent = new Set(queue.map((q) => q.client_sale_id));
+          let now = [];
+          try { now = JSON.parse(localStorage.getItem(OFFLINE_STORAGE_KEY) || '[]'); } catch (_) {}
+          saveOfflineQueue((Array.isArray(now) ? now : []).filter((q) => !sent.has(q.client_sale_id)));
+        }
+      } catch (e) {
+        console.warn('[COUNTER SYNC ERROR]', e.message);
+      } finally {
+        setSyncing(false);
+        if (syncRef.current === run) syncRef.current = null;
+      }
+    })();
+    syncRef.current = run;
+    return run;
   }, []);
 
   // Monitor network status
@@ -219,6 +278,12 @@ export default function CounterPage() {
     }
   };
 
+  // Back online: finish any undo that could not reach the server.
+  useEffect(() => {
+    if (isOnline && accessToken && undoRetry.length) finishUnfinishedUndos(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOnline, accessToken, undoRetry.length]);
+
   // Undo Timer countdown effect
   useEffect(() => {
     if (!activeUndo) return;
@@ -292,6 +357,9 @@ export default function CounterPage() {
       const updated = [...offlineQueue, salePayload];
       saveOfflineQueue(updated);
     } else {
+      // Undo may be tapped before this answer arrives; it waits for it.
+      let settle;
+      pendingSalesRef.current.set(clientSaleId, new Promise((r) => { settle = r; }));
       try {
         const res = await fetch('/api/business/counter', {
           method: 'POST',
@@ -302,13 +370,17 @@ export default function CounterPage() {
           body: JSON.stringify(salePayload),
         });
         const json = await res.json();
+        settle(json.sale?.id || null);
         if (json.sale?.id) {
-          setActiveUndo((prev) => (prev ? { ...prev, serverSaleId: json.sale.id } : null));
+          setActiveUndo((prev) => (prev && prev.clientSaleId === clientSaleId ? { ...prev, serverSaleId: json.sale.id } : prev));
         }
       } catch (err) {
         // Fallback to offline queue
         const updated = [...offlineQueue, salePayload];
         saveOfflineQueue(updated);
+        settle(null);
+      } finally {
+        setTimeout(() => pendingSalesRef.current.delete(clientSaleId), 60000);
       }
     }
   };
@@ -316,37 +388,49 @@ export default function CounterPage() {
   // Trigger Undo
   const handleUndo = async () => {
     if (!activeUndo) return;
-    const { serverSaleId, clientSaleId, item, qty } = activeUndo;
+    const { clientSaleId, item, qty } = activeUndo;
+    let { serverSaleId } = activeUndo;
+    setActiveUndo(null);
+
+    // If the sale is still on its way to the server, wait for it first.
+    const pending = pendingSalesRef.current.get(clientSaleId);
+    if (!serverSaleId && pending) serverSaleId = await pending;
+    // If offline sales are being sent right now, let that finish first, so
+    // the undo cannot reach the server before the sale it undoes.
+    if (syncRef.current) await syncRef.current;
+
+    // Not sent yet (offline): dropping it from the queue is the undo.
+    let queue = [];
+    try { queue = JSON.parse(localStorage.getItem(OFFLINE_STORAGE_KEY) || '[]'); } catch (_) {}
+    const inQueue = Array.isArray(queue) && queue.some((s) => s.client_sale_id === clientSaleId);
+    if (inQueue) saveOfflineQueue(queue.filter((s) => s.client_sale_id !== clientSaleId));
 
     // Restore stock locally
     setItems((prev) =>
-      prev.map((it) => {
-        if (it.id === item.id) {
-          return { ...it, current_stock: Number(it.current_stock || 0) + qty };
-        }
-        return it;
-      })
+      prev.map((it) => (it.id === item.id ? { ...it, current_stock: Number(it.current_stock || 0) + qty } : it))
     );
 
-    // Remove from offline queue if queued
-    const filteredQueue = offlineQueue.filter((s) => s.client_sale_id !== clientSaleId);
-    saveOfflineQueue(filteredQueue);
-
-    // If already posted to server, call undo endpoint
-    if (serverSaleId && isOnline) {
-      try {
-        await fetch('/api/business/counter/undo', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${accessToken}`,
-          },
-          body: JSON.stringify({ sale_id: serverSaleId }),
-        });
-      } catch (_) {}
+    // Even a sale that looked unsent may have reached the server (its reply
+    // lost), so the server is always told, by its id or the phone's own id.
+    const body = serverSaleId ? { sale_id: serverSaleId } : { client_sale_id: clientSaleId };
+    if (!isOnline) {
+      // Finished automatically when back online. A sale that was only in the
+      // offline queue is just checked (nothing to show: it never left).
+      saveUndoRetry([...undoRetry, { ...body, name: item.name, ...(inQueue ? { check: true } : {}) }]);
+      if (!inQueue) alert(t('undoFailed'));
+      return;
     }
 
-    setActiveUndo(null);
+    const result = await sendUndo(body);
+    if (result === 'ok' || result === 'gone') return;
+    if (result === 'denied') {
+      alert(t('undoNotAllowed'));
+    } else {
+      // Kept on screen (red bar, also after leaving the page) until finished.
+      saveUndoRetry([...undoRetry, { ...body, name: item.name }]);
+      alert(t('undoFailed'));
+    }
+    if (workspace?.id) loadCounterData(accessToken, workspace.id);
   };
 
   // Text Command Parse
@@ -764,6 +848,19 @@ export default function CounterPage() {
           })}
         </div>
       </div>
+
+      {/* Undone sales whose stock is not all back yet */}
+      {undoRetry.some((u) => !u.check) && (
+        <div style={{ position: 'fixed', top: 72, left: 16, right: 16, maxWidth: 500, margin: '0 auto', zIndex: 1001,
+          background: '#fef2f2', border: '1px solid #fca5a5', color: '#b91c1c', borderRadius: 12, padding: '10px 14px',
+          display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, fontSize: 13, fontWeight: 600 }}>
+          <span>{t('undoUnfinished', { n: undoRetry.filter((u) => !u.check).length })}</span>
+          <button onClick={() => finishUnfinishedUndos()}
+            style={{ border: 'none', background: '#b91c1c', color: '#fff', borderRadius: 8, padding: '8px 12px', fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit' }}>
+            {t('finishUndo')}
+          </button>
+        </div>
+      )}
 
       {/* Floating 10-Second Undo Banner */}
       {activeUndo && (

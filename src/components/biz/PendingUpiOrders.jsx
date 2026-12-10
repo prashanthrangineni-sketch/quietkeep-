@@ -19,7 +19,19 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useBizLang } from '@/lib/hooks/useBizLang';
 import { inr } from '@/lib/biz-lang';
 import { orderCard, shopOrderWords, minutesSince } from '@/lib/shop-orders';
+import { creditsFromAlerts, mergeCredits, recentMoney, paymentAlertWords } from '@/lib/payment-alerts';
 
+// D10-B: payment-app alerts the phone kept (PaymentNotificationListener.java).
+// Only in the Android app; on the web this is null and nothing changes.
+function perception() {
+  try { return typeof window !== 'undefined' ? window.Capacitor?.Plugins?.Perception || null : null; }
+  catch { return null; }
+}
+// v2 (10 Dec): lines kept under older, looser rules are not shown again.
+const CREDITS_KEY = 'qk_biz_payment_credits_v2';
+function readKeptCredits() {
+  try { return JSON.parse(localStorage.getItem(CREDITS_KEY) || '[]'); } catch { return []; }
+}
 const G = '#10b981';
 const REFRESH_MS = 15000;
 
@@ -29,6 +41,9 @@ export default function PendingUpiOrders({ accessToken, onSettled }) {
   // voice language instead, so it could be the only Telugu thing on an English screen.
   const { lang } = useBizLang('common');
   const w = shopOrderWords(lang);
+  const pw = paymentAlertWords(lang);
+  const [credits, setCredits] = useState([]);
+  const [alertsOn, setAlertsOn] = useState(null);   // null = not the Android app
 
   const [orders, setOrders] = useState([]);
   const [busyId, setBusyId] = useState(null);
@@ -36,8 +51,38 @@ export default function PendingUpiOrders({ accessToken, onSettled }) {
   const knownIds = useRef(new Set());
   const firstLoad = useRef(true);
 
+  // D10-B: pick up money-in alerts the phone kept since the last look.
+  // They are matched on this screen only; nothing is sent anywhere.
+  const takeAlerts = useCallback(async () => {
+    const p = perception();
+    if (!p) return;
+    try {
+      if (typeof p.takePaymentAlerts !== 'function') return;
+      // Ask whether alerts are on BEFORE taking them: taking empties the
+      // phone's list, so nothing may fail after it.
+      let on = true;
+      try {
+        if (typeof p.isNotificationListenerEnabled === 'function') {
+          const st = await p.isNotificationListenerEnabled();
+          on = Boolean(st?.enabled);
+        }
+      } catch { }
+      setAlertsOn(on);
+      // What the phone already kept shows even if taking new alerts fails.
+      setCredits(mergeCredits(readKeptCredits(), []));
+      const res = await p.takePaymentAlerts();
+      const fresh = creditsFromAlerts(res?.alerts || []);
+      const all = mergeCredits(readKeptCredits(), fresh);
+      try { localStorage.setItem(CREDITS_KEY, JSON.stringify(all)); } catch { }
+      setCredits(all);
+    } catch {
+      // An app build from before D10-B has no takePaymentAlerts: show no line.
+    }
+  }, []);
+
   const load = useCallback(async () => {
     if (!accessToken) return;
+    takeAlerts();
     try {
       const res = await fetch('/api/business/orders?status=pending', {
         headers: { Authorization: `Bearer ${accessToken}` },
@@ -54,7 +99,7 @@ export default function PendingUpiOrders({ accessToken, onSettled }) {
       firstLoad.current = false;
       setOrders(cards);
     } catch { /* offline: leave the list as it is */ }
-  }, [accessToken]);
+  }, [accessToken, takeAlerts]);
 
   useEffect(() => {
     if (!accessToken) return undefined;
@@ -104,6 +149,8 @@ export default function PendingUpiOrders({ accessToken, onSettled }) {
 
   if (orders.length === 0 && !note) return null;
 
+  const money = recentMoney(credits);
+
   return (
     <div data-testid="pending-upi-orders" style={{ marginBottom: 16 }}>
       {orders.length > 0 && (
@@ -115,6 +162,41 @@ export default function PendingUpiOrders({ accessToken, onSettled }) {
             </span>
           </div>
           <div style={{ fontSize: 12, color: 'var(--text-subtle)', marginBottom: 10 }}>{w.hint}</div>
+
+          {alertsOn === false && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, color: 'var(--text)', background: 'rgba(59,130,246,0.08)', border: '1px solid rgba(59,130,246,0.25)', borderRadius: 8, padding: '8px 10px', marginBottom: 8 }}>
+              <span style={{ flex: 1, lineHeight: 1.4 }}>{pw.turnOnText}</span>
+              <button
+                onClick={() => { try { perception()?.openNotificationListenerSettings?.(); } catch { } }}
+                className="qk-btn"
+                style={{ flexShrink: 0, background: '#3b82f6', color: '#fff', border: 'none', fontWeight: 700, fontSize: 12, padding: '6px 10px', borderRadius: 8 }}>
+                {pw.turnOn}
+              </button>
+            </div>
+          )}
+
+          {alertsOn === true && (
+            <div data-testid="money-seen" style={{ fontSize: 12, color: 'var(--text)', background: 'rgba(16,185,129,0.06)', border: '1px solid rgba(16,185,129,0.3)', borderRadius: 8, padding: '8px 10px', marginBottom: 8 }}>
+              <div style={{ fontWeight: 700, marginBottom: 4 }}>{pw.heading}</div>
+              {money.length === 0 && <div style={{ color: 'var(--text-subtle)' }}>{pw.none}</div>}
+              {money.map((c) => (
+                <div key={c.key} style={{ padding: '3px 0' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+                    <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      <b>{inr(c.amount, c.amount % 1 ? { decimals: 2 } : undefined)}</b> · {c.party}
+                    </span>
+                    <span style={{ flexShrink: 0, color: 'var(--text-subtle)' }}>{pw.line(c.appName, c.at, lang)}</span>
+                  </div>
+                  {c.said && (
+                    <div data-testid="alert-said" style={{ fontSize: 11, color: 'var(--text-subtle)', overflow: 'hidden', display: '-webkit-box', WebkitLineClamp: 3, WebkitBoxOrient: 'vertical', overflowWrap: 'anywhere' }}>
+                      “{c.said}”
+                    </div>
+                  )}
+                </div>
+              ))}
+              {money.length > 0 && <div style={{ color: 'var(--text-subtle)', marginTop: 4 }}>{pw.note}</div>}
+            </div>
+          )}
 
           {orders.map((card) => (
             <div key={card.id} style={{ borderTop: '1px dashed rgba(16, 185, 129, 0.35)', paddingTop: 10, marginTop: 10 }}>

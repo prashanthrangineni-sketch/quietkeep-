@@ -20,6 +20,7 @@ import BizNavbar from '@/components/biz/BizNavbar';
 import PendingUpiOrders from '@/components/biz/PendingUpiOrders';
 import { useBizLang } from '@/lib/hooks/useBizLang';
 import { inr, billLang } from '@/lib/biz-lang';
+import PayQr from '@/components/biz/PayQr';
 import { buildCounterReceiptHTML, buildCounterReceiptText, receiptNumber, receiptLines } from '@/lib/biz-bill';
 
 const G = '#10b981';
@@ -1003,6 +1004,9 @@ export default function CounterPage() {
             style={{ background: 'var(--surface)', color: 'var(--text)', width: '100%', maxWidth: 500, borderRadius: '16px 16px 0 0', padding: 18, maxHeight: '85vh', overflowY: 'auto' }}>
             <div style={{ fontSize: 16, fontWeight: 800, marginBottom: 2 }}>{t('receiptTitle', { n: receiptNumber(receipt) })}</div>
             <div style={{ fontSize: 12, color: 'var(--text-subtle)', marginBottom: 10 }}>{receipt.payment_mode === 'upi' ? t('upi') : t('cash')}</div>
+            {receipt.payment_mode === 'upi' && (
+              <PayQr ws={workspace} amount={receipt.total_amount} note={t('receiptTitle', { n: receiptNumber(receipt) })} />
+            )}
             {receiptLines(receipt).map((l, i) => (
               <div key={i} style={{ display: 'flex', justifyContent: 'space-between', gap: 8, fontSize: 13, padding: '4px 0', borderBottom: '1px dotted var(--border)' }}>
                 <span style={{ overflowWrap: 'anywhere' }}>{l.qty} × {l.name}</span><span>{inr(l.amount)}</span>
@@ -1054,7 +1058,7 @@ export default function CounterPage() {
               type="button"
               onClick={() => setReceipt(activeUndo.sale)}
               style={{ background: 'transparent', color: '#fff', border: '1px solid #475569', padding: '6px 10px', borderRadius: 8, fontSize: 12, fontWeight: 700, cursor: 'pointer' }}>
-              {t('receipt')}
+              {activeUndo.paymentMode === 'upi' ? t('qrReceipt') : t('receipt')}
             </button>
             <button
               type="button"

@@ -16,6 +16,8 @@ import BizNavbar from '@/components/biz/BizNavbar';
 import { useBizLang } from '@/lib/hooks/useBizLang';
 import { bizDate, billLang } from '@/lib/biz-lang';
 import { buildInvoiceHTML, buildInvoiceWhatsApp } from '@/lib/biz-bill';
+import { billAmountDue } from '@/lib/upi-qr';
+import PayQr from '@/components/biz/PayQr';
 import { cleanHsn, isValidHsn } from '@/lib/gst-invoice-number';
 
 const G          = '#10b981';
@@ -78,6 +80,8 @@ export default function InvoicesPage() {
   const custLang = billLang(workspace?.customer_languages);
   const [selectedInv, setSelectedInv] = useState(null);
   const [stockRetry, setStockRetry]   = useState(false);
+  const [showQr, setShowQr]           = useState(false);
+  useEffect(() => { setShowQr(false); }, [selectedInv?.id]);
   const [loadFailed, setLoadFailed]   = useState(false);
   // The shop's stock items, so a bill line can pick up its HSN code, GST rate
   // and price when its name matches.
@@ -648,6 +652,20 @@ export default function InvoicesPage() {
                 </div>
               )}
             </div>
+
+            {/* The shop's UPI QR for what is still due (readiness item 5) */}
+            {billAmountDue(selectedInv) > 0 && (
+              showQr
+                ? <div style={{ background:'var(--surface)', border:'1px solid var(--border)', borderRadius:14, padding:12, marginBottom:10 }}>
+                    <PayQr ws={workspace} amount={billAmountDue(selectedInv)} note={selectedInv.invoice_number} />
+                    <button onClick={() => setShowQr(false)} style={{ width:'100%', padding:'10px', borderRadius:10, border:'1px solid var(--border)',
+                      background:'transparent', color:'var(--text-subtle)', fontSize:13, fontWeight:600, cursor:'pointer', fontFamily:'inherit' }}>{t('qrHide')}</button>
+                  </div>
+                : <button onClick={() => setShowQr(true)} style={{ width:'100%', padding:'12px', borderRadius:10, marginBottom:8,
+                    border:'none', background:'#3b82f6', color:'#fff', fontSize:14, fontWeight:800, cursor:'pointer', fontFamily:'inherit' }}>
+                    {t('qrShow', { amount: rupee(billAmountDue(selectedInv)) })}
+                  </button>
+            )}
 
             {/* Actions */}
             <div style={{ display:'flex', flexWrap:'wrap', gap:8, marginBottom:10 }}>

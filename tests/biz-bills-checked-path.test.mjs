@@ -303,6 +303,9 @@ let invId;
   check('undo tapped early waits for the sale to reach the server', page.includes('pendingSalesRef.current.get(clientSaleId)'));
   check('an unfinished undo stays on screen with a Finish button', page.includes("t('finishUndo')") && page.includes('UNDO_RETRY_KEY'));
   check('a refused undo says "not allowed", not "try again"', page.includes("t('undoNotAllowed')"));
+  check('a sale that looked unsent is still undone on the server (by the phone\'s sale id)',
+    page.includes("serverSaleId ? { sale_id: serverSaleId } : { client_sale_id: clientSaleId }") && !page.includes('if (inQueue && !serverSaleId) return;'));
+  check('unfinished undos are finished automatically when back online', page.includes('finishUnfinishedUndos(true)'));
 }
 {
   const src = fs.readFileSync('src/app/b/invoices/page.jsx', 'utf8');

@@ -18,6 +18,7 @@
 //   - If the microphone is unavailable, the big button still cancels; voice is
 //     an extra, never the only way out.
 
+import { setEmergencyCountdown } from './emergency-active.js';
 import { createCrashDetector } from '@/lib/crash-detect';
 import { createHazardWarner, metresBetween } from '@/lib/hazard-alerts';
 import { createStayAwakeCompanion } from '@/lib/ride-care';
@@ -299,7 +300,7 @@ export function startRideGuard({ getAccessToken, onState, destination, knownStop
 
   function hide() {
     if (countdownTimer) { clearInterval(countdownTimer); countdownTimer = null; }
-    if (overlayShown) { ui.wrap.remove(); overlayShown = false; }
+    if (overlayShown) { ui.wrap.remove(); overlayShown = false; setEmergencyCountdown('ride-guard', false); }
   }
 
   function cancel(reason) {
@@ -542,6 +543,7 @@ export function startRideGuard({ getAccessToken, onState, destination, knownStop
     ui.count.textContent = String(secondsLeft);
     document.body.appendChild(ui.wrap);
     overlayShown = true;
+    setEmergencyCountdown('ride-guard', true);
     onState?.('suspected_crash', detail);
 
     // DRV-01: Call into blackbox plugin when existing crash detector fires (without changing its logic)

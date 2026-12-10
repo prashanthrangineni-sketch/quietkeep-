@@ -144,6 +144,7 @@ test('the SOS countdown always offers a call to 112 (signed out there are no con
   assert.match(countdown, /root\.addView\(call112\)/)
   assert.match(countdown, /new Intent\(Intent\.ACTION_DIAL, Uri\.parse\("tel:112"\)\)/)
   // Locked phone: the emergency dialler, which opens over the lock screen.
+  assert.match(countdown, /tm\.createLaunchEmergencyDialerIntent\("112"\)/)
   assert.match(countdown, /if \(locked && openDialler\(new Intent\("com\.android\.phone\.EmergencyDialer\.DIAL", Uri\.parse\("tel:112"\)\)\)\) return;/)
   // The screen scrolls, so large text never pushes the buttons off it.
   assert.match(countdown, /scroll\.addView\(root,[\s\S]*setContentView\(scroll\)/)

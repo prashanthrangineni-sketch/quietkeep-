@@ -9,7 +9,7 @@
 // internet and sent the shop's UPI ID and the amount to that site.
 // ─────────────────────────────────────────────────────────────────────────────
 
-import qrcode from 'qrcode-generator';
+import qrcode from './vendor/qrcode-generator.mjs';
 import { normalizeUpiId } from './upi.js';
 
 /**

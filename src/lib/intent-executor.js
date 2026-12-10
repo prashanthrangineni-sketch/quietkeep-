@@ -233,11 +233,12 @@ function parseClockTimeFromText(rawText, timeZone = DEFAULT_TZ) {
   }
 
   // 2. Date detection
+  // "day after tomorrow" contains "tomorrow": the two-day words are checked first.
   let dateOffsetDays = 0;
-  if (/రేపు|tomorrow|कल/.test(s)) {
-    dateOffsetDays = 1;
-  } else if (/ఎల్లుండి|परसों|day after tomorrow/.test(s)) {
+  if (/ఎల్లుండి|परसों|day after tomorrow/.test(s)) {
     dateOffsetDays = 2;
+  } else if (/రేపు|tomorrow|कल/.test(s)) {
+    dateOffsetDays = 1;
   }
 
   // 3. Hour and minute extraction
@@ -345,9 +346,18 @@ export function computeReminderAt(entities, timeZone = DEFAULT_TZ, rawText = '')
 
   if (baseDate === null && hh === null) return null;
 
-  const targetDate = baseDate || new Date();
+  // RV-QK-2 (10 Dec 2026): "Remind me ... tomorrow at 9 am" was saved for the
+  // day AFTER tomorrow. The English parser already turns "tomorrow" into
+  // tomorrow's date (baseDate), and the day word was then added again on top.
+  // A spoken day word ("tomorrow", "day after tomorrow", రేపు, ఎల్లుండి, कल,
+  // परसों) is counted once, from today. Telugu and Hindi were never affected:
+  // the English parser does not read their day words.
+  let targetDate;
   if (textClock?.dateOffsetDays) {
+    targetDate = new Date();
     targetDate.setDate(targetDate.getDate() + textClock.dateOffsetDays);
+  } else {
+    targetDate = baseDate || new Date();
   }
 
   const { y, mo, d } = zonedDateParts(targetDate, timeZone);

@@ -22,6 +22,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 import { useState, useRef, useEffect } from 'react';
+import { refillBox } from '@/lib/unsent-words';
 import { useAaria } from '@/lib/context/aaria';
 import AariaFace from '@/components/AariaFace';
 import AariaLiveFace from '@/components/avatar/AariaLiveFace';
@@ -40,10 +41,17 @@ export default function AariaDock() {
     status, open, setOpen, interim, transcript, reply, error, hotwordOn, notice,
     here, silent, signedIn, submit, toggleListening, stopAll, setError,
     heardBy, micLive, choices, choose,
-    conversationMode, startConversationMode,
+    conversationMode, startConversationMode, unsent,
   } = useAaria();
 
   const [typed, setTyped] = useState('');
+  // RV-QK-2: words Aaria could not save come back into the box, so one tap on
+  // Send retries them. A draft being typed stays, with the words after it.
+  useEffect(() => {
+    if (!unsent?.text) return;
+    setTyped((cur) => refillBox(cur, unsent.text));
+    setOpen?.(true);
+  }, [unsent]); // eslint-disable-line react-hooks/exhaustive-deps
   // The animated face: only when the person switched it on (off by default).
   const faceOn = useFaceOn();
   // The face choice follows the person to a new phone (once the account column exists).

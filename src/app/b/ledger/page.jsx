@@ -3,6 +3,7 @@ import { useRouter } from 'next/navigation';
 import { resolveWorkspace } from '@/lib/resolve-workspace';
 import { useAuth } from '@/lib/context/auth';
 import { apiPost, apiGet } from '@/lib/safeFetch';
+import { canFrom, loadBizPermissions } from '@/lib/biz-can';
 // src/app/b/ledger/page.jsx — Voice-first business ledger with edit + delete
 
 import { useState, useEffect, useCallback } from 'react';
@@ -21,7 +22,7 @@ export default function LedgerPage() {
   // Named tr here because this screen already uses `t` for the spoken words it heard.
   const { t: tr, lang } = useBizLang('ledger');
   const [workspace, setWorkspace]   = useState(null);
-  const [permissions, setPermissions] = useState({});     // v2: RBAC
+  const [permissions, setPermissions] = useState(null);   // null until loaded: nothing allowed
   const [entries, setEntries]       = useState([]);
   const [loading, setLoading]       = useState(true);
   const [showForm, setShowForm]     = useState(false);
@@ -34,12 +35,9 @@ export default function LedgerPage() {
   const [voiceMsg, setVoiceMsg]     = useState('');       // v2: voice feedback
   const [summary, setSummary]       = useState({ totalCredit: 0, totalDebit: 0, pending: 0 });
 
-  // v2: canDo — checks RBAC permissions fetched from /api/business/permissions
-  // Falls back to allow-all if permissions not loaded (backward-compatible)
-  function canDo(resource, action) {
-    if (!permissions || Object.keys(permissions).length === 0) return true; // allow if not loaded
-    return permissions?.[resource]?.[action] === true;
-  }
+  // What this person may do, from /api/business/permissions. Nothing is
+  // allowed until it answers (it used to allow everything when it failed).
+  const canDo = canFrom(permissions);
 
   useEffect(() => {
     if (authLoading) return; // wait for auth context to resolve
@@ -49,10 +47,7 @@ export default function LedgerPage() {
             if (ws) {
               setWorkspace(ws);
               loadEntries(ws.id);
-              // v2: load RBAC permissions (non-blocking, fail-safe)
-              apiGet('/api/business/permissions', accessToken)
-                .then(({ data: d }) => { if (d?.permissions) setPermissions(d.permissions); })
-                .catch(() => {}); // permissions fail → canDo returns true (allow-all fallback)
+              loadBizPermissions(apiGet, accessToken).then(setPermissions);
             } else {
               // No shop yet: set one up (this screen used to show its loading circle forever).
               setLoading(false);

@@ -7,6 +7,7 @@
 
 export const dynamic = 'force-dynamic';
 import { resolveWorkspaceContext, getBizPermissions } from '@/lib/biz-rbac';
+import { DEFAULT_ROLE_PERMISSIONS } from '@/lib/biz-roles';
 import { createClient } from '@supabase/supabase-js';
 
 function svcSB() {
@@ -44,7 +45,15 @@ export async function GET(req) {
       accessRole = member.access_role;
     }
 
-    const permissions = await getBizPermissions(user.id, workspace.id);
+    let permissions = await getBizPermissions(user.id, workspace.id);
+
+    // The owner may do everything (check_biz_permission always says yes to
+    // them). A shop with no 'owner' role settings used to answer {} here, which
+    // the screens could only show correctly while they allowed everything on
+    // an empty answer. They no longer do, so the owner always gets a full set.
+    if (isOwner && (!permissions || Object.keys(permissions).length === 0)) {
+      permissions = DEFAULT_ROLE_PERMISSIONS.owner;
+    }
 
     return Response.json({
       permissions,

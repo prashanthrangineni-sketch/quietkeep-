@@ -4,12 +4,13 @@ import { GST_STATES, resolvePlaceOfSupply, splitGst, stateCodeFromGstin } from '
 import { resolveWorkspace } from '@/lib/resolve-workspace';
 import { useAuth } from '@/lib/context/auth';
 import { apiPost, apiGet } from '@/lib/safeFetch';
+import { canFrom, loadBizPermissions } from '@/lib/biz-can';
 /**
  * src/app/b/invoices/page.jsx
  * GST Invoice system with client-side PDF (print window) + WhatsApp sharing.
  * No server or external library required for PDF generation.
  */
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { supabase } from '@/lib/supabase';
 import BizNavbar from '@/components/biz/BizNavbar';
 import { useBizLang } from '@/lib/hooks/useBizLang';
@@ -68,7 +69,9 @@ export default function InvoicesPage() {
   const { t, lang } = useBizLang('invoices');
   // These three were used below but never declared, so saving a bill and
   // opening one both stopped with an error. Declared 7 Dec 2026.
-  const [permissions, setPermissions] = useState({});
+  // null until /api/business/permissions answers; nothing is allowed before then.
+  const [permissions, setPermissions] = useState(null);
+  const permsRef = useRef(null);
   const [pdfLoading, setPdfLoading]   = useState(false);
   // Bills and messages go out in the shop's customer language.
   const custLang = billLang(workspace?.customer_languages);
@@ -87,10 +90,7 @@ export default function InvoicesPage() {
   const [saving, setSaving] = useState(false);
   const [filter, setFilter] = useState('all');
 
-  function canDo(resource, action) {
-    if (!permissions || Object.keys(permissions).length === 0) return true;
-    return permissions?.[resource]?.[action] === true;
-  }
+  const canDo = canFrom(permissions);
 
   useEffect(() => {
     if (authLoading) return; // wait for auth context to resolve
@@ -100,9 +100,8 @@ export default function InvoicesPage() {
             if (ws) {
         setWorkspace(ws);
         loadInvoices(ws.id);
-        apiGet('/api/business/permissions', accessToken)
-          .then(({ data: d }) => { if (d?.permissions) setPermissions(d.permissions); })
-          .catch(() => {});
+        permsRef.current = loadBizPermissions(apiGet, accessToken);
+        permsRef.current.then(setPermissions);
       } else {
         // No shop yet: set one up. This screen used to show its loading
         // circle forever, because loading only ended once a shop was found.
@@ -129,7 +128,10 @@ export default function InvoicesPage() {
 
   async function saveInvoice() {
     if (!form.customer_name || !workspace) return;
-    if (!canDo('invoices', 'create')) { alert(t('noPermission')); return; }
+    // Bills are the 'billing' permission ('invoices' never existed, so this
+    // check could only pass while permissions were missing).
+    const perms = permissions || (permsRef.current ? await permsRef.current : {});
+    if (!canFrom(perms)('billing', 'create')) { alert(t('noPermission')); return; }
     setSaving(true);
     const { ci, subtotal, totalGst, total } = calcTotals();
     const invNum = `INV-${Date.now().toString(36).toUpperCase()}`;

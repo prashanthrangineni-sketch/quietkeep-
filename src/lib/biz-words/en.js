@@ -802,6 +802,8 @@ const words = {
     ct_rent_agreement: "Rent agreement",
   },
   payroll: {
+    saveFailed: "Not saved. Check your connection and try again.",
+    noAccess: "You don't have permission for this. Ask the shop owner.",
     title: "💳 Payroll",
     subtitle: "Salary worked out from attendance",
     pending: "Salary still to pay",
@@ -826,6 +828,8 @@ const words = {
     slipMsg: "Namaste {name}, your payslip for {period}:\nDays present: {days}\nGross: {gross}\nPF: {pf}\nESIC: {esic}\nTake-home: {net}\n\n- {shop}",
   },
   attendance: {
+    saveFailed: "Not saved. Check your connection and try again.",
+    noAccess: "You don't have permission for this. Ask the shop owner.",
     title: "👥 Attendance",
     subtitle: "Mark today's attendance for your staff",
     addEmployee: "+ Add staff",
@@ -960,6 +964,8 @@ const words = {
     r_supervisor: "Supervisor",
     r_manager: "Manager",
     r_accountant: "Accountant",
+    r_accounts: "Accounts",
+    r_viewer: "View only",
     email: "Email",
     emailPh: "Optional — only this email can then use the invite",
     needOne: "Enter a name, phone or email.",

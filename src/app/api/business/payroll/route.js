@@ -43,10 +43,51 @@ export async function POST(req) {
       }
     }
 
-    // Never trust a body-supplied workspace_id.
-    const { workspace_id: _ignore, ...safe } = body;
-    const payload = { ...safe, workspace_id: ctx.workspace.id };
+    if (body.member_id) {
+      const { data: member } = await db
+        .from('business_members').select('workspace_id').eq('id', body.member_id).maybeSingle();
+      if (!member || member.workspace_id !== ctx.workspace.id) {
+        return Response.json({ error: 'Forbidden' }, { status: 403 });
+      }
+    }
 
+    // Never trust a body-supplied workspace_id.
+    const { workspace_id: _ignore, action, ...safe } = body;
+
+    // The payroll screen works per person per month. It used to save with an
+    // "update if that month exists" rule the table did not have, so every save
+    // failed unseen (0 payroll rows live on 10 Dec 2026). Find the month's row
+    // here instead, which works with or without that rule.
+    if (!body.id && body.member_id && body.pay_period_start) {
+      const { data: existing, error: findErr } = await db
+        .from('payroll_records').select('id')
+        .eq('workspace_id', ctx.workspace.id)
+        .eq('member_id', body.member_id)
+        .eq('pay_period_start', body.pay_period_start)
+        .maybeSingle();
+      if (findErr) return Response.json({ error: findErr.message }, { status: 500 });
+
+      if (action === 'mark_paid') {
+        if (!existing) return Response.json({ error: 'No payroll for that month yet' }, { status: 404 });
+        const { data, error } = await db.from('payroll_records')
+          .update({ payment_status: 'paid', payment_date: safe.payment_date || new Date().toISOString().split('T')[0] })
+          .eq('id', existing.id).eq('workspace_id', ctx.workspace.id)
+          .select().single();
+        if (error) return Response.json({ error: error.message }, { status: 500 });
+        return Response.json({ data });
+      }
+
+      const row = { ...safe, workspace_id: ctx.workspace.id };
+      const q = existing
+        ? db.from('payroll_records').update(row).eq('id', existing.id).eq('workspace_id', ctx.workspace.id)
+        : db.from('payroll_records').insert(row);
+      const { data, error } = await q.select().single();
+      if (error) return Response.json({ error: error.message }, { status: 500 });
+      return Response.json({ data });
+    }
+    if (action) return Response.json({ error: 'member_id and pay_period_start required' }, { status: 400 });
+
+    const payload = { ...safe, workspace_id: ctx.workspace.id };
     const { data, error } = await db.from('payroll_records').upsert(payload).select().single();
     if (error) return Response.json({ error: error.message }, { status: 500 });
     return Response.json({ data });

@@ -187,6 +187,21 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="com.pranix.quietkeep" android:host="caller-context" />
             </intent-filter>
+            <!-- SOS link (Android App Link): https://quietkeep.com/emergency
+                 opens the app on the Emergency screen, signed in or not
+                 (MainActivity.openSosLink, SosLink). Only this one path is
+                 claimed; every other quietkeep.com link stays in the browser.
+                 Verification needs /.well-known/assetlinks.json on
+                 quietkeep.com listing this app's signing key
+                 (src/app/.well-known/assetlinks.json/route.js). -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" />
+                <data android:host="quietkeep.com" />
+                <data android:path="/emergency" />
+            </intent-filter>
         </activity>
 
         <activity
@@ -207,6 +222,20 @@
             android:launchMode="singleTop"
             android:theme="@style/AppTheme"
             android:exported="false" />
+
+        <!-- SOS tile in the quick-settings panel, which can be opened from the
+             lock screen. No sign-in, no fingerprint: it starts the same
+             countdown + SMS as every other SOS (services/SosTileService). -->
+        <service
+            android:name=".services.SosTileService"
+            android:label="SOS"
+            android:icon="@drawable/ic_sos_tile"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
 
         <!-- QuietKeepCallScreeningService: Track A1 incoming call context moat -->
         <service

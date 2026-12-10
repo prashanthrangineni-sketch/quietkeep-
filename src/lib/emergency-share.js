@@ -32,3 +32,20 @@ export function shareLinks(location, phone = '') {
 export function openedForSos(search) {
   try { return new URLSearchParams(search || '').get('sos') === '1'; } catch { return false; }
 }
+
+/**
+ * In an Android browser (the QuietKeep app is not open), the link that opens
+ * this same Emergency screen in the QuietKeep app. Android opens the app
+ * directly for this link even before quietkeep.com's app-link check has passed
+ * (it names the app), and Chrome goes to the Play Store if the app is not
+ * installed. Only ?sos=1 is passed on.
+ */
+export function openInAppLink(search) {
+  const q = openedForSos(search) ? '?sos=1' : '';
+  return `intent://quietkeep.com/emergency${q}#Intent;scheme=https;package=com.pranix.quietkeep;end`;
+}
+
+/** True in an Android browser, false inside the app and on other systems. */
+export function showOpenInApp(userAgent, isNativeApp) {
+  return !isNativeApp && /Android/i.test(String(userAgent || ''));
+}

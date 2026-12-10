@@ -6,6 +6,7 @@
 import { useEffect, useState, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
+import SignedOutSos from '@/components/SignedOutSos';
 import { useAuth } from '@/lib/context/auth';
 import { GUIDES } from '@/lib/seo/guides';
 
@@ -144,6 +145,9 @@ export default function HomePage() {
         <span className="spark s1" /><span className="spark s2" /><span className="spark s3" />
         <span className="spark s4" /><span className="spark s5" />
       </div>
+
+      {/* SOS: always on screen, signed in or not (help never sits behind a sign-in). */}
+      <SignedOutSos />
 
       {/* ───── Nav ───── */}
       <nav className="nav">

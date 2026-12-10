@@ -123,6 +123,10 @@ public class MainActivity extends BridgeActivity {
         // Opened by the widget from cold: the page is not there yet, so only
         // remember it. onPageFinished delivers it.
         if (isMicTap(getIntent())) mPendingMicWake = true;
+
+        // Opened from a quietkeep.com/emergency link or the "SOS" app
+        // shortcut: go straight to the Emergency screen, signed in or not.
+        openSosLink(getIntent());
     }
 
     /** The widget tapped while the app was already running. */
@@ -134,6 +138,32 @@ public class MainActivity extends BridgeActivity {
             mPendingMicWake = true;
             deliverMicWake();
         }
+        openSosLink(intent);
+    }
+
+    /**
+     * SAFETY RULE: help never sits behind a sign-in. Capacitor always starts on
+     * the home page and ignores the link the app was opened with, so a
+     * quietkeep.com/emergency link (Android App Link, or the "SOS" shortcut on
+     * the app icon) is sent to the Emergency screen here. That screen works
+     * signed out and asks for no fingerprint (BiometricGate carries its own
+     * SOS button). SosLink decides which links count; nothing else is opened.
+     */
+    private void openSosLink(Intent intent) {
+        if (intent == null || intent.getData() == null) return;
+        Uri u = intent.getData();
+        final String page = com.pranix.quietkeep.services.SosLink.pageFor(
+                intent.getAction(), u.getScheme(), u.getHost(), u.getPath(), u.getEncodedQuery());
+        if (page == null) return;
+        WebView webView = null;
+        try { webView = getBridge() != null ? getBridge().getWebView() : null; } catch (Exception ignored) {}
+        if (webView == null) {
+            Log.w(TAG, "SOS link: no web view yet");
+            return;
+        }
+        final WebView target = webView;
+        target.post(() -> target.loadUrl(page));
+        Log.i(TAG, "SOS link opened the Emergency screen");
     }
 
     private static boolean isMicTap(Intent intent) {

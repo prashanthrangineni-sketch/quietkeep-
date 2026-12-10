@@ -416,6 +416,7 @@ const words = {
     qaComply: "GST तारीखें",
   },
   invoices: {
+    noPermissionChange: "इस बिल को बदलने की आपको अनुमति नहीं है। दुकान मालिक से पूछें।",
     title: "🧾 बिल",
     subtitle: "GST बिल · प्रिंट + WhatsApp",
     newBtn: "+ नया",
@@ -565,6 +566,8 @@ const words = {
     confirmDelete: "\"{name}\" को स्टॉक से हटाएँ?",
   },
   ledger: {
+    saveFailed: "सेव नहीं हुआ। कनेक्शन देखकर फिर कोशिश करें।",
+    noAccess: "इसकी आपको अनुमति नहीं है। दुकान मालिक से पूछें।",
     title: "खाता",
     subtitle: "आया पैसा, गया पैसा — बोलें या लिखें",
     listening: "सुन रहे हैं…",
@@ -802,6 +805,9 @@ const words = {
     ct_rent_agreement: "किराया अनुबंध",
   },
   payroll: {
+    alreadyPaid: "यह पेस्लिप पहले ही चुकाई जा चुकी है, इसे दोबारा नहीं बनाया जा सकता।",
+    saveFailed: "सेव नहीं हुआ। कनेक्शन देखकर फिर कोशिश करें।",
+    noAccess: "इसकी आपको अनुमति नहीं है। दुकान मालिक से पूछें।",
     title: "💳 वेतन",
     subtitle: "हाज़िरी के हिसाब से वेतन",
     pending: "अभी देना बाकी वेतन",
@@ -826,6 +832,8 @@ const words = {
     slipMsg: "नमस्ते {name}, {period} की आपकी पे-स्लिप:\nहाज़िर दिन: {days}\nग्रॉस: {gross}\nPF: {pf}\nESIC: {esic}\nहाथ में: {net}\n\n- {shop}",
   },
   attendance: {
+    saveFailed: "सेव नहीं हुआ। कनेक्शन देखकर फिर कोशिश करें।",
+    noAccess: "इसकी आपको अनुमति नहीं है। दुकान मालिक से पूछें।",
     title: "👥 हाज़िरी",
     subtitle: "अपने स्टाफ़ की आज की हाज़िरी लगाएँ",
     addEmployee: "+ स्टाफ़ जोड़ें",
@@ -960,6 +968,8 @@ const words = {
     r_supervisor: "सुपरवाइज़र",
     r_manager: "मैनेजर",
     r_accountant: "अकाउंटेंट",
+    r_accounts: "अकाउंट्स",
+    r_viewer: "सिर्फ़ देखना",
     email: "ईमेल",
     emailPh: "हो तो — फिर सिर्फ़ यही ईमेल न्योता इस्तेमाल कर सकेगा",
     needOne: "नाम, फ़ोन या ईमेल भरें।",

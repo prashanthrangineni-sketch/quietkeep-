@@ -13,6 +13,7 @@ import crypto from 'crypto';
 import { createClient } from '@supabase/supabase-js';
 import { NextResponse } from 'next/server';
 import { requireBizPermission } from '@/lib/biz-rbac';
+import { invitableRole, INVITABLE_ROLES } from '@/lib/biz-roles';
 
 function svc() {
   return createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY);
@@ -31,6 +32,17 @@ export async function POST(req) {
       return NextResponse.json({ error: 'name, phone or email required' }, { status: 400 });
     }
 
+    // Only the shop's roles may be given, never 'owner', and never a
+    // hand-made permission set: before 10 Dec 2026 anyone allowed to invite
+    // (a manager, say) could create an invite carrying owner rights.
+    const accessRole = invitableRole(body.access_role);
+    if (!accessRole) {
+      return NextResponse.json(
+        { error: `role must be one of: ${INVITABLE_ROLES.join(', ')}` },
+        { status: 400 },
+      );
+    }
+
     const db = svc();
     const inviteToken = crypto.randomBytes(24).toString('hex');
 
@@ -39,8 +51,8 @@ export async function POST(req) {
       name: body.name || null,
       phone: body.phone || null,
       email: body.email ? String(body.email).trim().toLowerCase() : null,
-      access_role: body.access_role || 'staff',
-      permissions: body.permissions || null,
+      access_role: accessRole,
+      permissions: null,
       status: 'invited',
       invite_token: inviteToken,
       invited_at: new Date().toISOString(),

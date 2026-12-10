@@ -303,6 +303,9 @@ let invId;
   check('a sale that looked unsent is still undone on the server (by the phone\'s sale id)',
     page.includes("serverSaleId ? { sale_id: serverSaleId } : { client_sale_id: clientSaleId }") && !page.includes('if (inQueue && !serverSaleId) return;'));
   check('unfinished undos are finished automatically when back online', page.includes('finishUnfinishedUndos(true)'));
+  check('undo waits for offline sales being sent, so it never arrives before its sale',
+    page.includes('if (syncRef.current) await syncRef.current;'));
+  check('sending offline sales clears only what was sent', page.includes('!sent.has(q.client_sale_id)'));
 }
 {
   const src = fs.readFileSync('src/app/b/invoices/page.jsx', 'utf8');

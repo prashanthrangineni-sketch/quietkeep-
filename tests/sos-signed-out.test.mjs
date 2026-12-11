@@ -40,7 +40,7 @@ test('quietkeep.com/emergency is claimed as an Android App Link, and only that p
   assert.match(f, /android\.intent\.action\.VIEW/)
   assert.match(f, /android\.intent\.category\.BROWSABLE/)
   assert.match(f, /<data android:scheme="https" \/>/)
-  assert.match(f, /<data android:host="quietkeep\.com" \/>/)
+  assert.match(f.slice(0, f.indexOf('</intent-filter>')), /<data android:host="quietkeep\.com" \/>/)
   assert.match(f, /<data android:path="\/emergency" \/>/)
   assert.doesNotMatch(f.slice(0, f.indexOf('</intent-filter>')), /pathPrefix|pathPattern/)
 })
@@ -102,9 +102,10 @@ test('the assetlinks route answers 404 when not set up and the JSON when it is',
 })
 
 test('in an Android browser the Emergency screen offers to open SOS in the app', () => {
-  assert.equal(openInAppLink(''), 'intent://quietkeep.com/emergency#Intent;scheme=https;package=com.pranix.quietkeep;end')
-  assert.equal(openInAppLink('?sos=1'), 'intent://quietkeep.com/emergency?sos=1#Intent;scheme=https;package=com.pranix.quietkeep;end')
-  assert.equal(openInAppLink('?sos=1&next=evil'), 'intent://quietkeep.com/emergency?sos=1#Intent;scheme=https;package=com.pranix.quietkeep;end')
+  const fb = (q) => 'S.browser_fallback_url=' + encodeURIComponent('https://quietkeep.com/emergency?' + q)
+  assert.equal(openInAppLink(''), 'intent://quietkeep.com/emergency#Intent;scheme=https;package=com.pranix.quietkeep;' + fb('noapp=1') + ';end')
+  assert.equal(openInAppLink('?sos=1'), 'intent://quietkeep.com/emergency?sos=1#Intent;scheme=https;package=com.pranix.quietkeep;' + fb('sos=1&noapp=1') + ';end')
+  assert.equal(openInAppLink('?sos=1&next=evil'), 'intent://quietkeep.com/emergency?sos=1#Intent;scheme=https;package=com.pranix.quietkeep;' + fb('sos=1&noapp=1') + ';end')
   assert.equal(showOpenInApp('Mozilla/5.0 (Linux; Android 11; SM-A505F)', false), true)
   assert.equal(showOpenInApp('Mozilla/5.0 (Linux; Android 11; SM-A505F)', true), false)
   assert.equal(showOpenInApp('Mozilla/5.0 (iPhone)', false), false)

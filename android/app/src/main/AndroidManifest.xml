@@ -190,10 +190,19 @@
             <!-- SOS link (Android App Link): https://quietkeep.com/emergency
                  opens the app on the Emergency screen, signed in or not
                  (MainActivity.openSosLink, SosLink). Only this one path is
-                 claimed; every other quietkeep.com link stays in the browser.
-                 Verification needs /.well-known/assetlinks.json on
-                 quietkeep.com listing this app's signing key
-                 (src/app/.well-known/assetlinks.json/route.js). -->
+                 claimed; every other link stays in the browser.
+                 Only the site's MAIN host may be named here: on Android 11
+                 and older, once one filter auto-verifies, EVERY https host in
+                 the app's filters must verify, and a host that redirects
+                 cannot (Android refuses assetlinks.json behind a redirect).
+                 Today www.quietkeep.com redirects to quietkeep.com, so the
+                 bare host is the one. It must match SITE_HOST in
+                 src/lib/emergency-share.js (tests/sos-app-links.test.mjs).
+                 www links open the page in the browser, whose "Open SOS in
+                 the app" button names the app and needs no verification.
+                 Verification needs /.well-known/assetlinks.json listing this
+                 app's signing key (src/app/.well-known/assetlinks.json/route.js,
+                 env ANDROID_APP_CERT_SHA256). -->
             <intent-filter android:autoVerify="true">
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />

@@ -20,12 +20,18 @@ test('only www.quietkeep.com is auto-verified, anywhere in the app', () => {
   assert.deepEqual(hosts, ['www.quietkeep.com'])
 })
 
-test('old bare quietkeep.com/emergency links still reach the app, without auto-verify', () => {
-  const bare = filters.filter((f) => /android:host="quietkeep\.com"/.test(f.body))
-  assert.equal(bare.length, 1)
-  assert.doesNotMatch(bare[0].attrs, /autoVerify/)
-  assert.match(bare[0].body, /android:path="\/emergency"/)
-  assert.match(bare[0].body, /category\.BROWSABLE/)
+test('no web filter names any other https host (Android 11 checks them all)', () => {
+  const web = filters.filter((f) => /android:scheme="https"/.test(f.body))
+  const hosts = web.flatMap((f) => [...f.body.matchAll(/android:host="([^"]+)"/g)].map((m) => m[1]))
+  assert.deepEqual(hosts, ['www.quietkeep.com'])
+})
+
+test('inside the app, www.quietkeep.com is an allowed host, so a redirect never bounces out to Chrome', async () => {
+  for (const p of ['capacitor.config.json', 'android/app/src/main/assets/capacitor.config.json', 'android/app/src/personal/assets/capacitor.config.json', 'android/app/src/business/assets/capacitor.config.json']) {
+    const c = JSON.parse(read(p))
+    assert.ok(c.server.allowNavigation.includes('www.quietkeep.com'), p)
+    assert.ok(c.server.allowNavigation.includes('quietkeep.com'), p)
+  }
 })
 
 test('the app accepts both hosts and always opens the fixed Emergency page', () => {

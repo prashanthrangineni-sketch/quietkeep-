@@ -7,6 +7,7 @@
 		"cleartext": false,
 		"allowNavigation": [
 			"quietkeep.com",
+			"www.quietkeep.com",
 			"*.supabase.co",
 			"api.knock.app",
 			"api.razorpay.com",

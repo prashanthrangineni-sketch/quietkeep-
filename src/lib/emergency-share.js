@@ -38,15 +38,19 @@ export function openedForSos(search) {
  * this same Emergency screen in the QuietKeep app. It names the app, so
  * Android hands it to the app directly whenever the app is installed and
  * claims this address (AndroidManifest.xml), even before the site's app-link
- * check has passed. The site lives at www.quietkeep.com, so the link uses
- * that host.
+ * check has passed. It uses the site's main address (SITE_HOST), the host
+ * that serves pages without a redirect; the App Link in AndroidManifest.xml
+ * names the same host (tests/sos-app-links.test.mjs keeps them in step).
  *
  * When the app is not on the phone (or is an older build that does not claim
  * the address yet), Chrome opens the fallback instead: this same page with
  * ?noapp=1, which says so and keeps every SOS button working in the browser.
  * Only ?sos=1 is passed on.
  */
-export const SITE_HOST = 'www.quietkeep.com';
+// Today www.quietkeep.com redirects to quietkeep.com (Vercel domain
+// setting), so the bare host is the main one. If that setting is ever
+// flipped, change this AND the host in AndroidManifest.xml together.
+export const SITE_HOST = 'quietkeep.com';
 
 export function openInAppLink(search) {
   const sos = openedForSos(search);

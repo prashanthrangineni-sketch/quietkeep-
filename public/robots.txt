@@ -16,4 +16,4 @@ Disallow: /api/
 Disallow: /onboarding
 Disallow: /b/
 
-Sitemap: https://www.quietkeep.com/sitemap.xml
+Sitemap: https://quietkeep.com/sitemap.xml

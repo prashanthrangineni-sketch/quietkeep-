@@ -21,11 +21,11 @@ export const metadata = {
   description:
     'How to delete your QuietKeep or QuietKeep Business account and what happens to your data.',
   robots: 'index, follow',
-  alternates: { canonical: 'https://www.quietkeep.com/delete-account' },
+  alternates: { canonical: 'https://quietkeep.com/delete-account' },
   openGraph: {
     title: 'Delete your QuietKeep account — Pranix AI Labs',
     description: 'Steps to delete your account and exactly what data is removed.',
-    url: 'https://www.quietkeep.com/delete-account',
+    url: 'https://quietkeep.com/delete-account',
   },
 };
 

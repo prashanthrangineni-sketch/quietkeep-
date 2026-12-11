@@ -1,6 +1,6 @@
 // tests/vercel-noindex.test.mjs
 // quietkeep.vercel.app (and every preview address on vercel.app) must tell
-// search engines not to index it, so only www.quietkeep.com is listed.
+// search engines not to index it, so only quietkeep.com is listed.
 // No redirect and no "Disallow: /": the vercel.app address keeps working.
 import fs from 'node:fs';
 

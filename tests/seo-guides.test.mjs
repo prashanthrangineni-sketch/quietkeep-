@@ -21,8 +21,8 @@ for (const g of GUIDES) {
   ok(`${g.slug}: at least 3 FAQs`, g.faqs.length >= 3);
   ok(`${g.slug}: has sections`, g.sections.length > 0);
   ok(`${g.slug}: title under 70 chars`, g.metaTitle.length <= 70);
-  ok(`${g.slug}: in sitemap.xml`, sitemap.includes(`<loc>https://www.quietkeep.com/guides/${g.slug}</loc>`));
-  ok(`${g.slug}: in llms.txt`, llms.includes(`https://www.quietkeep.com/guides/${g.slug}`));
+  ok(`${g.slug}: in sitemap.xml`, sitemap.includes(`<loc>https://quietkeep.com/guides/${g.slug}</loc>`));
+  ok(`${g.slug}: in llms.txt`, llms.includes(`https://quietkeep.com/guides/${g.slug}`));
 }
 
 // Every monthly price a guide quotes must be one the pricing page publishes.

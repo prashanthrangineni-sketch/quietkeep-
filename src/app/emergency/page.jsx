@@ -277,12 +277,12 @@ export default function EmergencyPage() {
       <div style={{ minHeight: '100vh', background: 'var(--bg)', color: 'var(--text-muted)', fontFamily: "'DM Sans', -apple-system, sans-serif", paddingBottom: '80px', paddingTop: '96px' }}>
 
       {/* Header */}
-      <div style={{ background: 'linear-gradient(135deg, #1a0a0a 0%, var(--bg) 100%)', borderBottom: '1px solid rgba(255,80,80,0.2)', padding: '20px 16px 16px' }}>
+      <div style={{ background: 'linear-gradient(135deg, rgba(220,30,30,0.14) 0%, var(--bg) 100%)', borderBottom: '1px solid rgba(255,80,80,0.2)', padding: '20px 16px 16px' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '4px' }}>
           <span style={{ fontSize: '22px' }}>🆘</span>
-          <h1 style={{ margin: 0, fontSize: '20px', fontWeight: 700, color: '#fff', letterSpacing: '-0.3px' }}>Emergency Contacts</h1>
+          <h1 style={{ margin: 0, fontSize: '20px', fontWeight: 700, color: 'var(--text)', letterSpacing: '-0.3px' }}>Emergency Contacts</h1>
         </div>
-        <p style={{ margin: 0, fontSize: '13px', color: 'var(--text-muted)' }}>
+        <p style={{ margin: 0, fontSize: '13px', color: 'var(--sos-muted)' }}>
           Share your live location instantly in emergencies
         </p>
       </div>
@@ -312,7 +312,7 @@ export default function EmergencyPage() {
           >
             📞 Call {EMERGENCY_NUMBER} (police, ambulance, fire)
           </a>
-          <p style={{ margin: '0 0 14px', fontSize: '12px', color: 'var(--text-muted)', letterSpacing: '0.5px', textTransform: 'uppercase' }}>
+          <p style={{ margin: '0 0 14px', fontSize: '12px', color: 'var(--sos-muted)', letterSpacing: '0.5px', textTransform: 'uppercase' }}>
             Hold 3 seconds to trigger emergency
           </p>
           {phoneSos.available && (
@@ -323,7 +323,7 @@ export default function EmergencyPage() {
               {phoneSos.sms_permission !== 'granted' && (
                 <>
                   {' '}
-                  <button onClick={allowSosSms} style={{ padding: '4px 10px', borderRadius: '8px', border: '1px solid rgba(255,80,80,0.4)', background: 'rgba(255,80,80,0.12)', color: '#ff8080', fontSize: '12px', fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit' }}>
+                  <button onClick={allowSosSms} style={{ padding: '4px 10px', borderRadius: '8px', border: '1px solid rgba(255,80,80,0.4)', background: 'rgba(255,80,80,0.12)', color: 'var(--sos-err)', fontSize: '12px', fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit' }}>
                     Allow SOS SMS
                   </button>
                 </>
@@ -377,21 +377,21 @@ export default function EmergencyPage() {
 
           {/* GPS status */}
           {gpsState === 'idle' && sosTrigger === false && (
-            <p style={{ margin: 0, fontSize: '13px', color: 'var(--text-muted)' }}>
+            <p style={{ margin: 0, fontSize: '13px', color: 'var(--sos-muted)' }}>
               Or tap below to get location first
             </p>
           )}
           {gpsState === 'locating' && (
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}>
               <span style={{ animation: 'spin 1s linear infinite', display: 'inline-block', fontSize: '16px' }}>📡</span>
-              <span style={{ fontSize: '13px', color: '#ffb347' }}>Getting your location...</span>
+              <span style={{ fontSize: '13px', color: 'var(--sos-warn)' }}>Getting your location...</span>
             </div>
           )}
           {gpsState === 'ready' && location && (
             <div style={{ background: 'rgba(40,200,80,0.1)', border: '1px solid rgba(40,200,80,0.3)', borderRadius: '10px', padding: '10px 14px' }}>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px', marginBottom: '4px' }}>
                 <span style={{ fontSize: '14px' }}>📍</span>
-                <span style={{ fontSize: '13px', color: '#4ade80', fontWeight: 600 }}>Location captured</span>
+                <span style={{ fontSize: '13px', color: 'var(--sos-ok)', fontWeight: 600 }}>Location captured</span>
               </div>
               <p style={{ margin: 0, fontSize: '11px', color: 'var(--text-muted)' }}>
                 {location.lat.toFixed(5)}, {location.lng.toFixed(5)} · ±{location.acc}m accuracy
@@ -400,7 +400,7 @@ export default function EmergencyPage() {
                 href={`https://maps.google.com/?q=${location.lat},${location.lng}`}
                 target="_blank"
                 rel="noopener noreferrer"
-                style={{ display: 'inline-block', marginTop: '6px', fontSize: '11px', color: '#60a5fa', textDecoration: 'none' }}
+                style={{ display: 'inline-block', marginTop: '6px', fontSize: '11px', color: 'var(--sos-link)', textDecoration: 'none' }}
               >
                 Verify on Google Maps ↗
               </a>
@@ -408,7 +408,7 @@ export default function EmergencyPage() {
           )}
           {gpsState === 'error' && (
             <div style={{ background: 'rgba(255,60,60,0.1)', border: '1px solid rgba(255,60,60,0.3)', borderRadius: '10px', padding: '10px 14px' }}>
-              <p style={{ margin: 0, fontSize: '12px', color: '#ff8080' }}>⚠️ {gpsError}</p>
+              <p style={{ margin: 0, fontSize: '12px', color: 'var(--sos-err)' }}>⚠️ {gpsError}</p>
             </div>
           )}
 
@@ -433,7 +433,7 @@ export default function EmergencyPage() {
               style={{
                 marginTop: '12px', padding: '9px 20px',
                 background: 'var(--surface)', border: '1px solid var(--border)',
-                borderRadius: '8px', color: 'rgba(255,255,255,0.7)', fontSize: '13px',
+                borderRadius: '8px', color: 'var(--text)', fontSize: '13px',
                 cursor: 'pointer'
               }}
             >
@@ -508,7 +508,7 @@ export default function EmergencyPage() {
           }}>
             <p style={{ margin: '0 0 6px', fontSize: '14px', color: 'var(--text)', fontWeight: 500 }}>You are not signed in</p>
             <p style={{ margin: '0 0 12px', fontSize: '12px', color: 'var(--text-muted)' }}>SOS, the call to {EMERGENCY_NUMBER} and sharing your location work without signing in. Sign in to save emergency contacts.</p>
-            <a href="/login" style={{ fontSize: '13px', color: '#60a5fa' }}>Sign in</a>
+            <a href="/login" style={{ fontSize: '13px', color: 'var(--sos-link)' }}>Sign in</a>
           </div>
         )}
 
@@ -538,8 +538,8 @@ export default function EmergencyPage() {
           style={{
             width: '100%', padding: '14px',
             background: 'linear-gradient(135deg, var(--surface) 0%, var(--surface-hover) 100%)',
-            border: '1px dashed rgba(255,255,255,0.2)',
-            borderRadius: '12px', color: 'rgba(255,255,255,0.7)',
+            border: '1px dashed var(--border)',
+            borderRadius: '12px', color: 'var(--text)',
             fontSize: '14px', cursor: 'pointer', fontFamily: 'inherit',
             display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px'
           }}
@@ -616,7 +616,7 @@ export default function EmergencyPage() {
                       padding: '6px 12px', borderRadius: '20px', fontSize: '12px',
                       background: form.relation === r ? 'rgba(255,80,80,0.2)' : 'var(--surface)',
                       border: form.relation === r ? '1px solid rgba(255,80,80,0.5)' : '1px solid var(--border)',
-                      color: form.relation === r ? '#ff8080' : 'rgba(255,255,255,0.5)',
+                      color: form.relation === r ? 'var(--sos-err)' : 'var(--text-muted)',
                       cursor: 'pointer', fontFamily: 'inherit'
                     }}
                   >
@@ -650,7 +650,7 @@ export default function EmergencyPage() {
             </label>
 
             {error && (
-              <p style={{ margin: '0 0 12px', fontSize: '12px', color: '#ff8080', background: 'rgba(255,80,80,0.1)', padding: '8px 12px', borderRadius: '8px' }}>
+              <p style={{ margin: '0 0 12px', fontSize: '12px', color: 'var(--sos-err)', background: 'rgba(255,80,80,0.1)', padding: '8px 12px', borderRadius: '8px' }}>
                 {error}
               </p>
             )}
@@ -673,6 +673,9 @@ export default function EmergencyPage() {
       )}
 
       <style>{`
+        /* Readable in the light theme (the default) and in dark / AMOLED. */
+        :root { --sos-warn: #b45309; --sos-ok: #15803d; --sos-link: #1d4ed8; --sos-err: #b91c1c; --sos-muted: #475569; }
+        [data-theme="dark"], [data-theme="amoled"] { --sos-warn: #ffb347; --sos-ok: #4ade80; --sos-link: #60a5fa; --sos-err: #ff8080; --sos-muted: var(--text-muted); }
         @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
         * { -webkit-tap-highlight-color: transparent; }
         input::placeholder { color: var(--text-muted); }
@@ -710,7 +713,7 @@ function ContactCard({ contact, location, sentTo, onEdit, onDelete, onWhatsApp, 
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
               <span style={{ fontSize: '15px', fontWeight: 600, color: 'var(--text)' }}>{contact.name}</span>
-              {isPrimary && <span style={{ fontSize: '10px', color: '#ff8080', background: 'rgba(255,80,80,0.15)', padding: '2px 6px', borderRadius: '10px', letterSpacing: '0.3px' }}>PRIMARY</span>}
+              {isPrimary && <span style={{ fontSize: '10px', color: 'var(--sos-err)', background: 'rgba(255,80,80,0.15)', padding: '2px 6px', borderRadius: '10px', letterSpacing: '0.3px' }}>PRIMARY</span>}
             </div>
             <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '1px' }}>
               {contact.relation} · {contact.phone}
@@ -719,7 +722,7 @@ function ContactCard({ contact, location, sentTo, onEdit, onDelete, onWhatsApp, 
         </div>
         {/* Edit / Delete */}
         <div style={{ display: 'flex', gap: '4px' }}>
-          <button onClick={onEdit} style={{ background: 'var(--surface)', border: 'none', borderRadius: '8px', padding: '6px 10px', color: 'rgba(255,255,255,0.5)', cursor: 'pointer', fontSize: '12px' }}>
+          <button onClick={onEdit} style={{ background: 'var(--surface)', border: 'none', borderRadius: '8px', padding: '6px 10px', color: 'var(--text-muted)', cursor: 'pointer', fontSize: '12px' }}>
             ✏️
           </button>
           <button onClick={onDelete} style={{ background: 'rgba(255,60,60,0.08)', border: 'none', borderRadius: '8px', padding: '6px 10px', color: 'rgba(255,80,80,0.6)', cursor: 'pointer', fontSize: '12px' }}>
@@ -750,7 +753,7 @@ function ContactCard({ contact, location, sentTo, onEdit, onDelete, onWhatsApp, 
               padding: '9px 14px',
               background: 'var(--surface)',
               border: '1px solid var(--border)',
-              borderRadius: '10px', color: 'rgba(255,255,255,0.5)',
+              borderRadius: '10px', color: 'var(--text-muted)',
               fontSize: '12px', cursor: 'pointer', fontFamily: 'inherit'
             }}
           >
@@ -767,7 +770,7 @@ function ContactCard({ contact, location, sentTo, onEdit, onDelete, onWhatsApp, 
             display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px',
             padding: '9px', background: 'var(--surface)',
             border: '1px solid var(--border)',
-            borderRadius: '10px', color: 'rgba(255,255,255,0.55)',
+            borderRadius: '10px', color: 'var(--text-muted)',
             fontSize: '12px', textDecoration: 'none', fontWeight: 500
           }}
         >

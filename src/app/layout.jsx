@@ -28,14 +28,14 @@ const inter = localFont({
   display: 'swap',
 });
 
-const BASE_URL = 'https://www.quietkeep.com';
+const BASE_URL = 'https://quietkeep.com';
 
 export const metadata = {
   metadataBase: new URL(BASE_URL),
   title: { default: 'QuietKeep — Your Personal Life OS', template: '%s | QuietKeep' },
   description: 'Voice-first personal keeper. Reminders, finance, family, documents, driving mode and more — all in one private, offline-ready app.',
   keywords: ['personal organiser', 'voice notes', 'reminders app', 'family app India', 'life OS', 'QuietKeep', 'Pranix AI'],
-  authors: [{ name: 'Pranix AI Labs Private Limited', url: 'https://www.quietkeep.com/about' }],
+  authors: [{ name: 'Pranix AI Labs Private Limited', url: 'https://quietkeep.com/about' }],
   creator: 'Pranix AI Labs',
   publisher: 'Pranix AI Labs',
   robots: { index: true, follow: true, googleBot: { index: true, follow: true, 'max-image-preview': 'large' } },
@@ -119,7 +119,7 @@ export default async function RootLayout({ children }) {
               '@context': 'https://schema.org',
               '@type': 'SoftwareApplication',
               name: 'QuietKeep',
-              url: 'https://www.quietkeep.com',
+              url: 'https://quietkeep.com',
               applicationCategory: 'LifestyleApplication',
               operatingSystem: 'Web, Android',
               description: 'Voice-first personal keeper: reminders, notes, finance, family and documents with wake-word voice interaction in English, Hindi and Telugu.',

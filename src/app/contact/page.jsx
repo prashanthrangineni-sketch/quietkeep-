@@ -7,12 +7,12 @@ export const metadata = {
     'Contact QuietKeep and Pranix AI Labs Private Limited — support email, phone, registered office address, CIN and Grievance Officer.',
   robots: 'index, follow',
   alternates: {
-    canonical: 'https://www.quietkeep.com/contact',
+    canonical: 'https://quietkeep.com/contact',
   },
   openGraph: {
     title: 'Contact Us — QuietKeep',
     description: 'Support email, phone, registered office and Grievance Officer for QuietKeep.',
-    url: 'https://www.quietkeep.com/contact',
+    url: 'https://quietkeep.com/contact',
   },
 };
 

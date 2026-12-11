@@ -12,11 +12,11 @@ export const metadata = {
   description:
     'QuietKeep is a voice assistant for your home and your shop, built in Hyderabad by Pranix AI Labs Private Limited. Meet the founder and see how to reach us.',
   robots: 'index, follow',
-  alternates: { canonical: 'https://www.quietkeep.com/about' },
+  alternates: { canonical: 'https://quietkeep.com/about' },
   openGraph: {
     title: 'About QuietKeep',
     description: 'What QuietKeep does, who builds it, and how to reach us.',
-    url: 'https://www.quietkeep.com/about',
+    url: 'https://quietkeep.com/about',
   },
 };
 

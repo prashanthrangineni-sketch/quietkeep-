@@ -7,12 +7,12 @@ export const metadata = {
     'How cancellations and refunds work for QuietKeep subscriptions — the 7-day first-subscription refund, how to cancel, how long money takes to return, and how to escalate.',
   robots: 'index, follow',
   alternates: {
-    canonical: 'https://www.quietkeep.com/refunds',
+    canonical: 'https://quietkeep.com/refunds',
   },
   openGraph: {
     title: 'Refund & Cancellation Policy — QuietKeep',
     description: 'Cancel any time. Full refund on a first subscription within 7 days.',
-    url: 'https://www.quietkeep.com/refunds',
+    url: 'https://quietkeep.com/refunds',
   },
 };
 

@@ -187,14 +187,30 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="com.pranix.quietkeep" android:host="caller-context" />
             </intent-filter>
-            <!-- SOS link (Android App Link): https://quietkeep.com/emergency
+            <!-- SOS link (Android App Link): https://www.quietkeep.com/emergency
                  opens the app on the Emergency screen, signed in or not
                  (MainActivity.openSosLink, SosLink). Only this one path is
                  claimed; every other quietkeep.com link stays in the browser.
-                 Verification needs /.well-known/assetlinks.json on
-                 quietkeep.com listing this app's signing key
-                 (src/app/.well-known/assetlinks.json/route.js). -->
+                 The site lives at www.quietkeep.com, so only that host is
+                 auto-verified: Android 11 and older drop verification for the
+                 WHOLE app if any auto-verified host fails, and the bare
+                 quietkeep.com redirects (Android refuses assetlinks.json
+                 behind a redirect). Verification needs
+                 /.well-known/assetlinks.json on www.quietkeep.com listing this
+                 app's signing key (src/app/.well-known/assetlinks.json/route.js,
+                 env ANDROID_APP_CERT_SHA256). -->
             <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" />
+                <data android:host="www.quietkeep.com" />
+                <data android:path="/emergency" />
+            </intent-filter>
+            <!-- Old links to the bare quietkeep.com/emergency (texts already
+                 sent, printed cards): still offered to the app, but NOT
+                 auto-verified, for the reason above. -->
+            <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />

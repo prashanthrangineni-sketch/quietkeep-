@@ -5,7 +5,7 @@ import { useAuth } from '@/lib/context/auth';
 import { useEffect, useState, useRef, useCallback } from 'react';
 import { supabase } from '@/lib/supabase';
 import NavbarClient from '@/components/NavbarClient';
-import { shareLinks, openedForSos, EMERGENCY_NUMBER, openInAppLink, showOpenInApp } from '@/lib/emergency-share';
+import { shareLinks, openedForSos, EMERGENCY_NUMBER, openInAppLink, showOpenInApp, appDidNotOpen } from '@/lib/emergency-share';
 import { triggerSOS as phoneSOS, nativeSosAvailable, syncEmergencyContactsToPhone, requestSmsPermission, sosStatus } from '@/lib/sos';
 
 const RELATIONS = ['spouse', 'parent', 'sibling', 'child', 'friend', 'doctor', 'neighbour', 'other'];
@@ -44,10 +44,15 @@ export default function EmergencyPage() {
   // offer to open this screen in the QuietKeep app. Set after the first paint,
   // so the server HTML and the first render match.
   const [appLink, setAppLink] = useState('');
+  const [noApp, setNoApp] = useState(false);
   useEffect(() => {
     try {
       const native = !!window.Capacitor?.isNativePlatform?.();
-      if (showOpenInApp(navigator.userAgent, native)) setAppLink(openInAppLink(window.location.search));
+      if (!showOpenInApp(navigator.userAgent, native)) return;
+      // Came back from "Open in app" without the app opening: say so once,
+      // and do not offer the same dead end again.
+      if (appDidNotOpen(window.location.search)) { setNoApp(true); return; }
+      setAppLink(openInAppLink(window.location.search));
     } catch {}
   }, []);
   useEffect(() => {
@@ -304,6 +309,11 @@ export default function EmergencyPage() {
             >
               Open SOS in the QuietKeep app
             </a>
+          )}
+          {noApp && (
+            <p data-testid="app-did-not-open" style={{ margin: '0 0 12px', fontSize: '13px', color: 'var(--text)' }}>
+              The QuietKeep app did not open on this phone. Everything below works right here in the browser.
+            </p>
           )}
           <a
             href={`tel:${EMERGENCY_NUMBER}`}

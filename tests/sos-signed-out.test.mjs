@@ -33,14 +33,14 @@ test('the signed-out screens carry a visible SOS button to the Emergency screen'
   }
 })
 
-test('quietkeep.com/emergency is claimed as an Android App Link, and only that path', () => {
+test('www.quietkeep.com/emergency is claimed as an Android App Link, and only that path', () => {
   const block = manifest.slice(manifest.indexOf('android:name=".MainActivity"'), manifest.indexOf('</activity>'))
   const f = block.slice(block.indexOf('<intent-filter android:autoVerify="true">'))
   assert.ok(block.includes('<intent-filter android:autoVerify="true">'))
   assert.match(f, /android\.intent\.action\.VIEW/)
   assert.match(f, /android\.intent\.category\.BROWSABLE/)
   assert.match(f, /<data android:scheme="https" \/>/)
-  assert.match(f, /<data android:host="quietkeep\.com" \/>/)
+  assert.match(f.slice(0, f.indexOf('</intent-filter>')), /<data android:host="www\.quietkeep\.com" \/>/)
   assert.match(f, /<data android:path="\/emergency" \/>/)
   assert.doesNotMatch(f.slice(0, f.indexOf('</intent-filter>')), /pathPrefix|pathPattern/)
 })
@@ -102,9 +102,10 @@ test('the assetlinks route answers 404 when not set up and the JSON when it is',
 })
 
 test('in an Android browser the Emergency screen offers to open SOS in the app', () => {
-  assert.equal(openInAppLink(''), 'intent://quietkeep.com/emergency#Intent;scheme=https;package=com.pranix.quietkeep;end')
-  assert.equal(openInAppLink('?sos=1'), 'intent://quietkeep.com/emergency?sos=1#Intent;scheme=https;package=com.pranix.quietkeep;end')
-  assert.equal(openInAppLink('?sos=1&next=evil'), 'intent://quietkeep.com/emergency?sos=1#Intent;scheme=https;package=com.pranix.quietkeep;end')
+  const fb = (q) => 'S.browser_fallback_url=' + encodeURIComponent('https://www.quietkeep.com/emergency?' + q)
+  assert.equal(openInAppLink(''), 'intent://www.quietkeep.com/emergency#Intent;scheme=https;package=com.pranix.quietkeep;' + fb('noapp=1') + ';end')
+  assert.equal(openInAppLink('?sos=1'), 'intent://www.quietkeep.com/emergency?sos=1#Intent;scheme=https;package=com.pranix.quietkeep;' + fb('sos=1&noapp=1') + ';end')
+  assert.equal(openInAppLink('?sos=1&next=evil'), 'intent://www.quietkeep.com/emergency?sos=1#Intent;scheme=https;package=com.pranix.quietkeep;' + fb('sos=1&noapp=1') + ';end')
   assert.equal(showOpenInApp('Mozilla/5.0 (Linux; Android 11; SM-A505F)', false), true)
   assert.equal(showOpenInApp('Mozilla/5.0 (Linux; Android 11; SM-A505F)', true), false)
   assert.equal(showOpenInApp('Mozilla/5.0 (iPhone)', false), false)

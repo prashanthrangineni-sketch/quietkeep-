@@ -6,12 +6,12 @@ export const metadata = {
   description: 'How QuietKeep collects, uses, and protects your personal data under DPDP Act 2023.',
   robots: 'index, follow',
   alternates: {
-    canonical: 'https://quietkeep.com/privacy',
+    canonical: 'https://www.quietkeep.com/privacy',
   },
   openGraph: {
     title: 'Privacy Policy — QuietKeep',
     description: 'DPDP Act 2023 compliant privacy policy for QuietKeep by Pranix AI Labs.',
-    url: 'https://quietkeep.com/privacy',
+    url: 'https://www.quietkeep.com/privacy',
   },
 };
 
@@ -62,7 +62,7 @@ const sections = [
   },
   {
     title: '12. Contact Us',
-    body: 'Pranix AI Labs Private Limited\nEmail: hello@quietkeep.com\nWebsite: https://quietkeep.com\nHyderabad, Telangana, India',
+    body: 'Pranix AI Labs Private Limited\nEmail: hello@quietkeep.com\nWebsite: https://www.quietkeep.com\nHyderabad, Telangana, India',
   },
 ];
 

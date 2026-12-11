@@ -30,9 +30,34 @@ import com.pranix.quietkeep.activities.SosCountdownActivity;
 public class SosTileService extends TileService {
     private static final String TAG = "QK_SOS_TILE";
 
+    // Remember whether the tile is in the panel, so the app stops offering to
+    // add it once it is there (SOSPlugin.tileStatus).
+    @Override
+    public void onTileAdded() {
+        super.onTileAdded();
+        markAdded(true);
+    }
+
+    @Override
+    public void onTileRemoved() {
+        super.onTileRemoved();
+        markAdded(false);
+    }
+
+    private void markAdded(boolean added) {
+        try {
+            getSharedPreferences(SosTileAdd.PREFS, Context.MODE_PRIVATE)
+                    .edit().putBoolean(SosTileAdd.KEY_ADDED, added).apply();
+        } catch (Exception e) {
+            Log.w(TAG, "could not remember the tile state: " + e.getMessage());
+        }
+    }
+
     @Override
     public void onStartListening() {
         super.onStartListening();
+        // Only a tile that is in the panel is ever listened to.
+        markAdded(true);
         Tile tile = getQsTile();
         if (tile == null) return;
         tile.setLabel("SOS");

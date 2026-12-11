@@ -3,8 +3,8 @@
 export const metadata = {
   title: 'Pricing: Free, Personal and Business Plans', // the site template adds " | QuietKeep"
   description: 'QuietKeep plans and prices in rupees: start free, then pick a monthly or yearly plan for personal use, family or your shop.',
-  alternates: { canonical: 'https://quietkeep.com/pricing' },
-  openGraph: { title: 'QuietKeep Pricing', url: 'https://quietkeep.com/pricing' },
+  alternates: { canonical: 'https://www.quietkeep.com/pricing' },
+  openGraph: { title: 'QuietKeep Pricing', url: 'https://www.quietkeep.com/pricing' },
 };
 
 export default function PricingLayout({ children }) {

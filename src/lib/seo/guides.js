@@ -8,7 +8,7 @@
 //
 // Target search query and competitor pages for each guide: docs/seo/README.md.
 
-export const SITE = 'https://quietkeep.com';
+export const SITE = 'https://www.quietkeep.com';
 export const GUIDES_UPDATED = '2026-12-02';
 
 export const GUIDES = [

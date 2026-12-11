@@ -6,12 +6,12 @@ export const metadata = {
   description: 'Terms and conditions for using QuietKeep personal and business apps by Pranix AI Labs.',
   robots: 'index, follow',
   alternates: {
-    canonical: 'https://quietkeep.com/terms',
+    canonical: 'https://www.quietkeep.com/terms',
   },
   openGraph: {
     title: 'Terms of Service — QuietKeep',
     description: 'Terms and conditions for using QuietKeep personal and business apps.',
-    url: 'https://quietkeep.com/terms',
+    url: 'https://www.quietkeep.com/terms',
   },
 };
 

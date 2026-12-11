@@ -6,7 +6,7 @@
 // browser afterwards and only redirects signed-in users of the native app.
 import HomeClient from './home-client';
 
-const BASE_URL = 'https://quietkeep.com';
+const BASE_URL = 'https://www.quietkeep.com';
 const TITLE = 'QuietKeep — Meet Aaria. Your voice does the work now.';
 const DESCRIPTION =
   'Aaria is the voice assistant inside QuietKeep. Say it in Telugu, Hindi or English and she sets the reminder, logs the money or books the meeting — for your home and your business. Free on Android and the web.';
@@ -17,7 +17,7 @@ const IMAGE = { url: `${BASE_URL}/icon-512.png`, width: 512, height: 512, alt: '
 export const metadata = {
   title: { absolute: TITLE },
   description: DESCRIPTION,
-  authors: [{ name: 'Pranix AI Labs Private Limited', url: 'https://quietkeep.com/about' }],
+  authors: [{ name: 'Pranix AI Labs Private Limited', url: 'https://www.quietkeep.com/about' }],
   alternates: { canonical: BASE_URL },
   openGraph: {
     type: 'website', locale: 'en_IN', url: BASE_URL, siteName: 'QuietKeep',

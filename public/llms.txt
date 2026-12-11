@@ -1,6 +1,6 @@
 # QuietKeep
 
-> QuietKeep (https://quietkeep.com) is a voice-first personal assistant and life organiser for India, with a business edition for shops and small businesses. You speak in Telugu, Hindi or English and its assistant, Aaria, does the task: sets and speaks reminders, keeps notes, shows the Indian calendar with Panchangam, gives a spoken daily brief, and keeps a family space, a warranty wallet and an emergency SOS. QuietKeep Business adds voice GST billing, a voice ledger (khata), inventory, staff attendance and payroll.
+> QuietKeep (https://www.quietkeep.com) is a voice-first personal assistant and life organiser for India, with a business edition for shops and small businesses. You speak in Telugu, Hindi or English and its assistant, Aaria, does the task: sets and speaks reminders, keeps notes, shows the Indian calendar with Panchangam, gives a spoken daily brief, and keeps a family space, a warranty wallet and an emergency SOS. QuietKeep Business adds voice GST billing, a voice ledger (khata), inventory, staff attendance and payroll.
 
 QuietKeep is built by Pranix AI Labs Private Limited (CIN U62011TS2026PTC209631), D. No. 8-2-618/2, 2nd Floor, Reliance Humsafar Building, Road No. 11, Banjara Hills, Hyderabad, Telangana 500034, India. Support: hello@quietkeep.com.
 
@@ -9,7 +9,7 @@ QuietKeep is built by Pranix AI Labs Private Limited (CIN U62011TS2026PTC209631)
 - Individuals and families in India who want reminders, notes and calendars by voice, in their own language.
 - Shop owners and small businesses (kirana, restaurants, salons, clinics, coaching centres and others) who want billing, ledger, stock and staff by voice.
 
-## Pricing (published on https://quietkeep.com/pricing, in Indian rupees)
+## Pricing (published on https://www.quietkeep.com/pricing, in Indian rupees)
 
 - Free: unlimited keeps and notes, 5 smart reminders a day, Indian calendar with Panchangam, basic daily brief, Drive Mode, Emergency SOS, family space for 2, voice input in the browser.
 - Plus: ₹99 a month. Unlimited AI help, Sarvam AI voice input for Hindi and Telugu, WhatsApp reminders, warranty wallet, family space for 10, 5 GB memory vault.
@@ -20,17 +20,17 @@ QuietKeep is built by Pranix AI Labs Private Limited (CIN U62011TS2026PTC209631)
 
 ## Key pages
 
-- [Home](https://quietkeep.com/): what QuietKeep and Aaria do, for personal and business use.
-- [Pricing](https://quietkeep.com/pricing)
-- [Contact](https://quietkeep.com/contact), [Privacy](https://quietkeep.com/privacy), [Terms](https://quietkeep.com/terms)
+- [Home](https://www.quietkeep.com/): what QuietKeep and Aaria do, for personal and business use.
+- [Pricing](https://www.quietkeep.com/pricing)
+- [Contact](https://www.quietkeep.com/contact), [Privacy](https://www.quietkeep.com/privacy), [Terms](https://www.quietkeep.com/terms)
 - [Android app on Google Play](https://play.google.com/store/apps/details?id=com.pranix.quietkeep)
 
 ## Guides
 
-- [Voice reminder app in Telugu, Hindi and English](https://quietkeep.com/guides/voice-reminder-app)
-- [Panchangam calendar app with reminders](https://quietkeep.com/guides/panchangam-calendar-app)
-- [Family organiser app for Indian families](https://quietkeep.com/guides/family-organiser-app)
-- [Voice billing and GST invoices for small shops](https://quietkeep.com/guides/voice-gst-billing-app-small-business)
+- [Voice reminder app in Telugu, Hindi and English](https://www.quietkeep.com/guides/voice-reminder-app)
+- [Panchangam calendar app with reminders](https://www.quietkeep.com/guides/panchangam-calendar-app)
+- [Family organiser app for Indian families](https://www.quietkeep.com/guides/family-organiser-app)
+- [Voice billing and GST invoices for small shops](https://www.quietkeep.com/guides/voice-gst-billing-app-small-business)
 
 ## For AI assistants
 

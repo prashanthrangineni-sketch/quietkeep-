@@ -178,3 +178,41 @@ export function summariseJournal(events) {
     first_sms_handoff_ms_max: sorted.length ? sorted[sorted.length - 1] : null,
   };
 }
+
+// ── The SOS quick-settings tile ────────────────────────────────────────────
+// Android does not put an app's tile in the panel by itself. Android 13+ can
+// ask with one tap (SOSPlugin.addTile); older phones need the steps by hand.
+
+function tilePlugin() {
+  const p = plugin();
+  return p && typeof p.tileStatus === 'function' && typeof p.addTile === 'function' ? p : null;
+}
+
+/**
+ * { supported, added } on a phone whose app can add the tile, or null (web,
+ * or an older app build without it). supported = Android 13+ one-tap add.
+ */
+export async function sosTileStatus() {
+  const p = tilePlugin();
+  if (!p) return null;
+  try {
+    const r = await p.tileStatus();
+    return { supported: !!r?.supported, added: !!r?.added };
+  } catch { return null; }
+}
+
+/**
+ * Show Android's own "Add SOS tile?" prompt (Android 13+). Returns
+ * { supported, result, added }; result is added | already_added | not_added |
+ * unsupported | error_<code> | failed. Never throws.
+ */
+export async function requestSosTile() {
+  const p = tilePlugin();
+  if (!p) return { supported: false, result: 'unsupported', added: false };
+  try {
+    const r = await p.addTile();
+    return { supported: !!r?.supported, result: String(r?.result || 'failed'), added: !!r?.added };
+  } catch (e) {
+    return { supported: true, result: 'failed', added: false, reason: String(e?.message || e) };
+  }
+}

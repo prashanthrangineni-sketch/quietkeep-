@@ -7,6 +7,7 @@ import { supabase } from '@/lib/supabase';
 import NavbarClient from '@/components/NavbarClient';
 import { shareLinks, openedForSos, EMERGENCY_NUMBER, openInAppLink, showOpenInApp, appDidNotOpen } from '@/lib/emergency-share';
 import { triggerSOS as phoneSOS, nativeSosAvailable, syncEmergencyContactsToPhone, requestSmsPermission, sosStatus } from '@/lib/sos';
+import SosTileCard from '@/components/SosTileCard';
 
 const RELATIONS = ['spouse', 'parent', 'sibling', 'child', 'friend', 'doctor', 'neighbour', 'other'];
 
@@ -465,6 +466,8 @@ export default function EmergencyPage() {
           )}
         </div>
       </div>
+      {/* In the app: offer to put SOS in the phone's quick settings (below the SOS button, never above it) */}
+      <SosTileCard />
       {/* CONTACTS LIST */}
       <div style={{ padding: '8px 16px' }}>
         {/* Section: Primary */}

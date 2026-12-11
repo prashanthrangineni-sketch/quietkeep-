@@ -1,10 +1,14 @@
 package com.pranix.quietkeep.plugins;
 
 import android.Manifest;
+import android.app.StatusBarManager;
+import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.graphics.drawable.Icon;
 import android.net.Uri;
+import android.os.Build;
 import android.util.Log;
 
 import com.getcapacitor.JSArray;
@@ -17,7 +21,10 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
 import com.pranix.quietkeep.activities.SosCountdownActivity;
+import com.pranix.quietkeep.R;
 import com.pranix.quietkeep.services.SosLauncher;
+import com.pranix.quietkeep.services.SosTileAdd;
+import com.pranix.quietkeep.services.SosTileService;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -36,6 +43,11 @@ import org.json.JSONObject;
  *                          is running right now
  *   journal()              the on-phone record of every trigger/cancel/sent/
  *                          delivered, with timings - the item-3 evidence
+ *   tileStatus()           is the SOS quick-settings tile in the panel, and
+ *                          can this phone add it with one tap (Android 13+)
+ *   addTile()              Android 13+: Android's own "Add SOS tile?" prompt.
+ *                          Older phones: { supported: false } - the app shows
+ *                          the steps to add it by hand.
  */
 @CapacitorPlugin(
     name = "SOSPlugin",
@@ -147,6 +159,56 @@ public class SOSPlugin extends Plugin {
         } catch (Exception e) {
             call.reject("journal unreadable: " + e.getMessage());
         }
+    }
+
+    @PluginMethod
+    public void tileStatus(PluginCall call) {
+        JSObject res = new JSObject();
+        res.put("supported", Build.VERSION.SDK_INT >= 33);
+        res.put("added", tilePrefs().getBoolean(SosTileAdd.KEY_ADDED, false));
+        res.put("sdk", Build.VERSION.SDK_INT);
+        call.resolve(res);
+    }
+
+    @PluginMethod
+    public void addTile(PluginCall call) {
+        if (Build.VERSION.SDK_INT < 33) {
+            JSObject res = new JSObject();
+            res.put("supported", false);
+            res.put("result", "unsupported");
+            res.put("added", tilePrefs().getBoolean(SosTileAdd.KEY_ADDED, false));
+            call.resolve(res);
+            return;
+        }
+        try {
+            Context ctx = getContext();
+            StatusBarManager sbm = ctx.getSystemService(StatusBarManager.class);
+            if (sbm == null) {
+                call.reject("status bar not available");
+                return;
+            }
+            sbm.requestAddTileService(
+                    new ComponentName(ctx, SosTileService.class),
+                    "SOS",
+                    Icon.createWithResource(ctx, R.drawable.ic_sos_tile),
+                    ctx.getMainExecutor(),
+                    code -> {
+                        boolean added = SosTileAdd.isInPanel(code);
+                        if (added) tilePrefs().edit().putBoolean(SosTileAdd.KEY_ADDED, true).apply();
+                        JSObject res = new JSObject();
+                        res.put("supported", true);
+                        res.put("result", SosTileAdd.resultWord(code));
+                        res.put("added", added);
+                        call.resolve(res);
+                    });
+        } catch (Exception e) {
+            Log.w(TAG, "could not ask to add the SOS tile: " + e.getMessage());
+            call.reject("add tile failed: " + e.getMessage());
+        }
+    }
+
+    private SharedPreferences tilePrefs() {
+        return getContext().getSharedPreferences(SosTileAdd.PREFS, Context.MODE_PRIVATE);
     }
 
     private JSObject stateObject() {

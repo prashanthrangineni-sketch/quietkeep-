@@ -282,7 +282,7 @@ export default function EmergencyPage() {
           <span style={{ fontSize: '22px' }}>🆘</span>
           <h1 style={{ margin: 0, fontSize: '20px', fontWeight: 700, color: 'var(--text)', letterSpacing: '-0.3px' }}>Emergency Contacts</h1>
         </div>
-        <p style={{ margin: 0, fontSize: '13px', color: 'var(--text-muted)' }}>
+        <p style={{ margin: 0, fontSize: '13px', color: 'var(--sos-muted)' }}>
           Share your live location instantly in emergencies
         </p>
       </div>
@@ -312,7 +312,7 @@ export default function EmergencyPage() {
           >
             📞 Call {EMERGENCY_NUMBER} (police, ambulance, fire)
           </a>
-          <p style={{ margin: '0 0 14px', fontSize: '12px', color: 'var(--text-muted)', letterSpacing: '0.5px', textTransform: 'uppercase' }}>
+          <p style={{ margin: '0 0 14px', fontSize: '12px', color: 'var(--sos-muted)', letterSpacing: '0.5px', textTransform: 'uppercase' }}>
             Hold 3 seconds to trigger emergency
           </p>
           {phoneSos.available && (
@@ -377,7 +377,7 @@ export default function EmergencyPage() {
 
           {/* GPS status */}
           {gpsState === 'idle' && sosTrigger === false && (
-            <p style={{ margin: 0, fontSize: '13px', color: 'var(--text-muted)' }}>
+            <p style={{ margin: 0, fontSize: '13px', color: 'var(--sos-muted)' }}>
               Or tap below to get location first
             </p>
           )}
@@ -674,8 +674,8 @@ export default function EmergencyPage() {
 
       <style>{`
         /* Readable in the light theme (the default) and in dark / AMOLED. */
-        :root { --sos-warn: #b45309; --sos-ok: #15803d; --sos-link: #1d4ed8; --sos-err: #b91c1c; }
-        [data-theme="dark"], [data-theme="amoled"] { --sos-warn: #ffb347; --sos-ok: #4ade80; --sos-link: #60a5fa; --sos-err: #ff8080; }
+        :root { --sos-warn: #b45309; --sos-ok: #15803d; --sos-link: #1d4ed8; --sos-err: #b91c1c; --sos-muted: #475569; }
+        [data-theme="dark"], [data-theme="amoled"] { --sos-warn: #ffb347; --sos-ok: #4ade80; --sos-link: #60a5fa; --sos-err: #ff8080; --sos-muted: var(--text-muted); }
         @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
         * { -webkit-tap-highlight-color: transparent; }
         input::placeholder { color: var(--text-muted); }

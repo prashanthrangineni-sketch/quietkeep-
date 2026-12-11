@@ -15,8 +15,10 @@ const btn = src.slice(src.lastIndexOf('<button', src.indexOf('Get my location'))
 check('"Get my location" uses the theme text colour', /color: 'var\(--text\)'/.test(btn) && !/rgba\(255,\s*255,\s*255/.test(btn), btn);
 check('no text on the page is a fixed see-through white', !/color: 'rgba\(255,\s*255,\s*255/.test(src) && !/color: form\.relation[^\n]*rgba\(255/.test(src));
 check('the heading follows the theme', /color: 'var\(--text\)', letterSpacing: '-0\.3px' }}>Emergency Contacts/.test(src));
-check('accent colours have a light and a dark version', /:root \{ --sos-warn: #[0-9a-f]{6}; --sos-ok: #[0-9a-f]{6}; --sos-link: #[0-9a-f]{6}; --sos-err: #[0-9a-f]{6}; \}/.test(src)
+check('accent colours have a light and a dark version', /:root \{ --sos-warn: #[0-9a-f]{6}; --sos-ok: #[0-9a-f]{6}; --sos-link: #[0-9a-f]{6}; --sos-err: #[0-9a-f]{6}; --sos-muted: #[0-9a-f]{6}; \}/.test(src)
   && /\[data-theme="dark"\], \[data-theme="amoled"\] \{ --sos-warn/.test(src));
+check('small captions on the SOS card use the darker muted colour in light', (src.match(/color: 'var\(--sos-muted\)'/g) || []).length === 3
+  && /--sos-muted: var\(--text-muted\)/.test(src));
 check('no light-only accent is written in directly', !/'#(ffb347|4ade80|60a5fa|ff8080)'/.test(src));
 
 console.log(`\n${pass} passed, ${fail} failed`);

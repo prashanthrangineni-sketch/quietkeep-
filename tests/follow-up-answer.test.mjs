@@ -160,7 +160,8 @@ test('declining says so rather than claiming a reminder', () => {
 
 test('calling now does not announce a time it has not set', () => {
   const said = answerConfirmation({ kind: 'now' }, pending())
-  assert.match(said, /Calling Surya Kiran now/)
+  assert.match(said, /Shall I call Surya Kiran\?/)
+  assert.doesNotMatch(said, /Calling/)
   assert.doesNotMatch(said, /\d{1,2}:\d{2}/)
 })
 

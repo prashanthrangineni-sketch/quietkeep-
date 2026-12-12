@@ -313,6 +313,40 @@ export function isRepeatOfOpenQuestion(keep, rawText, nowMs = Date.now()) {
 }
 
 /**
+ * The two things Aaria may say about a call the person asked for "now",
+ * in the language they spoke (te / hi / en).
+ *   started      said by the phone ONLY after it reports the dial started
+ *   not_started  everything else: a question, never a claim
+ * Pure.
+ */
+export function callLines(keep) {
+  const who = keep?.contact_name || keep?.follow_up?.contact?.name || null
+  const said = String(keep?.voice_text || keep?.content || '')
+  if (/[ఀ-౿]/.test(said)) return {
+    started: who ? `${who}కి కాల్ చేస్తున్నాను…` : 'కాల్ చేస్తున్నాను…',
+    not_started: who ? `${who}కి కాల్ చేయమంటారా?` : 'కాల్ చేయమంటారా?',
+  }
+  if (/[ऀ-ॿ]/.test(said)) return {
+    started: who ? `${who} को कॉल कर रही हूँ…` : 'कॉल कर रही हूँ…',
+    not_started: who ? `क्या ${who} को कॉल करूँ?` : 'क्या कॉल करूँ?',
+  }
+  return {
+    started: who ? `Calling ${who}…` : 'Calling…',
+    not_started: who ? `Shall I call ${who}?` : 'Shall I call them?',
+  }
+}
+
+/**
+ * What to say after the phone tried the action. `done` is what
+ * executeClientAction returned; only executed === true counts as started.
+ * Returns null when there is nothing to announce. Pure.
+ */
+export function execAnnouncement(execTts, done) {
+  if (!execTts) return null
+  return done && done.executed === true ? execTts.started || null : execTts.not_started || null
+}
+
+/**
  * What Aaria says back once the answer has been applied.
  *
  * Kept here beside the decision so the wording and the behaviour cannot drift
@@ -328,12 +362,11 @@ export function answerConfirmation(answer, keep, timeZone = 'Asia/Kolkata') {
     return who ? `Fine — no reminder for ${who}.` : 'Fine — no reminder set.'
   }
 
-  if (answer.kind === 'now') {
-    const said = String(keep?.voice_text || keep?.content || '')
-    if (/[ఀ-౿]/.test(said)) return who ? `${who}కి కాల్ చేస్తున్నాను.` : 'కాల్ చేస్తున్నాను.'
-    if (/[ऀ-ॿ]/.test(said)) return who ? `${who} को कॉल कर रही हूँ।` : 'कॉल कर रही हूँ।'
-    return who ? `Calling ${who} now.` : 'Calling now.'
-  }
+  // N20: the server only DECIDES a call may go ahead; the phone dials a
+  // second later, and may not dial at all. So nothing said here claims the
+  // call has started. The claim ("Calling X…") is spoken by the phone, from
+  // callLines().started, only after the dial has actually been started.
+  if (answer.kind === 'now') return callLines(keep).not_started
 
   if (answer.kind === 'contact') {
     const name = answer.contact?.name || 'them'

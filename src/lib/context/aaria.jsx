@@ -60,6 +60,7 @@ import { understand as sharedBrainUnderstand, decide as sharedBrainDecide } from
 import { createSpeakingTracker, onSpeechSignal } from '@/lib/avatar/speech-signal'; // 4.1 real speaking state
 import { readyToReopen, estimatedFloorMs } from '@/lib/reopen-timing'; // T37: reopen when she really stops
 import { reportOutcome, outcomeFromCapture, outcomeFromClientAction } from '@/lib/avatar/outcome'; // 4.3 confirmed outcomes for the face
+import { execAnnouncement } from '@/lib/follow-up-answer'; // N20: announce a call only after the dial started
 import { handleFaceCommand } from '@/lib/avatar/face-command'; // "change your face" by voice (Thread 4)
 
 import { offerAnswer } from '@/lib/habit-offers'; // T31: spoken yes / no to an offered habit
@@ -902,7 +903,9 @@ export function AariaProvider({ children }) {
       lastPersonRef.current = rememberPerson(lastPersonRef.current, json.contact_matched?.name);
       if (json.reminder?.id) lastReminderRef.current = { id: json.reminder.id, at: Date.now() };
       if (json.keep?.id && ADDABLE_TYPES.has(String(json.keep.intent_type || '').toLowerCase())) lastKeepRef.current = { id: json.keep.id, at: Date.now() };
-      let spoken = json.tts_response || json.assistant?.reply || 'Saved.';
+      // N20: a call is announced by the phone after it dials (exec_tts below),
+      // so there is nothing to say yet - not even the 'Saved.' fallback.
+      let spoken = json.exec_tts ? '' : (json.tts_response || json.assistant?.reply || 'Saved.');
 
       // DRIVE MODE ACTIONS (hand-off DRV-03, 17 Oct 2026). Present only when
       // the server's level table said "do". Carried out here, on the phone:
@@ -945,7 +948,7 @@ export function AariaProvider({ children }) {
         } catch (e) { console.warn('[Aaria] drive action failed:', e); }
       }
       const replyLang = json.assistant?.language || voiceLang;
-      say(spoken, { lang: replyLang });
+      if (spoken) say(spoken, { lang: replyLang });
       // For the face only: what really happened, read from the server's own
       // record - never from the words of the reply (src/lib/avatar/outcome.js).
       reportOutcome(outcomeFromCapture(json, true));
@@ -1031,7 +1034,13 @@ export function AariaProvider({ children }) {
             });
             console.log('[Aaria] action:', exec.intent_type, done?.action_taken || null);
             reportOutcome(outcomeFromClientAction(done));
-          } catch (e) { console.warn('[Aaria] action failed:', e); reportOutcome(outcomeFromClientAction(null)); }
+            const after = execAnnouncement(json.exec_tts, done);
+            if (after) say(after, { lang: json.exec_tts?.lang || replyLang });
+          } catch (e) {
+            console.warn('[Aaria] action failed:', e); reportOutcome(outcomeFromClientAction(null));
+            const after = execAnnouncement(json.exec_tts, null);
+            if (after) say(after, { lang: json.exec_tts?.lang || replyLang });
+          }
         }, wait);
       }
 

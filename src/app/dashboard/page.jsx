@@ -48,6 +48,7 @@ import { learnFromCapture } from '@/lib/tau-learning';
 import { checkVoiceCapLimit, incrementVoiceCapture } from '@/lib/usage-gate';
 import UpgradeModal from '@/components/UpgradeModal';
 import { executeClientAction } from '@/lib/intent-executor';
+import { execAnnouncement } from '@/lib/follow-up-answer'; // N20
 // SPRINT 2: Centralized write surface with IndexedDB outbox.
 // handleEdit → keepsStore.update() (PR #8)
 // updateState → keepsStore.transition() (PR #9, this commit)
@@ -534,12 +535,16 @@ export default function Dashboard() {
         setPendingAutoExec(null);
         autoExecTimerRef.current = null;
         const syntheticIntent = { intent_type, content: execContent || '', contact_phone: contact_phone || null, contact_name: contact_name || null };
+        let done = null;
         try {
-          executeClientAction(syntheticIntent);
+          done = executeClientAction(syntheticIntent);
           if (autoExecPayload.keep_id && accessToken) {
             fetch(`/api/keeps/${autoExecPayload.keep_id}/feedback`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${accessToken}` }, body: JSON.stringify({ outcome: 'acted' }) }).catch(() => {});
           }
         } catch (err) { console.warn('[auto-exec] execution error:', err); }
+        // N20: "Calling X…" only once the dial has started; otherwise a question.
+        const after = execAnnouncement(autoExecPayload.exec_tts, done);
+        if (after) speak(after, { lang: autoExecPayload.exec_tts?.lang || autoExecPayload.lang });
       }
     };
     autoExecTimerRef.current = setTimeout(tick, 1000);
@@ -847,11 +852,11 @@ export default function Dashboard() {
       if (saved) {
         setIntents(prev => [saved, ...prev]);
         learnFromCapture({ supabase, userId: user.id, intentType: saved.intent_type || 'note', transcript: content.trim(), language: voiceLang || 'en-IN', confidence: saved.confidence || 0, locationName: saved.location_name });
-        if (data.tts_response) speak(data.tts_response, { lang: data.assistant?.language || voiceLang }); else VoiceResponses.keepSaved(content);
+        if (data.tts_response) speak(data.tts_response, { lang: data.assistant?.language || voiceLang }); else if (!data.exec_tts) VoiceResponses.keepSaved(content);
         if (data.follow_up) setFollowUpData(data.follow_up);
         if (data.needs_followup && data.clarification && !data.follow_up) setClarificationData({ question: data.clarification, human_type: data.human_type, confidence: data.keep?.confidence });
         if (data.sub_keeps?.length > 0) { const labels = data.sub_keeps.map(k => k.intent_type).join(', '); setSubKeepsToast(`✓ ${data.sub_keeps.length + 1} keeps saved: ${labels}`); setTimeout(() => setSubKeepsToast(null), 4000); }
-        if (data.auto_exec && !data.follow_up) launchAutoExec(data.auto_exec);
+        if (data.auto_exec && !data.follow_up) launchAutoExec({ ...data.auto_exec, exec_tts: data.exec_tts || null, lang: data.assistant?.language || voiceLang });
 
         // ARM THE ALARM NOW, NOT AT THE NEXT APP OPEN.
         //

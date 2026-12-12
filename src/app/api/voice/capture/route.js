@@ -34,7 +34,7 @@ import {
   isNavigationRequest,
 } from '@/lib/intent-executor'
 import { isQueryUtterance, resolveAppQuery } from '@/lib/app-queries'
-import { readAnswer, answerConfirmation, isPlaceAnswer, placeConfirmation, isRepeatOfOpenQuestion, isPendingQuestion, isUnmatchedAnswer, askAgain, hasOpenQuestion } from '@/lib/follow-up-answer'
+import { readAnswer, answerConfirmation, callLines, isPlaceAnswer, placeConfirmation, isRepeatOfOpenQuestion, isPendingQuestion, isUnmatchedAnswer, askAgain, hasOpenQuestion } from '@/lib/follow-up-answer'
 import { contactChoices, spokenContactQuestion, narrowContacts } from '@/lib/contact-match'
 import { whyBrainRun, describeUnderstanding } from '@/lib/understanding-record'
 import { geocodePlace, cleanPlaceName, prettyPlaceName, isPersonalPlace } from '@/lib/geocode'
@@ -242,6 +242,7 @@ export async function POST(request) {
   }
 
   let nowExec = null
+  let nowExecTts = null
   let nowSafety = null
   let nowTts = null
 
@@ -842,6 +843,7 @@ export async function POST(request) {
     // says do, the response carries auto_exec and the phone dials; when it
     // does not, the reply says why in plain words and nothing is claimed.
     nowExec = null
+    nowExecTts = null
     nowSafety = null
     nowTts = answerConfirmation(answer, openQuestion)
     if (answer.kind === 'now') {
@@ -879,6 +881,10 @@ export async function POST(request) {
           delay_ms:      1000,
           proof:         'spoken_yes',
         }
+        // N20: say nothing yet. The phone speaks exec_tts.started only once
+        // it has started the dial, or exec_tts.not_started if it could not.
+        nowExecTts = callLines(openQuestion)
+        nowTts = ''
         supabase.from('audit_log').insert({
           user_id: user.id, action: 'action.spoken_yes', service: 'voice_capture',
           details: { keep_id: openQuestion.id, level: nowSafety.level, reason: nowSafety.reason, source },
@@ -905,6 +911,7 @@ export async function POST(request) {
       reminder:          answeredReminder,
       safety:            nowSafety,
       auto_exec:         nowExec,
+      exec_tts:          nowExecTts,
       // A resolved contact keeps the reminder's existing time - returned so
       // the client re-arms the native alarm with the number now attached.
       reminder_at:       answer.kind === 'time' ? answer.reminderAt.toISOString()

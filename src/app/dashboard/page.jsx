@@ -544,7 +544,7 @@ export default function Dashboard() {
         } catch (err) { console.warn('[auto-exec] execution error:', err); }
         // N20: "Calling X…" only once the dial has started; otherwise a question.
         const after = execAnnouncement(autoExecPayload.exec_tts, done);
-        if (after) speak(after, { lang: autoExecPayload.lang });
+        if (after) speak(after, { lang: autoExecPayload.exec_tts?.lang || autoExecPayload.lang });
       }
     };
     autoExecTimerRef.current = setTimeout(tick, 1000);

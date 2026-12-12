@@ -323,14 +323,17 @@ export function callLines(keep) {
   const who = keep?.contact_name || keep?.follow_up?.contact?.name || null
   const said = String(keep?.voice_text || keep?.content || '')
   if (/[ఀ-౿]/.test(said)) return {
+    lang: 'te-IN',
     started: who ? `${who}కి కాల్ చేస్తున్నాను…` : 'కాల్ చేస్తున్నాను…',
     not_started: who ? `${who}కి కాల్ చేయమంటారా?` : 'కాల్ చేయమంటారా?',
   }
   if (/[ऀ-ॿ]/.test(said)) return {
+    lang: 'hi-IN',
     started: who ? `${who} को कॉल कर रही हूँ…` : 'कॉल कर रही हूँ…',
     not_started: who ? `क्या ${who} को कॉल करूँ?` : 'क्या कॉल करूँ?',
   }
   return {
+    lang: 'en-IN',
     started: who ? `Calling ${who}…` : 'Calling…',
     not_started: who ? `Shall I call ${who}?` : 'Shall I call them?',
   }

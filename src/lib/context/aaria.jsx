@@ -1035,11 +1035,11 @@ export function AariaProvider({ children }) {
             console.log('[Aaria] action:', exec.intent_type, done?.action_taken || null);
             reportOutcome(outcomeFromClientAction(done));
             const after = execAnnouncement(json.exec_tts, done);
-            if (after) say(after, { lang: replyLang });
+            if (after) say(after, { lang: json.exec_tts?.lang || replyLang });
           } catch (e) {
             console.warn('[Aaria] action failed:', e); reportOutcome(outcomeFromClientAction(null));
             const after = execAnnouncement(json.exec_tts, null);
-            if (after) say(after, { lang: replyLang });
+            if (after) say(after, { lang: json.exec_tts?.lang || replyLang });
           }
         }, wait);
       }

@@ -24,6 +24,7 @@ for (const [lang, c] of Object.entries(LANGS)) {
   })
   test(`${lang}: "Calling Surya…" only when the phone reports the dial started`, () => {
     const lines = callLines(c.k)
+    assert.equal(lines.lang, `${lang}-IN`, 'spoken in the voice of the language it is written in')
     assert.equal(execAnnouncement(lines, { executed: true, action_taken: 'Calling Surya' }), c.started)
   })
   test(`${lang}: no dial (failed, threw, or no number) → the question, not the claim`, () => {
@@ -54,6 +55,7 @@ test('Aaria dock: speaks nothing up front for a call, announces after executeCli
   const i = src.indexOf('const done = executeClientAction(')
   const j = src.indexOf('execAnnouncement(json.exec_tts, done)')
   assert.ok(i > 0 && j > i, 'the announcement comes after the dial attempt')
+  assert.match(src, /say\(after, \{ lang: json\.exec_tts\?\.lang/)
 })
 
 test('dashboard: no "saved" fallback for a call, announces after executeClientAction', () => {
